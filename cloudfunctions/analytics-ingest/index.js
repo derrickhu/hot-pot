@@ -3,7 +3,7 @@ const { sanitizeBatch, MAX_BATCH } = require('./lib/validate');
 const { persistBatch } = require('./lib/ingest');
 
 function getGameWhitelist() {
-  const raw = process.env.ANALYTICS_GAME_KEYS || 'hotpot,huahua,caizhu';
+  const raw = process.env.ANALYTICS_GAME_KEYS || 'hotpot,huahua,caizhu,xiaochu,petTower,petTower_tt,cunkou,wujin_wenzhang,jiancai,blackrosa,dresssort,songjiang,duanju,biehuang,mori';
   const set = new Set();
   for (const item of String(raw).split(',')) {
     const k = item.trim();
