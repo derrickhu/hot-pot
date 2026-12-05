@@ -3,7 +3,7 @@ const { sanitizeBatch, MAX_BATCH } = require('./lib/validate');
 const { persistBatch } = require('./lib/ingest');
 
 function getGameWhitelist() {
-  const raw = process.env.ANALYTICS_GAME_KEYS || 'hotpot,huahua,caizhu,xiaochu,petTower,petTower_tt,cunkou,wujin_wenzhang,jiancai,blackrosa,dresssort,songjiang,duanju,biehuang,mori';
+  const raw = process.env.ANALYTICS_GAME_KEYS || 'hotpot,huahua,caizhu,xiaochu,petTower,petTower_tt,cunkou,wujin_wenzhang,jiancai,blackrosa,dresssort,songjiang,duanju,biehuang,mori,mohuo';
   const set = new Set();
   for (const item of String(raw).split(',')) {
     const k = item.trim();
@@ -14,7 +14,8 @@ function getGameWhitelist() {
 
 const ROUTES = {
   'POST /track': handleTrack,
-  'POST /health': async () => ({ ok: true, ts: Date.now() }),
+  'POST /health': async () => ({ ok: true, ts: Date.now(), version: '2.0.0' }),
+  'GET /health': async () => ({ ok: true, ts: Date.now(), version: '2.0.0' }),
 };
 
 async function handleTrack(req) {
@@ -24,8 +25,9 @@ async function handleTrack(req) {
     return respond(400, { ok: false, code: 'EMPTY_BATCH', error: 'batch is empty' });
   }
 
+  const ingestTs = Date.now();
   const whitelist = getGameWhitelist();
-  const { valid, invalidCount, truncated } = sanitizeBatch(rawBatch, whitelist);
+  const { valid, invalidCount, truncated, spamDropped } = sanitizeBatch(rawBatch, whitelist, ingestTs);
 
   if (valid.length === 0) {
     return respond(400, {
@@ -35,7 +37,6 @@ async function handleTrack(req) {
     });
   }
 
-  const ingestTs = Date.now();
   const ipHash = ''; // 隐私要求：默认不存 IP；如需归因可改为 hashIp(getRequestIp(req))
   const result = await persistBatch(valid, ingestTs, ipHash);
 
@@ -45,6 +46,7 @@ async function handleTrack(req) {
     deduped: result.deduped,
     failed: result.failed,
     invalid: invalidCount,
+    spam_dropped: spamDropped,
     truncated,
     max_batch: MAX_BATCH,
   });
