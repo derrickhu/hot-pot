@@ -8,6 +8,9 @@ export class FruitItem extends PIXI.Container {
   readonly fruitId: FruitId;
   readonly display: PIXI.DisplayObject;
   private readonly contactShadow: PIXI.Graphics;
+  /** 半浸汤汁渐变罩：复用水果自身贴图 Alpha 轮廓，精准覆盖水果下半截（零溢出、零遮罩冲突） */
+  private readonly halfDipContainer: PIXI.Container;
+  private readonly halfDipSprites: Array<{ sprite: PIXI.Sprite; baseAlpha: number }> = [];
   private readonly wetHighlight: PIXI.Graphics;
   private readonly highlightRing: PIXI.Graphics;
   /** 冻果冰块覆盖层：仅在 frozen=true 时可见；与 display 同生同灭 */
@@ -42,7 +45,7 @@ export class FruitItem extends PIXI.Container {
   baseY = 0;
   /** 叠放用，与 y 解耦的小偏置，避免同 y 时 z 序抖动 */
   depthJitter = Math.random() * 0.001;
-  /** 汤内浮沉深度 0=浸没 1=浮面，由 BowlScene 平滑积分 */
+  /** 汤内浮沉深度 0=深沉 0.5=半浸 1=浮面，由 BowlScene 平滑积分 */
   soupDepth = 0.28 + Math.random() * 0.44;
   soupDepthVel = 0;
   /** 配额/洗牌给出的目标浮沉深度 */
@@ -53,11 +56,12 @@ export class FruitItem extends PIXI.Container {
     super();
     this.fruitId = config.id;
 
+    let displayRatio = 1;
     if (texture) {
       const sprite = new PIXI.Sprite(texture);
       sprite.anchor.set(0.5);
-      const ratio = 88 / Math.max(sprite.texture.width || 88, sprite.texture.height || 88);
-      sprite.scale.set(ratio);
+      displayRatio = 88 / Math.max(sprite.texture.width || 88, sprite.texture.height || 88);
+      sprite.scale.set(displayRatio);
       this.display = sprite;
     } else {
       const graphic = new PIXI.Graphics();
@@ -85,18 +89,51 @@ export class FruitItem extends PIXI.Container {
       this.display = graphic;
     }
 
-    // 柔和贴底的水下漫射影（去掉原先偏下硬边深棕椭圆，消除“贴纸浮在白纸上”的假感）
+    // 真实一锅堆叠接触影：让表层/中层水果明确压在下层食材之上，呈现立体层次
     this.contactShadow = new PIXI.Graphics();
-    this.contactShadow.beginFill(0x2a1408, 0.09);
-    this.contactShadow.drawCircle(2, 5, 36);
+    this.contactShadow.beginFill(0x1f0c05, 0.16);
+    this.contactShadow.drawEllipse(4, 7, 38, 34);
     this.contactShadow.endFill();
-    this.contactShadow.beginFill(0x2a1408, 0.12);
-    this.contactShadow.drawCircle(1, 3, 27);
+    this.contactShadow.beginFill(0x140702, 0.22);
+    this.contactShadow.drawEllipse(3, 5, 30, 27);
     this.contactShadow.endFill();
     this.contactShadow.eventMode = 'none';
     this.addChild(this.contactShadow);
 
     this.addChild(this.display);
+
+    // 3 段精准轮廓“半个在水里”汤汁渐变浸润层（裁剪水果自身纹理下半区，绝不溢边）
+    this.halfDipContainer = new PIXI.Container();
+    this.halfDipContainer.eventMode = 'none';
+    this.halfDipContainer.visible = false;
+    if (texture && texture.width > 8 && texture.height > 8) {
+      const frame = texture.frame;
+      const fw = frame.width;
+      const fh = frame.height;
+      const strips: Array<{ y0: number; y1: number; alpha: number }> = [
+        { y0: 0.44, y1: 0.56, alpha: 0.22 },
+        { y0: 0.56, y1: 0.70, alpha: 0.44 },
+        { y0: 0.70, y1: 1.00, alpha: 0.64 },
+      ];
+      for (const st of strips) {
+        const sy = Math.floor(frame.y + fh * st.y0);
+        const sh = Math.max(1, Math.ceil(fh * (st.y1 - st.y0)));
+        const clampedH = Math.min(sh, Math.max(1, frame.y + fh - sy));
+        const subTex = new PIXI.Texture(
+          texture.baseTexture,
+          new PIXI.Rectangle(frame.x, sy, fw, clampedH),
+        );
+        const sp = new PIXI.Sprite(subTex);
+        sp.anchor.set(0.5, 0);
+        sp.scale.set(displayRatio);
+        sp.position.set(0, (sy - (frame.y + fh * 0.5)) * displayRatio);
+        sp.alpha = st.alpha;
+        sp.eventMode = 'none';
+        this.halfDipContainer.addChild(sp);
+        this.halfDipSprites.push({ sprite: sp, baseAlpha: st.alpha });
+      }
+    }
+    this.addChild(this.halfDipContainer);
 
     this.wetHighlight = new PIXI.Graphics();
     this.wetHighlight.eventMode = 'none';
@@ -108,7 +145,7 @@ export class FruitItem extends PIXI.Container {
     this.highlightRing.visible = false;
     this.addChild(this.highlightRing);
 
-    /** 冻果表现为冰块资源包住水果，默认隐藏，由 BowlScene 在标记冻果时显示。 */
+    /** 冻果表现为 2D 扁平冰晶包住水果，默认隐藏，由 BowlScene 在标记冻果时显示。 */
     this.frostOverlay = new PIXI.Container();
     this.frostOverlay.eventMode = 'none';
     this.frostOverlay.visible = false;
@@ -157,10 +194,24 @@ export class FruitItem extends PIXI.Container {
   }
 
   /**
-   * 标记 / 取消「冻果」状态。
-   * - 传 durationMs > 0 时同时启动倒计时（覆盖之前的剩余时间）；
-   * - 解冻时清零倒计时并隐藏文字。
+   * 设置“半个在水里”的汤汁浸润渐变罩：
+   * - strength = 0：完全浮在水面或已捞起（隐藏）
+   * - strength ∈ (0, 1]：下半截按真实轮廓渐进浸入当前汤色，上半截保持干爽明亮
    */
+  setHalfDipVisual(strength: number, soupColorHex: number): void {
+    const s = Math.max(0, Math.min(1, strength));
+    if (s <= 0.02 || this.halfDipSprites.length === 0) {
+      this.halfDipContainer.visible = false;
+      return;
+    }
+    this.halfDipContainer.visible = true;
+    this.halfDipContainer.y = this.display.y;
+    for (const entry of this.halfDipSprites) {
+      entry.sprite.tint = soupColorHex;
+      entry.sprite.alpha = entry.baseAlpha * s;
+    }
+  }
+
   setFrozen(frozen: boolean, durationMs?: number): void {
     this.frozen = frozen;
     this.frostOverlay.visible = frozen;
@@ -174,7 +225,6 @@ export class FruitItem extends PIXI.Container {
     }
   }
 
-  /** 同步刷新倒计时数字显示（按整秒向上取整；剩余 0 时隐藏） */
   refreshFrostTimerLabel(): void {
     if (!this.frozen || this.frostRemainingMs <= 0) {
       this.frostTimerText.visible = false;
@@ -186,7 +236,6 @@ export class FruitItem extends PIXI.Container {
     this.frostTimerText.visible = true;
   }
 
-  /** 保持冻果倒计时文字始终直立，不随水果 360° 漂浮旋转倒置 */
   syncUprightAttachments(): void {
     if (this.frostTimerText.visible) {
       this.frostTimerText.rotation = -this.rotation;
@@ -198,10 +247,9 @@ export class FruitItem extends PIXI.Container {
     this.scale.set(this.baseBowlScale);
   }
 
-  /** 按连续深度 0~1 过渡阴影与汤汁染色（取消生硬静态椭圆线框，改由动态水线弧表现） */
   applySoupDepthTransition(depth: number): void {
     const d = Math.max(0, Math.min(1, depth));
-    if (d < 0.32) {
+    if (d < 0.34) {
       this.setSoupDepthVisual('submerged');
       return;
     }
@@ -209,29 +257,33 @@ export class FruitItem extends PIXI.Container {
       this.setSoupDepthVisual('surface');
       return;
     }
-    this.setSoupDepthVisual('submerged');
-    this.contactShadow.alpha = 0.04 + d * 0.16;
-    this.contactShadow.scale.set(0.86 + d * 0.12);
+    // 中层半浸：保留中等叠放阴影，与深层拉开明确层级
+    this.wetHighlight.visible = false;
+    this.contactShadow.alpha = 0.56;
+    this.contactShadow.scale.set(0.95);
   }
 
   setSoupDepthVisual(mode: 'surface' | 'submerged' | 'hidden' | 'standalone'): void {
     this.wetHighlight.visible = false;
     if (mode === 'hidden') {
       this.contactShadow.alpha = 0;
+      this.halfDipContainer.visible = false;
       return;
     }
     if (mode === 'submerged') {
-      this.contactShadow.alpha = 0.04;
-      this.contactShadow.scale.set(0.84);
+      this.contactShadow.alpha = 0.24;
+      this.contactShadow.scale.set(0.9);
       return;
     }
     if (mode === 'standalone') {
-      this.contactShadow.alpha = 0.14;
+      this.contactShadow.alpha = 0.3;
       this.contactShadow.scale.set(0.92);
+      this.halfDipContainer.visible = false;
       return;
     }
-    this.contactShadow.alpha = 0.24;
-    this.contactShadow.scale.set(1.0);
+    // 表层堆叠水果：清晰柔和的接触暗影直接投射在下层水果上，立出锅中堆叠厚重感
+    this.contactShadow.alpha = 0.92;
+    this.contactShadow.scale.set(1.02);
   }
 
   playTapPop(kind: 'order' | 'buffer' | 'frozen' = 'order'): void {
@@ -241,41 +293,36 @@ export class FruitItem extends PIXI.Container {
     const baseDisplayScaleY = display.scale.y;
     const baseFrostScaleX = frost.scale.x;
     const baseFrostScaleY = frost.scale.y;
-    const color = kind === 'order' ? 0xffe07a : kind === 'frozen' ? 0xbde9ff : 0xdff8ff;
-    this.highlightRing.visible = true;
-    this.animate(0.18, (t) => {
+    this.halfDipContainer.visible = false;
+    this.animate(0.16, (t) => {
       const pop = t < 0.42 ? 1 - 0.1 * (t / 0.42) : 0.9 + Math.sin(((t - 0.42) / 0.58) * Math.PI) * 0.18;
       display.scale.set(baseDisplayScaleX * pop, baseDisplayScaleY * pop);
       frost.scale.set(baseFrostScaleX * pop, baseFrostScaleY * pop);
-      const fade = 1 - t;
-      this.highlightRing.clear();
-      this.highlightRing.lineStyle(5 * fade, color, 0.82 * fade);
-      this.highlightRing.drawEllipse(0, 3, 38 + t * 16, 28 + t * 10);
     }, () => {
       display.scale.set(baseDisplayScaleX, baseDisplayScaleY);
       frost.scale.set(baseFrostScaleX, baseFrostScaleY);
-      this.highlightRing.clear();
-      this.highlightRing.visible = false;
     });
+    void kind;
   }
 
-  /** 闲置目标轻提示：柔和暖金光晕呼吸一次，引导视线找到表层可交付水果 */
+  /** 温和提示可匹配订单果：取消生硬黄色椭圆矢量圈，改用俏皮弹性轻跳 + 轻摇 */
   pulseOrderHint(): void {
     if (this.picked || this.hiddenReserve || this.frozen) {
       return;
     }
-    this.highlightRing.visible = true;
-    this.animate(0.92, (t) => {
-      const wave = Math.sin(t * Math.PI);
-      this.highlightRing.clear();
-      this.highlightRing.beginFill(0xfff6b8, 0.18 * wave);
-      this.highlightRing.drawEllipse(0, 2, 42 + wave * 8, 32 + wave * 6);
-      this.highlightRing.endFill();
-      this.highlightRing.lineStyle(4.2, 0xffe46b, 0.82 * wave);
-      this.highlightRing.drawEllipse(0, 2, 40 + wave * 10, 30 + wave * 7);
+    const display = this.display;
+    const baseX = display.scale.x;
+    const baseY = display.scale.y;
+    const baseRot = display.rotation;
+    this.animate(0.68, (t) => {
+      const env = Math.sin(t * Math.PI);
+      const pop = 1 + env * 0.14;
+      const rock = Math.sin(t * Math.PI * 3) * 0.11 * env;
+      display.scale.set(baseX * pop, baseY * pop);
+      display.rotation = baseRot + rock;
     }, () => {
-      this.highlightRing.clear();
-      this.highlightRing.visible = false;
+      display.scale.set(baseX, baseY);
+      display.rotation = baseRot;
     });
   }
 
@@ -284,57 +331,52 @@ export class FruitItem extends PIXI.Container {
     const frost = this.frostOverlay;
     const baseX = frost.scale.x;
     const baseY = frost.scale.y;
-    this.highlightRing.visible = true;
     this.animate(0.24, (t) => {
-      const fade = 1 - t;
       const pop = 1 + Math.sin(t * Math.PI) * 0.16;
       frost.scale.set(baseX * pop, baseY * pop);
-      this.highlightRing.clear();
-      this.highlightRing.lineStyle(4.5 * fade, 0x9be7ff, 0.9 * fade);
-      this.highlightRing.drawEllipse(0, 0, 36 + t * 18, 28 + t * 14);
     }, () => {
       frost.scale.set(baseX, baseY);
-      this.highlightRing.clear();
-      this.highlightRing.visible = false;
     });
   }
 
   playInvalidShake(): void {
     const baseDisplayX = this.display.x;
+    const baseDipX = this.halfDipContainer.x;
     const baseFrostX = this.frostOverlay.x;
     const baseTimerX = this.frostTimerText.x;
-    this.highlightRing.visible = true;
     this.animate(0.24, (t) => {
       const fade = 1 - t;
       const offset = Math.sin(t * Math.PI * 6) * 7 * fade;
       this.display.x = baseDisplayX + offset;
+      this.halfDipContainer.x = baseDipX + offset;
       this.frostOverlay.x = baseFrostX + offset;
       this.frostTimerText.x = baseTimerX + offset;
-      this.highlightRing.clear();
-      this.highlightRing.lineStyle(4 * fade, 0xff7f6e, 0.76 * fade);
-      this.highlightRing.drawEllipse(0, 3, 40 + t * 8, 30 + t * 6);
     }, () => {
       this.display.x = baseDisplayX;
+      this.halfDipContainer.x = baseDipX;
       this.frostOverlay.x = baseFrostX;
       this.frostTimerText.x = baseTimerX;
-      this.highlightRing.clear();
-      this.highlightRing.visible = false;
     });
   }
 
-  private animate(durationSec: number, onFrame: (t: number) => void, onDone: () => void): void {
+  private animate(durationSec: number, onUpdate: (t: number) => void, onDone: () => void): void {
     let elapsed = 0;
-    const ticker = () => {
+    const tick = () => {
+      if (this.destroyed) {
+        Game.ticker.remove(tick);
+        this.activeTickers.delete(tick);
+        return;
+      }
       elapsed += Game.ticker.deltaMS / 1000;
       const t = Math.min(1, elapsed / durationSec);
-      onFrame(t);
+      onUpdate(t);
       if (t >= 1) {
-        Game.ticker.remove(ticker);
-        this.activeTickers.delete(ticker);
+        Game.ticker.remove(tick);
+        this.activeTickers.delete(tick);
         onDone();
       }
     };
-    this.activeTickers.add(ticker);
-    Game.ticker.add(ticker);
+    this.activeTickers.add(tick);
+    Game.ticker.add(tick);
   }
 }
