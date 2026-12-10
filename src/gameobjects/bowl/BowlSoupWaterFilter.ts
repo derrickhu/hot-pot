@@ -1,12 +1,47 @@
 import * as PIXI from 'pixi.js';
 
+/**
+ * 显式声明高精度匹配的顶点 + 片元着色器：
+ * 彻底避免 iOS / Android 微信小游戏 WebGL ES 2.0 因 vertex(隐式 highp) 与
+ * fragment(mediump) 对 inputSize / outputFrame 精度声明不一致而导致 gl.linkProgram 静默失败。
+ */
+const SOUP_WATER_VERT = `
+precision highp float;
+
+attribute vec2 aVertexPosition;
+
+uniform mat3 projectionMatrix;
+uniform highp vec4 inputSize;
+uniform highp vec4 outputFrame;
+
+varying vec2 vTextureCoord;
+
+vec4 filterVertexPosition(void) {
+  vec2 position = aVertexPosition * max(outputFrame.zw, vec2(0.0)) + outputFrame.xy;
+  return vec4((projectionMatrix * vec3(position, 1.0)).xy, 0.0, 1.0);
+}
+
+vec2 filterTextureCoord(void) {
+  return aVertexPosition * (outputFrame.zw * inputSize.zw);
+}
+
+void main(void) {
+  gl_Position = filterVertexPosition();
+  vTextureCoord = filterTextureCoord();
+}
+`;
+
 const SOUP_WATER_FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 
 varying vec2 vTextureCoord;
 uniform sampler2D uSampler;
-uniform vec4 inputSize;
-uniform vec4 outputFrame;
+uniform highp vec4 inputSize;
+uniform highp vec4 outputFrame;
 
 uniform float uTime;
 uniform float uWaveStrength;
@@ -26,9 +61,9 @@ void main(void) {
 
   // 柔和双频流体折射波 + 轻微旋流相位
   float angle = atan(centered.y, centered.x);
-  float w1 = sin(normPos.x * 16.0 + normPos.y * 9.5 + uTime * 1.65);
-  float w2 = cos(normPos.y * 18.0 - normPos.x * 11.0 - uTime * 1.32);
-  float w3 = sin(distFromCenter * 22.0 - uTime * 2.1 + sin(angle * 3.0 + uTime * 0.6) * 0.8);
+  float w1 = sin(normPos.x * 14.0 + normPos.y * 8.5 + uTime * 1.45);
+  float w2 = cos(normPos.y * 16.0 - normPos.x * 10.0 - uTime * 1.18);
+  float w3 = sin(distFromCenter * 20.0 - uTime * 1.85 + sin(angle * 3.0 + uTime * 0.5) * 0.7);
 
   vec2 disp = vec2(w1 * 0.58 + w3 * 0.42, w2 * 0.58 - w3 * 0.36) * uWaveStrength;
 
@@ -45,7 +80,7 @@ void main(void) {
   }
 
   // 边缘衰减，避免碗沿像素被扯出边界
-  float edgeDamp = clamp(1.0 - smoothstep(0.36, 0.5, distFromCenter), 0.12, 1.0);
+  float edgeDamp = clamp(1.0 - smoothstep(0.36, 0.49, distFromCenter), 0.1, 1.0);
   vec2 sampleUv = clamp(uv + disp * edgeDamp, vec2(0.001), vec2(0.999));
 
   vec4 color = texture2D(uSampler, sampleUv);
@@ -54,19 +89,19 @@ void main(void) {
     return;
   }
 
-  // 柔和液面焦散流光（仅在汤底开启，沉底水果层关闭以防泛白）
+  // 柔和液面焦散流光（油光/果汁水波反光）
   if (uCausticAlpha > 0.001) {
-    float c1 = sin(normPos.x * 13.0 + normPos.y * 10.0 + uTime * 1.15);
-    float c2 = cos(normPos.x * 11.0 - normPos.y * 14.0 - uTime * 0.95);
-    float caustic = pow(clamp((c1 * c2 + 1.0) * 0.5, 0.0, 1.0), 3.0);
-    float centerMask = 1.0 - smoothstep(0.18, 0.48, distFromCenter);
+    float c1 = sin(normPos.x * 11.5 + normPos.y * 9.0 + uTime * 1.05);
+    float c2 = cos(normPos.x * 9.5 - normPos.y * 12.5 - uTime * 0.85);
+    float caustic = pow(clamp((c1 * c2 + 1.0) * 0.5, 0.0, 1.0), 2.6);
+    float centerMask = 1.0 - smoothstep(0.18, 0.47, distFromCenter);
     float glow = caustic * centerMask * uCausticAlpha;
     color.rgb += uCausticColor * glow * color.a;
   }
 
-  // 碗内壁液面微暗纵深渐变（增强深碗盛满汤汁的厚重感）
+  // 碗内壁液面微暗纵深渐变
   if (uEdgeTintAlpha > 0.001) {
-    float rimFactor = smoothstep(0.30, 0.50, distFromCenter) * uEdgeTintAlpha;
+    float rimFactor = smoothstep(0.28, 0.49, distFromCenter) * uEdgeTintAlpha;
     color.rgb = mix(color.rgb, uEdgeTintColor * color.a, rimFactor);
   }
 
@@ -92,7 +127,7 @@ function hexToRgbArray(hex: number): Float32Array {
 
 export class BowlSoupWaterFilter extends PIXI.Filter {
   constructor(options: BowlSoupWaterFilterOptions) {
-    super(undefined, SOUP_WATER_FRAG, {
+    super(SOUP_WATER_VERT, SOUP_WATER_FRAG, {
       uTime: 0,
       uWaveStrength: options.waveStrength,
       uCausticAlpha: options.causticAlpha,

@@ -114,7 +114,8 @@ export class FruitItem extends PIXI.Container {
     this.frostOverlay.visible = false;
     this.frostIceSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
     this.frostIceSprite.anchor.set(0.5);
-    this.frostIceSprite.alpha = 0.66;
+    this.frostIceSprite.alpha = 0.54;
+    this.frostIceSprite.tint = 0xeefbff;
     this.frostIceSprite.eventMode = 'none';
     this.frostOverlay.addChild(this.frostIceSprite);
     this.addChild(this.frostOverlay);

@@ -31,24 +31,36 @@ interface ActiveWaterlineEffect {
   beads: WaterlineBead[];
 }
 
+export interface PersistentSurfaceFruitAnchor {
+  x: number;
+  y: number;
+  radius: number;
+  bobSeed: number;
+  soupDepth: number;
+}
+
 const MAX_ACTIVE_WATERLINES = 34;
 
 /**
- * 日系手绘感“贴边断续水线弧 + 液面张力水珠”特效层：
- * 模拟食材在浓汤表面轻轻浮沉、破水浮出、被捞出水面时，
- * 食材边缘与液面交界处荡开的手绘白色/暖乳色断续波纹弧。
- * 全程复用对象池，零高频 GC 分配。
+ * 日系手绘感“常驻贴边水线弧 + 动态破水波纹 + 小沸泡”特效层：
+ * 1. persistentHaloGfx（单张复用 Graphics，零额外 DrawCall）：为当前漂浮在水面的每一颗水果
+ *    实时绘制 2~3 段柔和呼吸的手绘暖乳白/冰青白弯月水线弧，让每颗食材真正“坐进汤里”而非干贴在表面；
+ * 2. active 池化层：处理破水浮出、被捞起与沸泡的动态扩散涟漪。
  */
 export class BowlWaterlineFxLayer extends PIXI.Container {
+  private readonly persistentHaloGfx = new PIXI.Graphics();
   private readonly active: ActiveWaterlineEffect[] = [];
   private readonly pool: PIXI.Graphics[] = [];
 
   constructor() {
     super();
     this.eventMode = 'none';
+    this.persistentHaloGfx.eventMode = 'none';
+    this.addChild(this.persistentHaloGfx);
   }
 
   clearAll(): void {
+    this.persistentHaloGfx.clear();
     for (const item of this.active) {
       item.gfx.clear();
       item.gfx.visible = false;
@@ -61,6 +73,76 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
     this.clearAll();
     this.pool.length = 0;
     super.destroy(options);
+  }
+
+  /**
+   * 每帧用单张 Graphics 轻绘所有表层浮果的“贴边手绘弯月水线”（对标参考视频里鱼/肉丸/香菇边缘的粉白弧线）：
+   * 随 timeSec 缓慢呼吸扩张与明暗交替，开销极低且 100% 稳定。
+   */
+  renderPersistentSurfaceWaterlines(
+    fruits: readonly PersistentSurfaceFruitAnchor[],
+    timeSec: number,
+    arcColor: number,
+    shadowColor: number,
+  ): void {
+    const g = this.persistentHaloGfx;
+    g.clear();
+    if (fruits.length === 0) {
+      return;
+    }
+
+    for (let i = 0; i < fruits.length; i += 1) {
+      const f = fruits[i]!;
+      const seed = f.bobSeed;
+      const rBase = Math.max(22, f.radius * 0.96);
+      const pulse = Math.sin(timeSec * 1.55 + seed * 1.7);
+      const r = rBase * (1.03 + pulse * 0.045);
+      const baseAlpha = 0.56 + pulse * 0.16;
+
+      // 1. 食材正下方极柔和的浸润暗影圈（让水果沉稳压在水面上）
+      g.lineStyle(0);
+      g.beginFill(shadowColor, 0.24);
+      g.drawEllipse(f.x + 2, f.y + 4, rBase * 0.92, rBase * 0.84);
+      g.endFill();
+
+      // 2. 2~3 段错落的手绘粗笔触弯月水线弧 + 1~2 颗圆润小水花点
+      const arcCount = (i % 3 === 0) ? 3 : 2;
+      const rotBase = seed * 1.9 + Math.sin(timeSec * 0.45 + seed) * 0.22;
+      for (let k = 0; k < arcCount; k += 1) {
+        const a0 = rotBase + k * ((Math.PI * 2) / arcCount) + (k === 1 ? 0.35 : 0);
+        const span = 0.52 + ((i + k) % 3) * 0.18;
+        const lw = k === 0 ? 4.2 : 3.2;
+        const alpha = Math.max(0.25, Math.min(0.82, baseAlpha * (k === 0 ? 1.0 : 0.78)));
+        g.lineStyle({
+          width: lw,
+          color: arcColor,
+          alpha,
+          cap: PIXI.LINE_CAP.ROUND,
+        });
+        const steps = 6;
+        for (let s = 0; s <= steps; s += 1) {
+          const a = a0 + (span * s) / steps;
+          const px = f.x + Math.cos(a) * r;
+          const py = f.y + 2 + Math.sin(a) * r * 0.92;
+          if (s === 0) {
+            g.moveTo(px, py);
+          } else {
+            g.lineTo(px, py);
+          }
+        }
+      }
+
+      // 边角 1 颗手绘小水珠点
+      const dotAng = rotBase + 2.35;
+      g.lineStyle(0);
+      g.beginFill(arcColor, Math.min(0.75, baseAlpha));
+      g.drawCircle(
+        f.x + Math.cos(dotAng) * (r + 3.5),
+        f.y + 2 + Math.sin(dotAng) * (r + 3.5) * 0.92,
+        2.3,
+      );
+      g.endFill();
+    }
   }
 
   private acquireGraphics(): PIXI.Graphics {
@@ -87,7 +169,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
   }
 
   /**
-   * 在漂浮水果轮廓周围产生一圈柔和的“手绘断续水线弧”
+   * 在漂浮水果轮廓周围产生一圈动态扩散的“手绘断续水线弧”
    */
   spawnFruitWaterline(
     x: number,
@@ -137,10 +219,10 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
       gfx,
       x,
       y,
-      baseRx: r * (intensity === 'scoop' ? 0.62 : 0.88),
-      baseRy: r * (intensity === 'scoop' ? 0.58 : 0.84),
-      expandRx: r * (intensity === 'scoop' ? 0.92 : intensity === 'surface' ? 0.44 : 0.26),
-      expandRy: r * (intensity === 'scoop' ? 0.86 : intensity === 'surface' ? 0.42 : 0.24),
+      baseRx: r * (intensity === 'scoop' ? 0.62 : 0.92),
+      baseRy: r * (intensity === 'scoop' ? 0.58 : 0.88),
+      expandRx: r * (intensity === 'scoop' ? 0.92 : intensity === 'surface' ? 0.48 : 0.32),
+      expandRy: r * (intensity === 'scoop' ? 0.86 : intensity === 'surface' ? 0.44 : 0.28),
       rotation: gfx.rotation,
       elapsed: 0,
       duration: intensity === 'scoop' ? 0.58 : intensity === 'surface' ? 0.82 : 1.05 + Math.random() * 0.4,
@@ -156,7 +238,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
   }
 
   /**
-   * 汤面自然冒起的小沸泡/油花破灭弧（参考视频中食材缝隙里的细腻动态气泡）
+   * 汤面自然冒起的小沸泡/油花破灭弧
    */
   spawnSimmerBubbleBurst(x: number, y: number, color = 0xfff7e6): void {
     while (this.active.length >= MAX_ACTIVE_WATERLINES) {
@@ -215,7 +297,6 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
     const g = item.gfx;
     g.clear();
     const ease = 1 - Math.pow(1 - t, 3);
-    // 前 18% 淡入，后 82% 舒缓扩散变细消散
     const fadeIn = Math.min(1, t / 0.18);
     const fadeOut = 1 - Math.max(0, (t - 0.18) / 0.82);
     const alpha = item.baseAlpha * fadeIn * fadeOut;
@@ -240,7 +321,6 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
       const shrink = ease * 0.18;
       const a0 = seg.startAngle + shrink;
       const a1 = seg.startAngle + Math.max(0.18, seg.span - shrink * 2);
-      // 用短折线逼近椭圆弧，避免 Graphics.arc 强制缩放拉伸线宽
       const steps = 8;
       for (let s = 0; s <= steps; s += 1) {
         const a = a0 + ((a1 - a0) * s) / steps;
