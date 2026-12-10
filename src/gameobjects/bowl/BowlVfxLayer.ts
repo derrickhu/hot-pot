@@ -33,45 +33,35 @@ export class BowlVfxLayer extends PIXI.Container {
     root.zIndex = kind === 'invalid' ? 30 : 10;
     this.addChild(root);
 
-    const color = kind === 'order' ? 0xfff0a6 : kind === 'frozen' ? 0xbde9ff : kind === 'invalid' ? 0xff7f6e : 0xdaf7ff;
-    const ring = new PIXI.Graphics();
-    const inner = new PIXI.Graphics();
+    const color = kind === 'order' ? 0xfff3c4 : kind === 'frozen' ? 0xd9f2ff : kind === 'invalid' ? 0xff8b7a : 0xfff8eb;
     const droplets: BurstParticle[] = [];
-    root.addChild(ring, inner);
 
-    const dropletCount = kind === 'invalid' ? 4 : 7;
+    const dropletCount = kind === 'invalid' ? 3 : 5;
     for (let i = 0; i < dropletCount; i += 1) {
-      const a = (Math.PI * 2 * i) / dropletCount + Math.random() * 0.32;
-      const d = kind === 'frozen' ? 22 + Math.random() * 18 : 18 + Math.random() * 24;
+      const a = (Math.PI * 2 * i) / dropletCount + Math.random() * 0.42;
+      const d = kind === 'frozen' ? 20 + Math.random() * 14 : 18 + Math.random() * 20;
       const drop = new PIXI.Graphics();
-      drop.beginFill(color, kind === 'invalid' ? 0.72 : 0.86);
-      drop.drawCircle(0, 0, 3 + Math.random() * 2);
+      drop.beginFill(color, kind === 'invalid' ? 0.62 : 0.72);
+      drop.drawCircle(0, 0, 2.2 + Math.random() * 1.4);
       drop.endFill();
       root.addChild(drop);
       droplets.push({
         node: drop,
         dx: Math.cos(a) * d,
-        dy: Math.sin(a) * d * 0.56,
-        spin: (Math.random() - 0.5) * 0.14,
+        dy: Math.sin(a) * d,
+        spin: (Math.random() - 0.5) * 0.1,
       });
     }
 
-    this.animate(0.34, (t) => {
+    this.animate(0.32, (t) => {
       const grow = this.easeOutCubic(t);
       const fade = 1 - t;
-      ring.clear();
-      ring.lineStyle(5 * fade, color, 0.72 * fade);
-      ring.drawEllipse(0, 0, 18 + grow * 46, 8 + grow * 22);
-      inner.clear();
-      inner.beginFill(0xffffff, 0.16 * fade);
-      inner.drawEllipse(0, 0, 12 + grow * 28, 5 + grow * 12);
-      inner.endFill();
       for (const p of droplets) {
         p.node.x = p.dx * grow;
-        p.node.y = p.dy * grow - Math.sin(t * Math.PI) * 10;
-        p.node.alpha = fade;
+        p.node.y = p.dy * grow - Math.sin(t * Math.PI) * 7;
+        p.node.alpha = fade * 0.85;
         p.node.rotation += p.spin;
-        p.node.scale.set(0.75 + grow * 0.45);
+        p.node.scale.set(0.65 + (1 - t) * 0.45);
       }
     }, () => {
       root.removeFromParent();
@@ -79,7 +69,7 @@ export class BowlVfxLayer extends PIXI.Container {
     });
   }
 
-  /** 破水捞起水花动效：干净的暖金点击圈 + 手绘感破水飞溅弧与水滴（移除出戏的矢量简笔画木勺） */
+  /** 破水捞起微光反馈：轻巧自然的真圆触控瞬闪环 + 细腻水珠（波纹统一交由柔和羽化液面层呈现） */
   playSpoonScoop(x: number, y: number, kind: BowlTapFeedbackKind): void {
     if (kind === 'invalid') {
       return;
@@ -89,67 +79,23 @@ export class BowlVfxLayer extends PIXI.Container {
     root.zIndex = 55;
     this.addChild(root);
 
-    const ringColor = kind === 'order' ? 0xffe478 : kind === 'frozen' ? 0xbcecff : 0xfff4d6;
-    const dropColor = kind === 'frozen' ? 0xd9f5ff : 0xfff8eb;
-
+    const ringColor = kind === 'order' ? 0xffe896 : kind === 'frozen' ? 0xcceeff : 0xfff6e2;
     const tapRing = new PIXI.Graphics();
-    const splashArcs = new PIXI.Graphics();
-    root.addChild(tapRing, splashArcs);
+    root.addChild(tapRing);
 
-    const droplets: BurstParticle[] = [];
-    const baseAngle = Math.random() * Math.PI * 2;
-    for (let i = 0; i < 6; i += 1) {
-      const a = baseAngle + (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.35;
-      const dist = 26 + Math.random() * 26;
-      const drop = new PIXI.Graphics();
-      drop.beginFill(dropColor, 0.92);
-      drop.drawEllipse(0, 0, 4.2 + Math.random() * 1.8, 2.6 + Math.random() * 1.2);
-      drop.endFill();
-      drop.rotation = a;
-      root.addChild(drop);
-      droplets.push({
-        node: drop,
-        dx: Math.cos(a) * dist,
-        dy: Math.sin(a) * dist,
-        spin: (Math.random() - 0.5) * 0.12,
-      });
-    }
-
-    this.animate(0.32, (t) => {
+    this.animate(0.26, (t) => {
       const ease = this.easeOutCubic(t);
       const fade = 1 - t;
 
-      // 中心暖金点击瞬闪环（类似参考视频捞起食材瞬间的清爽触控圈）
       tapRing.clear();
-      const rRing = 14 + ease * 28;
-      tapRing.lineStyle({ width: Math.max(1.2, 5.2 * fade), color: ringColor, alpha: 0.92 * fade, cap: PIXI.LINE_CAP.ROUND });
+      const rRing = 14 + ease * 22;
+      tapRing.lineStyle({
+        width: Math.max(1.0, 3.2 * fade),
+        color: ringColor,
+        alpha: 0.68 * fade,
+        cap: PIXI.LINE_CAP.ROUND,
+      });
       tapRing.drawCircle(0, 0, rRing);
-
-      // 三段断续手绘破水弧
-      splashArcs.clear();
-      const rArc = 24 + ease * 34;
-      splashArcs.lineStyle({ width: Math.max(1, 3.8 * fade), color: dropColor, alpha: 0.85 * fade, cap: PIXI.LINE_CAP.ROUND });
-      for (let s = 0; s < 3; s += 1) {
-        const a0 = baseAngle + s * 2.08 + ease * 0.15;
-        const a1 = a0 + 0.82 - ease * 0.25;
-        for (let step = 0; step <= 6; step += 1) {
-          const a = a0 + ((a1 - a0) * step) / 6;
-          const px = Math.cos(a) * rArc;
-          const py = Math.sin(a) * rArc;
-          if (step === 0) {
-            splashArcs.moveTo(px, py);
-          } else {
-            splashArcs.lineTo(px, py);
-          }
-        }
-      }
-
-      for (const p of droplets) {
-        p.node.x = p.dx * ease;
-        p.node.y = p.dy * ease - Math.sin(t * Math.PI) * 14;
-        p.node.alpha = fade;
-        p.node.scale.set(0.65 + (1 - t) * 0.55);
-      }
     }, () => {
       root.removeFromParent();
       root.destroy({ children: true });
@@ -296,18 +242,17 @@ export class BowlVfxLayer extends PIXI.Container {
     });
   }
 
-  /** 搅拌道具：碗心漩涡 + 水花，与水果浮沉动画同频（约 2.8s） */
+  /** 搅拌道具：真俯视柔润奶白旋流（去除刺眼荧光绿/青扁椭圆线框） */
   playShuffleStir(x: number, y: number, halfW: number, halfH: number): void {
     const root = new PIXI.Container();
     root.position.set(x, y);
     root.zIndex = 50;
     this.addChild(root);
 
-    const flash = new PIXI.Graphics();
     const swirl = new PIXI.Container();
-    root.addChild(flash, swirl);
+    root.addChild(swirl);
 
-    const arcCount = 4;
+    const arcCount = 3;
     const arcs: PIXI.Graphics[] = [];
     for (let i = 0; i < arcCount; i += 1) {
       const arc = new PIXI.Graphics();
@@ -317,49 +262,49 @@ export class BowlVfxLayer extends PIXI.Container {
     }
 
     const droplets: BurstParticle[] = [];
-    for (let i = 0; i < 10; i += 1) {
-      const a = (Math.PI * 2 * i) / 10 + Math.random() * 0.2;
-      const d = halfW * 0.18 + Math.random() * halfW * 0.28;
+    for (let i = 0; i < 8; i += 1) {
+      const a = (Math.PI * 2 * i) / 8 + Math.random() * 0.24;
+      const d = halfW * 0.16 + Math.random() * halfW * 0.24;
       const drop = new PIXI.Graphics();
-      drop.beginFill(i % 2 === 0 ? 0xc8f7ff : 0xffffff, 0.88);
-      drop.drawEllipse(0, 0, 4 + Math.random() * 2.5, 2.5 + Math.random() * 1.5);
+      drop.beginFill(i % 2 === 0 ? 0xfff7e8 : 0xfcecd4, 0.72);
+      drop.drawCircle(0, 0, 2.5 + Math.random() * 1.6);
       drop.endFill();
       root.addChild(drop);
       droplets.push({
         node: drop,
         dx: Math.cos(a) * d,
-        dy: Math.sin(a) * d * 0.62,
-        spin: (Math.random() - 0.5) * 0.18,
+        dy: Math.sin(a) * d,
+        spin: (Math.random() - 0.5) * 0.14,
       });
     }
 
-    const duration = 2.75;
+    const radiusBase = Math.min(halfW, halfH);
+    const duration = 2.65;
     this.animate(duration, (t) => {
-      const fade = 1 - Math.max(0, (t - 0.22) / 0.78);
-      const pop = Math.sin(Math.min(1, t * 2.4) * Math.PI);
-      const spin = t * Math.PI * 5.6;
-
-      flash.clear();
-      flash.beginFill(0xffffff, 0.28 * pop * fade);
-      flash.drawEllipse(0, 0, halfW * 0.12 + pop * 18, halfH * 0.08 + pop * 10);
-      flash.endFill();
+      const fadeIn = Math.min(1, t / 0.14);
+      const fadeOut = 1 - Math.max(0, (t - 0.25) / 0.75);
+      const fade = fadeIn * fadeOut;
+      const spin = t * Math.PI * 4.4;
 
       swirl.rotation = spin;
       for (let i = 0; i < arcs.length; i += 1) {
         const arc = arcs[i]!;
-        const rx = halfW * (0.16 + i * 0.05);
-        const ry = halfH * (0.08 + i * 0.025);
+        const r = radiusBase * (0.24 + i * 0.12);
         arc.clear();
-        arc.lineStyle(5.5 - i * 0.6, i % 2 === 0 ? 0x6fd86a : 0x9cf0ff, (0.9 - i * 0.12) * fade);
-        arc.arc(0, 0, rx, -0.55, 1.05, false);
-        arc.scale.set(1, ry / rx);
+        arc.lineStyle({
+          width: Math.max(1.2, (3.4 - i * 0.5) * fade),
+          color: i % 2 === 0 ? 0xfffaf0 : 0xf7e9d2,
+          alpha: (0.42 - i * 0.08) * fade,
+          cap: PIXI.LINE_CAP.ROUND,
+        });
+        arc.arc(0, 0, r, -0.5, 0.85, false);
       }
 
       for (const p of droplets) {
         const move = this.easeOutCubic(Math.min(1, t * 1.15));
         p.node.x = p.dx * move;
-        p.node.y = p.dy * move - Math.sin(t * Math.PI) * 14;
-        p.node.alpha = fade;
+        p.node.y = p.dy * move;
+        p.node.alpha = fade * 0.78;
         p.node.rotation = spin * 0.35 + p.spin;
       }
     }, () => {

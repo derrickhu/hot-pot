@@ -1,24 +1,40 @@
 import * as PIXI from 'pixi.js';
 
 export interface BowlLiquidFlowPalette {
-  /** 深汤底流云高光色（暖金/清青/冰蓝等透明折射光） */
-  currentLightHex: number;
-  /** 深汤底暗流色（柔化暗部深度） */
-  currentDeepHex: number;
-  /** 水面焦散流光色（ADD 叠加在深层/中层水果上方的透亮水光网） */
-  causticHex: number;
-  /** 碗内沿液面张力高光色 */
-  meniscusHex: number;
-  /** 深流层基础不透明度 */
-  currentAlpha: number;
-  /** 焦散网基础不透明度 */
-  causticAlpha: number;
+  /** 碗内壁柔和液面阴影色（真实食物汤底深色，营造碗内液面自然下沉感） */
+  innerShadowHex: number;
+  /** 窗边自然日光柔反光色（暖白/淡奶白，严禁荧光叠色） */
+  sheenHex: number;
+  /** 交互扩散柔波纹高光色（细腻奶油白/淡汤色） */
+  rippleHex: number;
+  /** 交互柔波纹内侧微暗谷影色（增加液面张力立体感） */
+  rippleTroughHex: number;
+  /** 碗内壁柔暗影基础强度 */
+  innerShadowAlpha: number;
+  /** 自然窗光柔反光强度（极克制，保留手绘水粉质感） */
+  sheenAlpha: number;
 }
 
-const TAU = Math.PI * 2;
+interface ActiveSoftRipple {
+  sprite: PIXI.Sprite;
+  troughSprite: PIXI.Sprite;
+  elapsed: number;
+  delay: number;
+  duration: number;
+  startScale: number;
+  endScale: number;
+  baseAlpha: number;
+  troughAlpha: number;
+  aspectX: number;
+  aspectY: number;
+}
 
-let cachedCausticTexture: PIXI.Texture | null = null;
-let cachedCurrentTexture: PIXI.Texture | null = null;
+const MAX_ACTIVE_RIPPLES = 16;
+
+let cachedInnerShadowTex: PIXI.Texture | null = null;
+let cachedWindowSheenTex: PIXI.Texture | null = null;
+let cachedSoftRingCrestTex: PIXI.Texture | null = null;
+let cachedSoftRingTroughTex: PIXI.Texture | null = null;
 
 function createOffscreenCanvas(size: number): HTMLCanvasElement | null {
   const api = typeof wx !== 'undefined' ? wx : null;
@@ -36,12 +52,12 @@ function createOffscreenCanvas(size: number): HTMLCanvasElement | null {
 }
 
 /**
- * 2π 严格周期的清透水波焦散网贴图（零接缝平铺，纯透明底 + 柔亮折射丝光）：
- * 配合 BLEND_MODES.ADD 跨方向平移时，像真实阳光透过清透果茶/清汤在水底晃动的晶莹光网。
+ * 柔和渐变碗内壁阴影贴图（纯白通道 + 径向平滑 alpha，运行时按汤底深色 tint）：
+ * 彻底取代生硬的 lineStyle(12) 矢量圆环，让手绘汤面自然贴合陶瓷碗内沿。
  */
-function getCausticWebTexture(): PIXI.Texture | null {
-  if (cachedCausticTexture) {
-    return cachedCausticTexture;
+function getInnerShadowTexture(): PIXI.Texture | null {
+  if (cachedInnerShadowTex) {
+    return cachedInnerShadowTex;
   }
   const size = 256;
   const canvas = createOffscreenCanvas(size);
@@ -51,46 +67,40 @@ function getCausticWebTexture(): PIXI.Texture | null {
   }
   const img = ctx.createImageData(size, size);
   const d = img.data;
+  const half = (size - 1) * 0.5;
 
   for (let y = 0; y < size; y += 1) {
-    const ny = (y / size) * TAU;
     for (let x = 0; x < size; x += 1) {
-      const nx = (x / size) * TAU;
-      // 周期域扭曲：形成有机液面折射网格，杜绝机械棋盘格
-      const wx = nx + 0.52 * Math.sin(ny * 2 + 0.6) + 0.28 * Math.cos(nx - ny * 2);
-      const wy = ny + 0.52 * Math.cos(nx * 2 - 0.4) + 0.28 * Math.sin(ny + nx * 2);
-
-      const ridgeA = 1 - Math.abs(Math.sin(wx * 2.0 + wy * 1.0));
-      const ridgeB = 1 - Math.abs(Math.sin(wx * 1.0 - wy * 2.0 + 1.15));
-      const ridgeC = 1 - Math.abs(Math.cos(wx * 2.0 + wy * 2.0 - 0.7));
-
-      // 锐化亮脊、保持大部分区域 100% 全透明，确保叠加后只增清透水光、绝不糊浊汤色
-      const caust =
-        Math.pow(ridgeA * ridgeB, 2.2) * 0.72 +
-        Math.pow(ridgeB * ridgeC, 2.8) * 0.42;
-      const intensity = Math.max(0, Math.min(1, (caust - 0.14) * 1.55));
-      const a = Math.round(intensity * 235);
-
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
+      // 轻微模拟左上自然窗光：左上内壁影略深、右下略轻，增强真实碗内深度
+      const dist = Math.hypot(dx, dy);
+      const lightBias = 1 - (dx * 0.22 + dy * 0.22);
+      let a = 0;
+      if (dist <= 1.0 && dist > 0.72) {
+        const t = (dist - 0.72) / 0.28;
+        const rimRamp = Math.pow(t, 2.35);
+        const outerFeather = dist > 0.96 ? Math.max(0, (1.0 - dist) / 0.04) : 1;
+        a = Math.max(0, Math.min(1, rimRamp * outerFeather * lightBias));
+      }
       const idx = (y * size + x) * 4;
       d[idx] = 255;
       d[idx + 1] = 255;
       d[idx + 2] = 255;
-      d[idx + 3] = a;
+      d[idx + 3] = Math.round(a * 255);
     }
   }
   ctx.putImageData(img, 0, 0);
-  const baseTex = PIXI.BaseTexture.from(canvas as unknown as PIXI.ImageSource);
-  baseTex.wrapMode = PIXI.WRAP_MODES.REPEAT;
-  cachedCausticTexture = new PIXI.Texture(baseTex);
-  return cachedCausticTexture;
+  cachedInnerShadowTex = new PIXI.Texture(PIXI.BaseTexture.from(canvas as unknown as PIXI.ImageSource));
+  return cachedInnerShadowTex;
 }
 
 /**
- * 2π 严格周期的清透热对流/柔波云纹贴图（宽阔柔和的半透液流带，零接缝滚动）
+ * 极柔和的自然窗光液面漫反射贴图（零硬边、零塑料感，像咖啡馆窗边柔光落在温润奶汤/茶面）
  */
-function getCurrentCloudTexture(): PIXI.Texture | null {
-  if (cachedCurrentTexture) {
-    return cachedCurrentTexture;
+function getWindowSheenTexture(): PIXI.Texture | null {
+  if (cachedWindowSheenTex) {
+    return cachedWindowSheenTex;
   }
   const size = 256;
   const canvas = createOffscreenCanvas(size);
@@ -100,96 +110,155 @@ function getCurrentCloudTexture(): PIXI.Texture | null {
   }
   const img = ctx.createImageData(size, size);
   const d = img.data;
+  const half = (size - 1) * 0.5;
 
   for (let y = 0; y < size; y += 1) {
-    const ny = (y / size) * TAU;
     for (let x = 0; x < size; x += 1) {
-      const nx = (x / size) * TAU;
-      const dx = 0.65 * Math.sin(ny + Math.cos(nx));
-      const dy = 0.65 * Math.cos(nx - Math.sin(ny));
-      // 严格整数倍 2π 谐波（杜绝任何平铺横纵接缝！）
-      const w1 = Math.sin(nx + dx + ny) * 0.5 + 0.5;
-      const w2 = Math.cos(ny * 2 - dy - nx) * 0.5 + 0.5;
-      const w3 = Math.sin(nx * 2 - ny + dx * 0.8) * 0.5 + 0.5;
-      const cloud = Math.pow(w1 * 0.52 + w2 * 0.30 + w3 * 0.18, 1.85);
-      const a = Math.round(Math.max(0, Math.min(1, (cloud - 0.22) * 1.45)) * 200);
+      const nx = (x - half) / half;
+      const ny = (y - half) / half;
+      const dist = Math.hypot(nx, ny);
+      if (dist >= 0.98) {
+        continue;
+      }
+      // 柔和的左上斜向自然光晕（宽大高斯衰减，无任何生硬轮廓或几何边）
+      const gx = (nx + 0.34) * 1.12;
+      const gy = (ny + 0.36) * 1.38;
+      // 顺时针微旋让光晕呈柔和自然窗影弧
+      const rx = gx * 0.82 + gy * 0.57;
+      const ry = -gx * 0.57 + gy * 0.82;
+      const mainGlow = Math.exp(-(rx * rx * 2.1 + ry * ry * 4.6));
+
+      // 右下极弱的碗壁反射柔光
+      const bx = nx - 0.38;
+      const by = ny - 0.36;
+      const bounceGlow = Math.exp(-(bx * bx * 5.2 + by * by * 5.2)) * 0.28;
+
+      const edgeFade = dist > 0.8 ? Math.max(0, (0.98 - dist) / 0.18) : 1;
+      const a = Math.max(0, Math.min(1, (mainGlow + bounceGlow) * edgeFade));
 
       const idx = (y * size + x) * 4;
       d[idx] = 255;
       d[idx + 1] = 255;
       d[idx + 2] = 255;
-      d[idx + 3] = a;
+      d[idx + 3] = Math.round(a * 255);
     }
   }
   ctx.putImageData(img, 0, 0);
-  const baseTex = PIXI.BaseTexture.from(canvas as unknown as PIXI.ImageSource);
-  baseTex.wrapMode = PIXI.WRAP_MODES.REPEAT;
-  cachedCurrentTexture = new PIXI.Texture(baseTex);
-  return cachedCurrentTexture;
+  cachedWindowSheenTex = new PIXI.Texture(PIXI.BaseTexture.from(canvas as unknown as PIXI.ImageSource));
+  return cachedWindowSheenTex;
 }
 
 /**
- * 绘制两头尖的细腻液面张力高光弯月（模拟清透汤面贴近陶瓷碗沿时的反光液膜）
+ * 柔和羽化的真实液面波峰环贴图（192×192）：
+ * - 非生硬矢量圆线：采用宽柔高斯环 + 受光方向强弱过渡 + 极轻微有机起伏，
+ *   扩散时呈现真实的温润液面张力涟漪，完全融入日系水粉手绘汤面！
  */
-function drawMeniscusArc(
-  g: PIXI.Graphics,
-  cx: number,
-  cy: number,
-  rx: number,
-  ry: number,
-  a0: number,
-  a1: number,
-  maxWidth: number,
-  color: number,
-  alpha: number,
-): void {
-  if (alpha <= 0.01 || maxWidth <= 0.4) {
-    return;
+function getSoftRingCrestTexture(): PIXI.Texture | null {
+  if (cachedSoftRingCrestTex) {
+    return cachedSoftRingCrestTex;
   }
-  const steps = 18;
-  const outer: number[] = [];
-  const inner: number[] = [];
-  for (let s = 0; s <= steps; s += 1) {
-    const u = s / steps;
-    const a = a0 + (a1 - a0) * u;
-    const hw = Math.pow(Math.sin(u * Math.PI), 0.78) * (maxWidth * 0.5);
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    outer.push(cx + ca * (rx + hw), cy + sa * (ry + hw));
-    inner.push(cx + ca * Math.max(2, rx - hw), cy + sa * Math.max(2, ry - hw));
+  const size = 192;
+  const canvas = createOffscreenCanvas(size);
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) {
+    return null;
   }
-  g.lineStyle(0);
-  g.beginFill(color, alpha);
-  g.moveTo(outer[0]!, outer[1]!);
-  for (let i = 2; i < outer.length; i += 2) {
-    g.lineTo(outer[i]!, outer[i + 1]!);
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const half = (size - 1) * 0.5;
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x - half) / half;
+      const ny = (y - half) / half;
+      const angle = Math.atan2(ny, nx);
+      // 极轻有机半径微扰（让波纹更像真实液体而非圆规画出的铁丝圈）
+      const wobble =
+        Math.sin(angle * 3 + 0.6) * 0.018 +
+        Math.cos(angle * 5 - 1.1) * 0.011;
+      const r = Math.hypot(nx, ny) + wobble;
+
+      // 主柔和波峰（峰值在 r=0.76，宽柔高斯羽化）
+      const crest = Math.exp(-Math.pow((r - 0.76) / 0.075, 2));
+      // 次级极柔和尾波（r=0.58，弱 38%）
+      const trail = Math.exp(-Math.pow((r - 0.57) / 0.09, 2)) * 0.34;
+      // 自然定向光：受光一侧（左上）波峰柔亮、背光一侧自然变淡，避免呆板等亮整圆
+      const dirLight = 0.52 + 0.48 * Math.cos(angle + Math.PI * 0.72);
+      const outerClip = r > 0.92 ? Math.max(0, (1.0 - r) / 0.08) : 1;
+      const a = Math.max(0, Math.min(1, (crest * dirLight + trail * (0.6 + 0.4 * dirLight)) * outerClip));
+
+      const idx = (y * size + x) * 4;
+      d[idx] = 255;
+      d[idx + 1] = 255;
+      d[idx + 2] = 255;
+      d[idx + 3] = Math.round(a * 255);
+    }
   }
-  for (let i = inner.length - 2; i >= 0; i -= 2) {
-    g.lineTo(inner[i]!, inner[i + 1]!);
-  }
-  g.closePath();
-  g.endFill();
+  ctx.putImageData(img, 0, 0);
+  cachedSoftRingCrestTex = new PIXI.Texture(PIXI.BaseTexture.from(canvas as unknown as PIXI.ImageSource));
+  return cachedSoftRingCrestTex;
 }
 
 /**
- * 实时清透活水流动引擎（双层解耦：深汤对流层 + 水下焦散高光层，零自定义 Shader 兼容风险，60fps 零 GC）：
- * - deepFlowLayer：挂在 soupSprite 上方、底层水果下方，驱动两层无接缝对流柔波云纹持续平流漂移，
- *   让露出的清透汤底真正“在流动”，彻底告别静态旋转唱片感；
- * - surfaceCausticLayer：挂在中/底层水果上方、表层浮果下方，以 ADD 叠加双层跨向滚动的阳光水波焦散网 +
- *   沿碗内壁微微呼吸游动的玻璃液面张力高光弧，一眼立出“清透、晶莹、水下有光影流动”的顶级质感！
+ * 配套的柔和液面波谷暗影环贴图（位于波峰内侧偏背光面，给水波真实液面起伏感而非纯白贴纸）
+ */
+function getSoftRingTroughTexture(): PIXI.Texture | null {
+  if (cachedSoftRingTroughTex) {
+    return cachedSoftRingTroughTex;
+  }
+  const size = 192;
+  const canvas = createOffscreenCanvas(size);
+  const ctx = canvas?.getContext('2d');
+  if (!canvas || !ctx) {
+    return null;
+  }
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const half = (size - 1) * 0.5;
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const nx = (x - half) / half;
+      const ny = (y - half) / half;
+      const angle = Math.atan2(ny, nx);
+      const wobble =
+        Math.sin(angle * 3 + 0.6) * 0.018 +
+        Math.cos(angle * 5 - 1.1) * 0.011;
+      const r = Math.hypot(nx, ny) + wobble;
+
+      const trough = Math.exp(-Math.pow((r - 0.69) / 0.075, 2));
+      const shadowSide = 0.42 + 0.58 * Math.cos(angle - Math.PI * 0.28);
+      const outerClip = r > 0.9 ? Math.max(0, (1.0 - r) / 0.1) : 1;
+      const a = Math.max(0, Math.min(1, trough * shadowSide * outerClip));
+
+      const idx = (y * size + x) * 4;
+      d[idx] = 255;
+      d[idx + 1] = 255;
+      d[idx + 2] = 255;
+      d[idx + 3] = Math.round(a * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  cachedSoftRingTroughTex = new PIXI.Texture(PIXI.BaseTexture.from(canvas as unknown as PIXI.ImageSource));
+  return cachedSoftRingTroughTex;
+}
+
+/**
+ * 真实美食汤面渲染控制器（彻底摒弃假泳池焦散平铺网、荧光 ADD 叠色与生硬矢量圆圈）：
+ * - deepFlowLayer：挂载平滑高斯羽化的碗内沿接触阴影 + 极克制自然窗光柔反光，保护手绘汤底原本的食物质感；
+ * - surfaceCausticLayer：仅在真实交互（捞果、破水上浮、搅拌）时播放真 1:1 俯视柔和羽化波峰/波谷涟漪。
  */
 export class BowlLiquidFlowController {
   readonly deepFlowLayer = new PIXI.Container();
   readonly surfaceCausticLayer = new PIXI.Container();
 
-  private readonly deepMask = new PIXI.Graphics();
-  private readonly causticMask = new PIXI.Graphics();
-  private readonly meniscusGfx = new PIXI.Graphics();
+  private readonly rippleMask = new PIXI.Graphics();
+  private readonly rippleContainer = new PIXI.Container();
+  private innerShadowSprite: PIXI.Sprite | null = null;
+  private windowSheenSprite: PIXI.Sprite | null = null;
 
-  private currentTileA: PIXI.TilingSprite | null = null;
-  private currentTileB: PIXI.TilingSprite | null = null;
-  private causticTileA: PIXI.TilingSprite | null = null;
-  private causticTileB: PIXI.TilingSprite | null = null;
+  private readonly activeRipples: ActiveSoftRipple[] = [];
+  private readonly spritePool: PIXI.Sprite[] = [];
 
   private centerX = 0;
   private centerY = 0;
@@ -197,69 +266,42 @@ export class BowlLiquidFlowController {
   private ry = 280;
   private elapsedSec = 0;
   private flowSurge = 0;
+  private stirRippleAccumSec = 0;
+
   private palette: BowlLiquidFlowPalette = {
-    currentLightHex: 0xffd27a,
-    currentDeepHex: 0xc93018,
-    causticHex: 0xffe8b0,
-    meniscusHex: 0xfff8e6,
-    currentAlpha: 0.24,
-    causticAlpha: 0.24,
+    innerShadowHex: 0x4c5d2c,
+    sheenHex: 0xfffdf7,
+    rippleHex: 0xfffaf0,
+    rippleTroughHex: 0x5c6d3a,
+    innerShadowAlpha: 0.22,
+    sheenAlpha: 0.1,
   };
 
   constructor() {
     this.deepFlowLayer.eventMode = 'none';
     this.surfaceCausticLayer.eventMode = 'none';
-    this.deepMask.eventMode = 'none';
-    this.deepMask.renderable = false;
-    this.causticMask.eventMode = 'none';
-    this.causticMask.renderable = false;
-    this.meniscusGfx.eventMode = 'none';
+    this.rippleContainer.eventMode = 'none';
+    this.rippleMask.eventMode = 'none';
+    this.rippleMask.renderable = false;
 
-    const currentTex = getCurrentCloudTexture();
-    if (currentTex) {
-      const deepContent = new PIXI.Container();
-      deepContent.eventMode = 'none';
-
-      this.currentTileA = new PIXI.TilingSprite(currentTex, 640, 640);
-      this.currentTileA.anchor.set(0.5);
-      this.currentTileA.tileScale.set(1.35, 1.18);
-      this.currentTileA.blendMode = PIXI.BLEND_MODES.ADD;
-      this.currentTileA.eventMode = 'none';
-
-      this.currentTileB = new PIXI.TilingSprite(currentTex, 640, 640);
-      this.currentTileB.anchor.set(0.5);
-      this.currentTileB.tileScale.set(1.05, 1.28);
-      this.currentTileB.rotation = 0.72;
-      this.currentTileB.eventMode = 'none';
-
-      deepContent.addChild(this.currentTileB, this.currentTileA);
-      deepContent.mask = this.deepMask;
-      this.deepFlowLayer.addChild(deepContent, this.deepMask);
+    const shadowTex = getInnerShadowTexture();
+    if (shadowTex) {
+      this.innerShadowSprite = new PIXI.Sprite(shadowTex);
+      this.innerShadowSprite.anchor.set(0.5);
+      this.innerShadowSprite.eventMode = 'none';
+      this.deepFlowLayer.addChild(this.innerShadowSprite);
     }
 
-    const causticTex = getCausticWebTexture();
-    if (causticTex) {
-      const causticContent = new PIXI.Container();
-      causticContent.eventMode = 'none';
-
-      this.causticTileA = new PIXI.TilingSprite(causticTex, 640, 640);
-      this.causticTileA.anchor.set(0.5);
-      this.causticTileA.tileScale.set(1.18, 1.06);
-      this.causticTileA.blendMode = PIXI.BLEND_MODES.ADD;
-      this.causticTileA.eventMode = 'none';
-
-      this.causticTileB = new PIXI.TilingSprite(causticTex, 640, 640);
-      this.causticTileB.anchor.set(0.5);
-      this.causticTileB.tileScale.set(0.92, 1.08);
-      this.causticTileB.rotation = -0.58;
-      this.causticTileB.blendMode = PIXI.BLEND_MODES.ADD;
-      this.causticTileB.eventMode = 'none';
-
-      causticContent.addChild(this.causticTileA, this.causticTileB);
-      causticContent.mask = this.causticMask;
-      this.surfaceCausticLayer.addChild(causticContent, this.causticMask);
+    const sheenTex = getWindowSheenTexture();
+    if (sheenTex) {
+      this.windowSheenSprite = new PIXI.Sprite(sheenTex);
+      this.windowSheenSprite.anchor.set(0.5);
+      this.windowSheenSprite.eventMode = 'none';
+      this.deepFlowLayer.addChild(this.windowSheenSprite);
     }
-    this.surfaceCausticLayer.addChild(this.meniscusGfx);
+
+    this.rippleContainer.mask = this.rippleMask;
+    this.surfaceCausticLayer.addChild(this.rippleContainer, this.rippleMask);
   }
 
   configure(
@@ -275,160 +317,202 @@ export class BowlLiquidFlowController {
     this.ry = Math.max(40, ry);
     this.palette = { ...palette };
 
-    const spanW = Math.ceil(this.rx * 2.24);
-    const spanH = Math.ceil(this.ry * 2.24);
-
-    for (const tile of [this.currentTileA, this.currentTileB, this.causticTileA, this.causticTileB]) {
-      if (!tile) continue;
-      tile.width = spanW;
-      tile.height = spanH;
-      tile.position.set(centerX, centerY);
+    if (this.innerShadowSprite) {
+      this.innerShadowSprite.position.set(centerX, centerY);
+      this.innerShadowSprite.width = this.rx * 2.02;
+      this.innerShadowSprite.height = this.ry * 2.02;
+      this.innerShadowSprite.tint = palette.innerShadowHex;
+      this.innerShadowSprite.alpha = palette.innerShadowAlpha;
     }
 
-    if (this.currentTileA) {
-      this.currentTileA.tint = palette.currentLightHex;
-      this.currentTileA.alpha = palette.currentAlpha;
-    }
-    if (this.currentTileB) {
-      this.currentTileB.tint = palette.currentDeepHex;
-      this.currentTileB.alpha = palette.currentAlpha * 0.42;
-    }
-    if (this.causticTileA) {
-      this.causticTileA.tint = palette.causticHex;
-      this.causticTileA.alpha = palette.causticAlpha;
-    }
-    if (this.causticTileB) {
-      this.causticTileB.tint = palette.causticHex;
-      this.causticTileB.alpha = palette.causticAlpha * 0.68;
+    if (this.windowSheenSprite) {
+      this.windowSheenSprite.position.set(centerX, centerY);
+      this.windowSheenSprite.width = this.rx * 1.94;
+      this.windowSheenSprite.height = this.ry * 1.94;
+      this.windowSheenSprite.tint = palette.sheenHex;
+      this.windowSheenSprite.alpha = palette.sheenAlpha;
     }
 
-    // 圆形裁切边界严格落在碗内汤面范围（留 1.5% 内缩防止高光溢到锅边外）
-    this.deepMask.clear();
-    this.deepMask.beginFill(0xffffff, 1);
-    this.deepMask.drawEllipse(centerX, centerY, this.rx * 0.985, this.ry * 0.985);
-    this.deepMask.endFill();
-
-    this.causticMask.clear();
-    this.causticMask.beginFill(0xffffff, 1);
-    this.causticMask.drawEllipse(centerX, centerY, this.rx * 0.975, this.ry * 0.975);
-    this.causticMask.endFill();
-
-    this.redrawMeniscus(0);
+    this.rippleMask.clear();
+    this.rippleMask.beginFill(0xffffff, 1);
+    this.rippleMask.drawEllipse(centerX, centerY, this.rx * 0.975, this.ry * 0.975);
+    this.rippleMask.endFill();
   }
 
   triggerSurge(strength = 1.0): void {
-    this.flowSurge = Math.min(2.2, Math.max(this.flowSurge, strength));
+    this.flowSurge = Math.min(1.6, Math.max(this.flowSurge, strength));
+  }
+
+  /**
+   * 产生一组柔和羽化的真实俯视圆形涟漪（波峰 + 极轻波谷影，零生硬矢量线框）：
+   * 仅在玩家捞果、水果破水上浮、搅拌打乱时触发。
+   */
+  spawnSoftRipple(
+    x: number,
+    y: number,
+    options?: {
+      startRadius?: number;
+      endRadius?: number;
+      durationSec?: number;
+      alpha?: number;
+      count?: number;
+      tintHex?: number;
+    },
+  ): void {
+    const crestTex = getSoftRingCrestTexture();
+    const troughTex = getSoftRingTroughTexture();
+    if (!crestTex || !troughTex) {
+      return;
+    }
+    const count = Math.max(1, Math.min(2, options?.count ?? 2));
+    const startRadius = Math.max(12, options?.startRadius ?? 22);
+    const endRadius = Math.max(startRadius + 18, options?.endRadius ?? 78);
+    const baseDuration = options?.durationSec ?? 0.62;
+    const baseAlpha = options?.alpha ?? 0.34;
+    const crestTint = options?.tintHex ?? this.palette.rippleHex;
+    const troughTint = this.palette.rippleTroughHex;
+
+    // 纹理峰值在 r=0.76 * (192/2) = 73px 处
+    const refPeakPx = 73;
+
+    for (let i = 0; i < count; i += 1) {
+      while (this.activeRipples.length >= MAX_ACTIVE_RIPPLES) {
+        this.releaseRippleAt(0);
+      }
+      const spCrest = this.acquireSprite(crestTex);
+      const spTrough = this.acquireSprite(troughTex);
+      const rot = Math.random() * Math.PI * 2;
+      spCrest.position.set(x, y);
+      spCrest.rotation = rot;
+      spCrest.tint = crestTint;
+      spCrest.alpha = 0;
+
+      spTrough.position.set(x, y);
+      spTrough.rotation = rot;
+      spTrough.tint = troughTint;
+      spTrough.alpha = 0;
+
+      const scaleMul = i === 0 ? 1 : 1.18;
+      const aspectX = 0.96 + Math.random() * 0.08;
+      const aspectY = 0.96 + Math.random() * 0.08;
+
+      this.activeRipples.push({
+        sprite: spCrest,
+        troughSprite: spTrough,
+        elapsed: 0,
+        delay: i * 0.095,
+        duration: baseDuration + i * 0.14,
+        startScale: (startRadius / refPeakPx) * (i === 0 ? 1 : 0.85),
+        endScale: (endRadius / refPeakPx) * scaleMul,
+        baseAlpha: baseAlpha * (i === 0 ? 1 : 0.62),
+        troughAlpha: baseAlpha * (i === 0 ? 0.36 : 0.22),
+        aspectX,
+        aspectY,
+      });
+    }
+  }
+
+  clearRipples(): void {
+    while (this.activeRipples.length > 0) {
+      this.releaseRippleAt(this.activeRipples.length - 1);
+    }
   }
 
   update(dtSec: number, isShuffling = false): void {
     const dt = Math.min(0.05, Math.max(0, dtSec));
     this.elapsedSec += dt;
-    this.flowSurge = Math.max(0, this.flowSurge - dt * 1.45);
-
-    const speedMul = 1 + this.flowSurge * 1.35 + (isShuffling ? 2.4 : 0);
+    this.flowSurge = Math.max(0, this.flowSurge - dt * 1.4);
     const t = this.elapsedSec;
 
-    // 1. 深汤对流柔波：持续斜向流动 + 柔和尺度起伏变形（模拟真实清汤内部流动折射，彻底告别静态贴图感！）
-    if (this.currentTileA) {
-      this.currentTileA.tilePosition.x += (38 + Math.sin(t * 0.92) * 11) * dt * speedMul;
-      this.currentTileA.tilePosition.y += (20 + Math.cos(t * 0.78) * 8) * dt * speedMul;
-      this.currentTileA.tileScale.set(
-        1.32 + Math.sin(t * 0.85) * 0.08,
-        1.16 + Math.cos(t * 0.74) * 0.07,
+    // 极轻柔的窗光自然呼吸（几乎不察觉的温润微动，保留手绘汤面高级感）
+    if (this.windowSheenSprite) {
+      const surge = this.flowSurge * 0.03 + (isShuffling ? 0.04 : 0);
+      this.windowSheenSprite.position.set(
+        this.centerX + Math.sin(t * 0.55) * 4,
+        this.centerY + Math.cos(t * 0.48) * 3,
       );
-      this.currentTileA.alpha =
-        this.palette.currentAlpha * (0.86 + Math.sin(t * 1.15) * 0.16 + this.flowSurge * 0.18);
-    }
-    if (this.currentTileB) {
-      this.currentTileB.tilePosition.x -= (25 + Math.cos(t * 0.72) * 8) * dt * speedMul;
-      this.currentTileB.tilePosition.y += (28 + Math.sin(t * 0.96) * 7) * dt * speedMul;
-      this.currentTileB.tileScale.set(
-        1.04 + Math.cos(t * 0.68) * 0.07,
-        1.26 + Math.sin(t * 0.82) * 0.08,
-      );
-      this.currentTileB.alpha =
-        this.palette.currentAlpha * 0.44 * (0.82 + Math.cos(t * 0.95) * 0.18);
+      this.windowSheenSprite.rotation = Math.sin(t * 0.36) * 0.04;
+      this.windowSheenSprite.alpha =
+        (this.palette.sheenAlpha + surge) * (0.88 + Math.sin(t * 0.82) * 0.12);
     }
 
-    // 2. 阳光焦散水光网：双层交叉平移 + 呼吸拉伸变形，在清透汤面与水下水果表面流动闪烁
-    if (this.causticTileA) {
-      this.causticTileA.tilePosition.x += (50 + Math.sin(t * 1.15) * 12) * dt * speedMul;
-      this.causticTileA.tilePosition.y -= (22 + Math.cos(t * 0.95) * 9) * dt * speedMul;
-      this.causticTileA.tileScale.set(
-        1.16 + Math.sin(t * 0.95) * 0.08,
-        1.05 + Math.cos(t * 0.82) * 0.07,
-      );
-      this.causticTileA.alpha =
-        this.palette.causticAlpha * (0.84 + Math.sin(t * 1.45) * 0.18 + this.flowSurge * 0.22);
-    }
-    if (this.causticTileB) {
-      this.causticTileB.tilePosition.x -= (34 + Math.cos(t * 1.08) * 10) * dt * speedMul;
-      this.causticTileB.tilePosition.y += (38 + Math.sin(t * 0.88) * 9) * dt * speedMul;
-      this.causticTileB.tileScale.set(
-        0.92 + Math.cos(t * 0.86) * 0.07,
-        1.08 + Math.sin(t * 0.92) * 0.07,
-      );
-      this.causticTileB.alpha =
-        this.palette.causticAlpha * 0.72 * (0.80 + Math.cos(t * 1.25 + 1.1) * 0.20 + this.flowSurge * 0.16);
+    // 搅拌打乱时才在碗内释放柔和羽化圆涟漪（平时静止绝不刷假波纹）
+    if (isShuffling) {
+      this.stirRippleAccumSec += dt;
+      if (this.stirRippleAccumSec >= 0.24) {
+        this.stirRippleAccumSec = 0;
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * 0.56;
+        this.spawnSoftRipple(
+          this.centerX + Math.cos(a) * this.rx * d,
+          this.centerY + Math.sin(a) * this.ry * d,
+          { startRadius: 18, endRadius: 84, durationSec: 0.68, alpha: 0.28, count: 1 },
+        );
+      }
+    } else {
+      this.stirRippleAccumSec = 0;
     }
 
-    this.redrawMeniscus(t);
+    for (let i = this.activeRipples.length - 1; i >= 0; i -= 1) {
+      const r = this.activeRipples[i]!;
+      r.elapsed += dt;
+      if (r.elapsed < r.delay) {
+        continue;
+      }
+      const u = (r.elapsed - r.delay) / r.duration;
+      if (u >= 1) {
+        this.releaseRippleAt(i);
+        continue;
+      }
+      // 平滑减速扩散（easeOutQuart），前 16% 柔滑淡入、后 84% 自然消散
+      const ease = 1 - Math.pow(1 - u, 3.2);
+      const fadeIn = Math.min(1, u / 0.16);
+      const fadeOut = Math.pow(1 - Math.max(0, (u - 0.16) / 0.84), 1.45);
+      const env = fadeIn * fadeOut;
+
+      const scale = r.startScale + (r.endScale - r.startScale) * ease;
+      r.sprite.visible = true;
+      r.sprite.scale.set(scale * r.aspectX, scale * r.aspectY);
+      r.sprite.alpha = r.baseAlpha * env;
+
+      r.troughSprite.visible = true;
+      r.troughSprite.scale.set(scale * r.aspectX, scale * r.aspectY);
+      r.troughSprite.alpha = r.troughAlpha * env;
+    }
   }
 
-  private redrawMeniscus(t: number): void {
-    const g = this.meniscusGfx;
-    g.clear();
-    if (this.rx < 40 || this.ry < 40) {
+  private acquireSprite(tex: PIXI.Texture): PIXI.Sprite {
+    const reused = this.spritePool.pop();
+    if (reused) {
+      reused.texture = tex;
+      reused.visible = false;
+      reused.alpha = 0;
+      return reused;
+    }
+    const sp = new PIXI.Sprite(tex);
+    sp.anchor.set(0.5);
+    sp.eventMode = 'none';
+    sp.visible = false;
+    this.rippleContainer.addChild(sp);
+    return sp;
+  }
+
+  private releaseRippleAt(index: number): void {
+    const r = this.activeRipples[index];
+    if (!r) {
       return;
     }
-    const rx = this.rx * 0.938;
-    const ry = this.ry * 0.938;
-    const drift1 = Math.sin(t * 1.05) * 0.08;
-    const drift2 = Math.cos(t * 0.88 + 0.8) * 0.07;
-    const pulse1 = 0.28 + Math.sin(t * 1.35) * 0.08;
-    const pulse2 = 0.20 + Math.cos(t * 1.12 + 1.4) * 0.07;
-
-    // 左上与右上内壁玻璃液面张力高光弧（轻轻游动呼吸，瞬间建立清透润湿液面质感）
-    drawMeniscusArc(
-      g,
-      this.centerX,
-      this.centerY,
-      rx,
-      ry,
-      -Math.PI * 0.86 + drift1,
-      -Math.PI * 0.42 + drift1,
-      6.4,
-      this.palette.meniscusHex,
-      pulse1,
-    );
-    drawMeniscusArc(
-      g,
-      this.centerX,
-      this.centerY,
-      rx,
-      ry,
-      -Math.PI * 0.30 + drift2,
-      -Math.PI * 0.04 + drift2,
-      5.0,
-      this.palette.meniscusHex,
-      pulse2,
-    );
-    // 左下极轻柔的二次折射弧
-    drawMeniscusArc(
-      g,
-      this.centerX,
-      this.centerY,
-      rx * 0.99,
-      ry * 0.99,
-      Math.PI * 0.62 - drift1 * 0.7,
-      Math.PI * 0.86 - drift1 * 0.7,
-      4.2,
-      this.palette.meniscusHex,
-      pulse2 * 0.72,
-    );
+    r.sprite.visible = false;
+    r.sprite.alpha = 0;
+    r.troughSprite.visible = false;
+    r.troughSprite.alpha = 0;
+    this.spritePool.push(r.sprite, r.troughSprite);
+    this.activeRipples.splice(index, 1);
   }
 
   destroy(): void {
+    this.clearRipples();
+    this.spritePool.length = 0;
     this.deepFlowLayer.destroy({ children: true });
     this.surfaceCausticLayer.destroy({ children: true });
   }

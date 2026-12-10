@@ -7,12 +7,6 @@ interface TaperedCrescentSegment {
   radiusJitter: number;
 }
 
-interface WaterlineBead {
-  angle: number;
-  radiusMul: number;
-  size: number;
-}
-
 interface ActiveWaterlineEffect {
   gfx: PIXI.Graphics;
   x: number;
@@ -27,7 +21,6 @@ interface ActiveWaterlineEffect {
   baseAlpha: number;
   color: number;
   segments: TaperedCrescentSegment[];
-  beads: WaterlineBead[];
 }
 
 export interface PersistentSurfaceFruitAnchor {
@@ -39,13 +32,13 @@ export interface PersistentSurfaceFruitAnchor {
   isMid?: boolean;
 }
 
-const MAX_ACTIVE_WATERLINES = 26;
+const MAX_ACTIVE_WATERLINES = 14;
 
 /**
- * 绘制真正的「两头尖、中间饱满」手绘水彩月牙笔触弧（纯 beginFill 多边形，彻底告别死板等宽矢量线条！）：
- * 100% 复刻日系美食动画里食材浮于浓汤时的手绘奶油白破水月牙弧。
+ * 绘制极细腻的「双层柔边两头尖」微水线（外层极淡柔光晕 + 内层细笔触）：
+ * 彻底告别厚重发白的矢量月牙贴纸，仅呈现食材轻贴液面时的温润微浸水痕。
  */
-function drawTaperedCrescentArcAt(
+function drawSoftFeatheredMeniscusArc(
   g: PIXI.Graphics,
   cx: number,
   cy: number,
@@ -57,54 +50,46 @@ function drawTaperedCrescentArcAt(
   color: number,
   alpha: number,
 ): void {
-  if (alpha <= 0.01 || maxWidth <= 0.4) {
+  if (alpha <= 0.01 || maxWidth <= 0.35) {
     return;
   }
-  const steps = 10;
-  const outerPts: number[] = [];
-  const innerPts: number[] = [];
-  for (let s = 0; s <= steps; s += 1) {
-    const u = s / steps;
-    const a = a0 + (a1 - a0) * u;
-    // 两头尖锐收束成 0，中段饱满圆润（sin^0.82 让手绘笔肚厚实自然）
-    const halfW = Math.pow(Math.sin(u * Math.PI), 0.82) * (maxWidth * 0.5);
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    outerPts.push(cx + ca * (rx + halfW), cy + sa * (ry + halfW));
-    innerPts.push(cx + ca * Math.max(2, rx - halfW), cy + sa * Math.max(2, ry - halfW));
-  }
+  const drawLayer = (widthScale: number, alphaScale: number): void => {
+    const steps = 10;
+    const outerPts: number[] = [];
+    const innerPts: number[] = [];
+    const w = maxWidth * widthScale;
+    for (let s = 0; s <= steps; s += 1) {
+      const u = s / steps;
+      const a = a0 + (a1 - a0) * u;
+      const halfW = Math.pow(Math.sin(u * Math.PI), 0.92) * (w * 0.5);
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      outerPts.push(cx + ca * (rx + halfW), cy + sa * (ry + halfW));
+      innerPts.push(cx + ca * Math.max(2, rx - halfW), cy + sa * Math.max(2, ry - halfW));
+    }
+    g.lineStyle(0);
+    g.beginFill(color, alpha * alphaScale);
+    g.moveTo(outerPts[0]!, outerPts[1]!);
+    for (let i = 2; i < outerPts.length; i += 2) {
+      g.lineTo(outerPts[i]!, outerPts[i + 1]!);
+    }
+    for (let i = innerPts.length - 2; i >= 0; i -= 2) {
+      g.lineTo(innerPts[i]!, innerPts[i + 1]!);
+    }
+    g.closePath();
+    g.endFill();
+  };
 
-  g.lineStyle(0);
-  g.beginFill(color, alpha);
-  g.moveTo(outerPts[0]!, outerPts[1]!);
-  for (let i = 2; i < outerPts.length; i += 2) {
-    g.lineTo(outerPts[i]!, outerPts[i + 1]!);
-  }
-  for (let i = innerPts.length - 2; i >= 0; i -= 2) {
-    g.lineTo(innerPts[i]!, innerPts[i + 1]!);
-  }
-  g.closePath();
-  g.endFill();
-}
-
-function drawTaperedCrescentArc(
-  g: PIXI.Graphics,
-  rx: number,
-  ry: number,
-  a0: number,
-  a1: number,
-  maxWidth: number,
-  color: number,
-  alpha: number,
-): void {
-  drawTaperedCrescentArcAt(g, 0, 0, rx, ry, a0, a1, maxWidth, color, alpha);
+  // 外层柔边过渡晕 + 内层纤细液面反光，柔和融入水粉画面
+  drawLayer(1.85, 0.34);
+  drawLayer(0.85, 0.78);
 }
 
 /**
- * 日系手绘笔触水波纹与微沸气泡特效层（对象池复用，零 GC）：
- * - 全程使用两头收尖的月牙形手绘笔触多边形（零 lineStyle 死板铁丝圈）；
- * - 贴着浮果露汤一侧绘制柔和呼吸的「奶油白手绘破水月牙弧 + 小水珠」（满锅自动克制、稀疏空汤区饱满绽放）；
- * - 持续在食材缝隙与液面泛起柔和扩开的手绘水波与微沸小泡，捞起与破水时绽放饱满水花弧。
+ * 克制温润的手绘贴边液面水痕层（对象池复用，零 GC）：
+ * - 彻底取消每隔 0.26s 在汤面乱刷的假几何圆圈与悬空小白点；
+ * - 浮果露汤边缘仅点缀极纤细柔和的半透微水线（alpha ≤ 0.28），自然呈现湿润贴液感；
+ * - 仅在真实交互（捞果破水 / 水果上浮）时产生短促轻柔的水痕涟漪。
  */
 export class BowlWaterlineFxLayer extends PIXI.Container {
   private readonly persistentGfx = new PIXI.Graphics();
@@ -135,16 +120,13 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
   }
 
   /**
-   * 复刻顶级日系汤锅实机的「贴边手绘奶油白水花月牙弧 + 小水珠」：
-   * - 自动感知每颗水果周围的空汤开阔度（openness）与露汤朝向（openAngle）；
-   * - 满锅密集堆叠时，仅在面向空汤缝隙/锅边的一侧点缀短巧轻灵的月牙水痕，画面干净高对比绝不杂乱；
-   * - 随着食材被捞走、汤面开阔，浮在浓汤上的每颗食材四周自动绽放饱满呼吸的手绘白弧与泡沫水珠！
+   * 仅在真正露出开阔汤面的水果外缘绘制极克制的湿润贴边微水线（细、柔、低透明度，绝不抢戏、绝不显假）
    */
   renderPersistentSurfaceWaterlines(
     fruits: readonly PersistentSurfaceFruitAnchor[],
     timeSec: number,
     arcColor: number,
-    _shadowColor: number,
+    shadowColor: number,
   ): void {
     const g = this.persistentGfx;
     g.clear();
@@ -153,14 +135,12 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
       return;
     }
 
-    // 锅内越稀疏（如中后盘剩余 4~16 颗），水花月牙越饱满醒目；满锅 35+ 颗时更克制清爽
-    const sparsityBoost = Math.max(0, Math.min(1, (26 - count) / 18));
+    const sparsityBoost = Math.max(0, Math.min(1, (22 - count) / 16));
 
     for (let i = 0; i < count; i += 1) {
       const f = fruits[i]!;
       const r = Math.max(22, f.radius);
 
-      // 计算近邻拥挤度与背离邻居（指向开阔汤面）的最佳朝向角
       let crowd = 0;
       let repelX = 0;
       let repelY = 0;
@@ -171,7 +151,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         const o = fruits[j]!;
         const dx = f.x - o.x;
         const dy = f.y - o.y;
-        const reach = (r + Math.max(22, o.radius)) * 1.48;
+        const reach = (r + Math.max(22, o.radius)) * 1.42;
         const distSq = dx * dx + dy * dy;
         if (distSq >= reach * reach || distSq < 0.01) {
           continue;
@@ -183,38 +163,38 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         repelY += (dy / dist) * w;
       }
 
-      const openness = Math.max(0, Math.min(1, 1 - crowd * 0.42 + sparsityBoost * 0.45));
-      if (openness < 0.24) {
+      const openness = Math.max(0, Math.min(1, 1 - crowd * 0.48 + sparsityBoost * 0.36));
+      if (openness < 0.36) {
         continue;
       }
 
-      // 默认偏下侧（模拟俯视微微前倾的重力落水感），若有近邻则自动转向露汤开阔一侧
-      const hasRepel = repelX * repelX + repelY * repelY > 0.02;
+      const hasRepel = repelX * repelX + repelY * repelY > 0.025;
       const openAngle = hasRepel
         ? Math.atan2(repelY, repelX)
-        : Math.PI * 0.5 + Math.sin(f.bobSeed * 3.1) * 0.65;
+        : Math.PI * 0.5 + Math.sin(f.bobSeed * 3.1) * 0.55;
 
-      const phase = timeSec * 2.45 + f.bobSeed * 2.3;
+      const phase = timeSec * 1.55 + f.bobSeed * 2.1;
       const breathe = Math.sin(phase);
-      const breathe2 = Math.cos(phase * 0.84 + 1.1);
-      const radiusMul = 0.95 + openness * 0.07 + breathe * 0.036;
+      const breathe2 = Math.cos(phase * 0.78 + 1.0);
+      const radiusMul = 0.965 + openness * 0.035 + breathe * 0.014;
       const rx = r * radiusMul;
-      const ry = r * radiusMul * 0.95;
+      const ry = r * radiusMul * 0.97;
 
-      const baseAlpha = (f.isMid ? 0.44 : 0.60) * (0.44 + openness * 0.56) * (0.84 + breathe * 0.16);
-      const primaryWidth = (3.6 + openness * 2.8) * (0.88 + breathe * 0.14);
-      const primarySpan = 0.56 + openness * 0.34 + breathe2 * 0.07;
-      const sway = breathe2 * 0.12;
+      // 极克制透明度和笔宽：让人感觉食材“湿润地漂在汤里”，绝无厚白塑料弧感
+      const baseAlpha = (f.isMid ? 0.16 : 0.24) * (0.45 + openness * 0.55) * (0.88 + breathe * 0.12);
+      const primaryWidth = (1.5 + openness * 1.05) * (0.92 + breathe * 0.08);
+      const primarySpan = 0.46 + openness * 0.24 + breathe2 * 0.04;
+      const sway = breathe2 * 0.06;
 
       const isAngleClearOfNeighbors = (testAngle: number, distX: number, distY: number): boolean => {
         const px = f.x + Math.cos(testAngle) * distX;
-        const py = f.y + 1.5 + Math.sin(testAngle) * distY;
+        const py = f.y + 1.0 + Math.sin(testAngle) * distY;
         for (let j = 0; j < count; j += 1) {
           if (i === j) {
             continue;
           }
           const o = fruits[j]!;
-          const clearR = Math.max(20, o.radius) * 0.94;
+          const clearR = Math.max(20, o.radius) * 0.98;
           const ddx = px - o.x;
           const ddy = py - o.y;
           if (ddx * ddx + ddy * ddy < clearR * clearR) {
@@ -224,74 +204,34 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         return true;
       };
 
-      // 主手绘奶油白水花月牙弧（紧贴露汤一侧，绝不横穿邻果果面）
       const primaryMid = openAngle + sway;
       if (isAngleClearOfNeighbors(primaryMid, rx, ry)) {
-        drawTaperedCrescentArcAt(
+        // 先在紧贴果缘外 1.5px 处画极淡液面接触微暗影，让水果自然吃进汤里
+        drawSoftFeatheredMeniscusArc(
           g,
           f.x,
           f.y + 1.5,
-          rx,
-          ry,
-          primaryMid - primarySpan * 0.5,
-          primaryMid + primarySpan * 0.5,
+          rx * 0.985,
+          ry * 0.985,
+          primaryMid - primarySpan * 0.48,
+          primaryMid + primarySpan * 0.48,
+          primaryWidth * 1.15,
+          shadowColor,
+          Math.min(0.16, baseAlpha * 0.52),
+        );
+        // 再点一笔极柔淡的受光液膜张力微亮线
+        drawSoftFeatheredMeniscusArc(
+          g,
+          f.x,
+          f.y + 1.0,
+          rx * 1.02,
+          ry * 1.02,
+          primaryMid - primarySpan * 0.44,
+          primaryMid + primarySpan * 0.44,
           primaryWidth,
           arcColor,
-          Math.min(0.9, baseAlpha),
+          Math.min(0.28, baseAlpha),
         );
-      }
-
-      // 较开阔时补第二道侧翼短月牙 + 2 颗呼吸泡沫小水珠（100% 复刻参考图稀疏水面漂浮质感）
-      if (openness >= 0.46) {
-        const sideDir = f.bobSeed % 2 > 1 ? 1 : -1;
-        const oppAngle =
-          openAngle +
-          sideDir * Math.PI * (openness > 0.78 ? 0.82 : 0.56) -
-          sway;
-        const subSpan = 0.42 + openness * 0.26;
-        const subWidth = (3.4 + openness * 2.4) * (0.9 - breathe * 0.1);
-        if (isAngleClearOfNeighbors(oppAngle, rx * 1.03, ry * 1.03)) {
-          drawTaperedCrescentArcAt(
-            g,
-            f.x,
-            f.y + 1.5,
-            rx * 1.03,
-            ry * 1.03,
-            oppAngle - subSpan * 0.5,
-            oppAngle + subSpan * 0.5,
-            subWidth,
-            arcColor,
-            Math.min(0.78, baseAlpha * 0.82),
-          );
-        }
-
-        // 2 颗轻巧白泡点，随水波轻晃（同样避开邻果）
-        g.lineStyle(0);
-        const beadA1 = primaryMid + primarySpan * 0.62;
-        const beadDist1 = rx * (1.08 + breathe * 0.04);
-        if (isAngleClearOfNeighbors(beadA1, beadDist1, beadDist1 * 0.95)) {
-          g.beginFill(arcColor, Math.min(0.86, baseAlpha * 0.92));
-          g.drawCircle(
-            f.x + Math.cos(beadA1) * beadDist1,
-            f.y + 1.5 + Math.sin(beadA1) * beadDist1 * 0.95,
-            2.1 + openness * 1.25,
-          );
-          g.endFill();
-        }
-
-        if (openness >= 0.64) {
-          const beadA2 = primaryMid - primarySpan * 0.68;
-          const beadDist2 = rx * (1.12 - breathe2 * 0.04);
-          if (isAngleClearOfNeighbors(beadA2, beadDist2, beadDist2 * 0.95)) {
-            g.beginFill(arcColor, Math.min(0.78, baseAlpha * 0.82));
-            g.drawCircle(
-              f.x + Math.cos(beadA2) * beadDist2,
-              f.y + 1.5 + Math.sin(beadA2) * beadDist2 * 0.95,
-              1.6 + openness * 1.0,
-            );
-            g.endFill();
-          }
-        }
       }
     }
   }
@@ -320,158 +260,72 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
   }
 
   /**
-   * 产生一组有机手绘月牙笔触水波（ambient=缝隙轻漾 / surface=破水上浮 / scoop=捞起水花）
+   * 仅在捞起破水(scoop)或水果浮出液面(surface)时产生极柔和纤细的水痕微弧（零粗硬白框）
    */
   spawnFruitWaterline(
     x: number,
     y: number,
     radius: number,
-    color = 0xffe8ec,
-    intensity: 'ambient' | 'surface' | 'scoop' = 'ambient',
+    color = 0xfff8ee,
+    intensity: 'ambient' | 'surface' | 'scoop' = 'scoop',
   ): void {
+    if (intensity === 'ambient') {
+      // 不再随机在静止水面刷假波纹
+      return;
+    }
     while (this.active.length >= MAX_ACTIVE_WATERLINES) {
       this.releaseAt(0);
     }
 
-    const segCount = intensity === 'scoop' ? 4 : intensity === 'surface' ? 3 : 2;
+    const segCount = intensity === 'scoop' ? 3 : 2;
     const segments: TaperedCrescentSegment[] = [];
     const baseOffset = Math.random() * Math.PI * 2;
     const sector = (Math.PI * 2) / segCount;
     for (let i = 0; i < segCount; i += 1) {
-      const startAngle = baseOffset + i * sector + (Math.random() - 0.5) * 0.52;
-      const span =
-        intensity === 'scoop'
-          ? 0.52 + Math.random() * 0.42
-          : intensity === 'surface'
-            ? 0.44 + Math.random() * 0.36
-            : 0.42 + Math.random() * 0.38;
-      const maxWidth =
-        intensity === 'scoop'
-          ? 7.2 + Math.random() * 2.2
-          : intensity === 'surface'
-            ? 5.8 + Math.random() * 1.8
-            : 4.4 + Math.random() * 1.6;
+      const startAngle = baseOffset + i * sector + (Math.random() - 0.5) * 0.45;
+      const span = intensity === 'scoop' ? 0.48 + Math.random() * 0.28 : 0.42 + Math.random() * 0.24;
+      const maxWidth = intensity === 'scoop' ? 2.6 + Math.random() * 0.9 : 2.0 + Math.random() * 0.7;
       segments.push({
         startAngle,
         span,
         maxWidth,
-        radiusJitter: 0.92 + Math.random() * 0.16,
-      });
-    }
-
-    const beadCount = intensity === 'scoop' ? 4 : intensity === 'surface' ? 3 : 1;
-    const beads: WaterlineBead[] = [];
-    for (let i = 0; i < beadCount; i += 1) {
-      beads.push({
-        angle: baseOffset + Math.random() * Math.PI * 2,
-        radiusMul: 1.02 + Math.random() * 0.24,
-        size: intensity === 'scoop' ? 3.2 + Math.random() * 2.2 : 2.2 + Math.random() * 1.4,
+        radiusJitter: 0.94 + Math.random() * 0.12,
       });
     }
 
     const r = Math.max(18, radius);
     const gfx = this.acquireGraphics();
     gfx.position.set(x, y);
-    gfx.rotation = (Math.random() - 0.5) * 0.4;
+    gfx.rotation = (Math.random() - 0.5) * 0.35;
 
     const item: ActiveWaterlineEffect = {
       gfx,
       x,
       y,
-      baseRx: r * (intensity === 'scoop' ? 0.52 : intensity === 'surface' ? 0.68 : 0.78),
-      baseRy: r * (intensity === 'scoop' ? 0.48 : intensity === 'surface' ? 0.64 : 0.74),
-      expandRx: r * (intensity === 'scoop' ? 0.88 : intensity === 'surface' ? 0.52 : 0.34),
-      expandRy: r * (intensity === 'scoop' ? 0.82 : intensity === 'surface' ? 0.48 : 0.31),
+      baseRx: r * (intensity === 'scoop' ? 0.58 : 0.72),
+      baseRy: r * (intensity === 'scoop' ? 0.58 : 0.72),
+      expandRx: r * (intensity === 'scoop' ? 0.72 : 0.42),
+      expandRy: r * (intensity === 'scoop' ? 0.72 : 0.42),
       rotation: gfx.rotation,
       elapsed: 0,
-      duration: intensity === 'scoop' ? 0.56 : intensity === 'surface' ? 0.76 : 1.05 + Math.random() * 0.35,
-      baseAlpha: intensity === 'scoop' ? 0.86 : intensity === 'surface' ? 0.76 : 0.56,
+      duration: intensity === 'scoop' ? 0.46 : 0.58,
+      baseAlpha: intensity === 'scoop' ? 0.36 : 0.24,
       color,
       segments,
-      beads,
     };
 
     this.active.push(item);
     this.redrawItem(item, 0);
   }
 
-  /**
-   * 汤面空旷处持续冒起并扩开的“清透微沸水波圈 + 小气泡”（复刻参考视频里活水不断荡开的感觉）
-   */
-  spawnOpenSoupRipple(x: number, y: number, color = 0xfff8ee): void {
-    while (this.active.length >= MAX_ACTIVE_WATERLINES) {
-      this.releaseAt(0);
-    }
-    const baseAngle = Math.random() * Math.PI * 2;
-    const segments: TaperedCrescentSegment[] = [
-      { startAngle: baseAngle, span: 1.35, maxWidth: 4.0, radiusJitter: 1.0 },
-      { startAngle: baseAngle + 2.1, span: 1.15, maxWidth: 3.4, radiusJitter: 1.04 },
-      { startAngle: baseAngle + 4.3, span: 0.95, maxWidth: 3.0, radiusJitter: 0.96 },
-      { startAngle: baseAngle + 0.9, span: 1.05, maxWidth: 2.6, radiusJitter: 0.62 },
-    ];
-    const beads: WaterlineBead[] = [
-      { angle: baseAngle + 1.7, radiusMul: 0.92, size: 2.6 },
-      { angle: baseAngle + 3.8, radiusMul: 0.72, size: 1.8 },
-    ];
-    const r = 11 + Math.random() * 8;
-    const gfx = this.acquireGraphics();
-    gfx.position.set(x, y);
-    const item: ActiveWaterlineEffect = {
-      gfx,
-      x,
-      y,
-      baseRx: r * 0.55,
-      baseRy: r * 0.50,
-      expandRx: r * 2.15,
-      expandRy: r * 1.98,
-      rotation: 0,
-      elapsed: 0,
-      duration: 1.05 + Math.random() * 0.4,
-      baseAlpha: 0.62,
-      color,
-      segments,
-      beads,
-    };
-    this.active.push(item);
-    this.redrawItem(item, 0);
+  /** 已停用高频假波纹圈刷屏，保留空方法以维持接口兼容 */
+  spawnOpenSoupRipple(_x: number, _y: number, _color = 0xfff8ee): void {
+    // 故意留空：真实食物汤底静置时不该每 0.26s 凭空刷出硬白圆圈
   }
 
-  /**
-   * 汤面缝隙里自然冒起并柔和扩开的“小沸泡 + 两瓣月牙水波”
-   */
-  spawnSimmerBubbleBurst(x: number, y: number, color = 0xffe8ec): void {
-    while (this.active.length >= MAX_ACTIVE_WATERLINES) {
-      this.releaseAt(0);
-    }
-    const baseAngle = Math.random() * Math.PI * 2;
-    const segments: TaperedCrescentSegment[] = [
-      { startAngle: baseAngle, span: 1.05, maxWidth: 4.8, radiusJitter: 1.0 },
-      { startAngle: baseAngle + 2.6, span: 0.78, maxWidth: 3.6, radiusJitter: 1.06 },
-    ];
-    const beads: WaterlineBead[] = [
-      { angle: baseAngle + 1.8, radiusMul: 0.95, size: 2.6 },
-    ];
-    const r = 10 + Math.random() * 9;
-    const gfx = this.acquireGraphics();
-    gfx.position.set(x, y);
-    const item: ActiveWaterlineEffect = {
-      gfx,
-      x,
-      y,
-      baseRx: r * 0.48,
-      baseRy: r * 0.44,
-      expandRx: r * 1.35,
-      expandRy: r * 1.25,
-      rotation: 0,
-      elapsed: 0,
-      duration: 0.82 + Math.random() * 0.38,
-      baseAlpha: 0.64,
-      color,
-      segments,
-      beads,
-    };
-    this.active.push(item);
-    this.redrawItem(item, 0);
+  /** 已停用生硬矢量冒泡圈，保留空方法以维持接口兼容 */
+  spawnSimmerBubbleBurst(_x: number, _y: number, _color = 0xfff8ee): void {
+    // 故意留空
   }
 
   update(dtSec: number): void {
@@ -494,10 +348,9 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
   private redrawItem(item: ActiveWaterlineEffect, t: number): void {
     const g = item.gfx;
     g.clear();
-    const ease = 1 - Math.pow(1 - t, 2.6);
-    // 前 22% 柔滑淡入，后 78% 随扩散自然变细消散
-    const fadeIn = Math.min(1, t / 0.22);
-    const fadeOut = Math.pow(1 - Math.max(0, (t - 0.22) / 0.78), 1.25);
+    const ease = 1 - Math.pow(1 - t, 2.8);
+    const fadeIn = Math.min(1, t / 0.18);
+    const fadeOut = Math.pow(1 - Math.max(0, (t - 0.18) / 0.82), 1.4);
     const alpha = item.baseAlpha * fadeIn * fadeOut;
     if (alpha <= 0.01) {
       return;
@@ -505,35 +358,25 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
 
     const rx = item.baseRx + item.expandRx * ease;
     const ry = item.baseRy + item.expandRy * ease;
-    const widthScale = 1 - ease * 0.56;
+    const widthScale = 1 - ease * 0.48;
 
     for (const seg of item.segments) {
       const srX = rx * seg.radiusJitter;
       const srY = ry * seg.radiusJitter;
       const w = seg.maxWidth * widthScale;
-      const drift = ease * 0.14;
-      drawTaperedCrescentArc(
+      const drift = ease * 0.1;
+      drawSoftFeatheredMeniscusArc(
         g,
+        0,
+        0,
         srX,
         srY,
         seg.startAngle + drift,
-        seg.startAngle + seg.span - drift * 0.6,
+        seg.startAngle + seg.span - drift * 0.5,
         w,
         item.color,
         alpha,
       );
-    }
-
-    g.lineStyle(0);
-    for (const bead of item.beads) {
-      const distX = rx * bead.radiusMul * (0.9 + ease * 0.22);
-      const distY = ry * bead.radiusMul * (0.9 + ease * 0.22);
-      const bx = Math.cos(bead.angle) * distX;
-      const by = Math.sin(bead.angle) * distY;
-      const br = Math.max(0.8, bead.size * (1 - ease * 0.5));
-      g.beginFill(item.color, alpha * 0.9);
-      g.drawCircle(bx, by, br);
-      g.endFill();
     }
   }
 }

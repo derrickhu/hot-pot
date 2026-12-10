@@ -51,14 +51,14 @@ export const BOWL_RIM_ASSETS: Record<BowlRimKey, string> = {
 };
 
 export const BOWL_SOUP_UNLOCKS: Array<{ levelNumber: number; key: BowlSoupKey; label: string }> = [
-  { levelNumber: 1, key: 'milk', label: '冰蓝海盐苏打' },
-  { levelNumber: 4, key: 'berry_tomato', label: '鲜莓蜜桃清汤' },
-  { levelNumber: 9, key: 'matcha', label: '青提蜜柚清茶' },
-  { levelNumber: 14, key: 'mango_coconut', label: '金芒百香蜜茶' },
-  { levelNumber: 20, key: 'taro_purple', label: '紫葡萄莓果冰茶' },
-  { levelNumber: 26, key: 'cocoa', label: '琥珀蜜桃乌龙茶' },
-  { levelNumber: 32, key: 'avocado_yogurt', label: '青柠薄荷苏打' },
-  { levelNumber: 36, key: 'pomegranate_soda', label: '红石榴血橙气泡' },
+  { levelNumber: 1, key: 'milk', label: '香草椰奶酸奶汤' },
+  { levelNumber: 4, key: 'berry_tomato', label: '草莓蜜桃红汤' },
+  { levelNumber: 9, key: 'matcha', label: '宇治抹茶牛乳汤' },
+  { levelNumber: 14, key: 'mango_coconut', label: '杨枝甘露椰芒汤' },
+  { levelNumber: 20, key: 'taro_purple', label: '香芋牛乳甜汤' },
+  { levelNumber: 26, key: 'cocoa', label: '浓醇可可烤奶汤' },
+  { levelNumber: 32, key: 'avocado_yogurt', label: '牛油果酸奶捞' },
+  { levelNumber: 36, key: 'pomegranate_soda', label: '洛神红石榴果茶' },
 ];
 
 export const BOWL_RIM_UNLOCKS: Array<{ levelNumber: number; key: BowlRimKey; label: string }> = [
