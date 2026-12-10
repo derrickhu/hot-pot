@@ -186,8 +186,8 @@ void main() {
   // 偏下与中心通透润泽亮池（复刻目标图左下/右下透亮光泽感）
   float bottomLit = smoothstep(-0.35, 0.78, p.y * 0.72 + p.x * 0.22) * (1.0 - smoothstep(0.68, 0.98, r));
 
-  // 基础浓郁渐变 + 宽幅流动大理石旋纹（对标目标图浓润通透油光感，清晰可见宽大流畅流云带，零生硬碎线）
-  vec3 baseCol = mix(uMidCol, uDeepCol, deepFactor * 0.90);
+  // 基础浓郁渐变 + 宽幅流动大理石旋纹（清透亮泽、绝不发黑发污，确保每一种汤底都极具食欲）
+  vec3 baseCol = mix(uMidCol, uDeepCol, deepFactor * 0.72);
   float swirlMask = smoothstep(0.26, 0.68, swirlCloud + bottomLit * 0.26 - deepFactor * 0.14);
   baseCol = mix(baseCol, uSwirlCol, swirlMask * uSwirlAlpha);
 
@@ -197,9 +197,9 @@ void main() {
 
   // 目标图同款偏下/右下大片通透润泽热汤光池（增强“鲜活透亮液体”而非“平涂纸面”的食欲感）
   float sheenPool = smoothstep(0.32, 0.84, bottomLit * (0.72 + 0.45 * swirlCloud)) * (1.0 - smoothstep(0.58, 0.94, r));
-  baseCol = mix(baseCol, uSwirlCol * 0.55 + uGlowCol * 0.45, sheenPool * 0.32);
+  baseCol = mix(baseCol, uSwirlCol * 0.55 + uGlowCol * 0.45, sheenPool * 0.34);
 
-  // 4. 丰润融合真实手绘汤底贴图（保留真实食物水粉/奶泡肌理，同时让实时大理石光泽流带保持主导立体感）
+  // 4. 丰润融合真实手绘汤底贴图（保留真实食物水粉/奶泡旋纹细节，同时保持清透流动光泽）
   vec3 col = baseCol;
   if (uHasSoupTex > 0.5) {
     vec2 soupWave = vec2(
@@ -208,15 +208,15 @@ void main() {
     ) + ripDisp * 0.9;
     vec2 suv = clamp(vUv + soupWave * smoothstep(0.0, 0.18, edgeDist), vec2(0.01), vec2(0.99));
     vec4 soupSample = texture2D(uSoupTex, suv);
-    col = mix(baseCol, soupSample.rgb * mix(vec3(1.0), uDeepCol / max(uMidCol, vec3(0.15)), deepFactor * 0.38), 0.28 * soupSample.a);
+    col = mix(baseCol, soupSample.rgb * mix(vec3(1.0), uDeepCol / max(uMidCol, vec3(0.18)), deepFactor * 0.24), 0.36 * soupSample.a);
     // 再叠回一层清晰流动丝带光泽与宽幅暖亮流云，确保液态光泽感直追目标游戏！
     col = mix(col, uSwirlCol, swirlMask * 0.28);
     col = mix(col, uGlowCol, ribbonMask * 0.38);
   }
 
-  // 5. 紧贴锅壁的深润液面接触深边（建立强深碗立体感，绝不发灰浮浅）
-  float wallContact = (1.0 - smoothstep(0.0, 0.11, edgeDist)) * (0.54 + 0.46 * topDepthBias);
-  col = mix(col, uDeepCol * 0.65, wallContact * 0.66);
+  // 5. 紧贴锅壁的温润深边（仅柔和压深 14%，建立立体深碗感同时彻底杜绝绿汤/奶汤发暗发浑）
+  float wallContact = (1.0 - smoothstep(0.0, 0.10, edgeDist)) * (0.50 + 0.50 * topDepthBias);
+  col = mix(col, uDeepCol * 0.86, wallContact * 0.44);
 
   gl_FragColor = vec4(col * edgeAA, edgeAA);
 }

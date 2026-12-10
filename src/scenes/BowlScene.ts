@@ -2010,84 +2010,84 @@ export class BowlScene implements Scene {
     switch (this.currentSoupKey) {
       case 'berry_tomato':
         return {
-          deepHex: 0x9c1e16,
-          midHex: 0xd43b24,
-          swirlHex: 0xf78634,
-          glowHex: 0xffcc6e,
+          deepHex: 0xb02820,
+          midHex: 0xe34836,
+          swirlHex: 0xff945e,
+          glowHex: 0xffdbb0,
           waveletHex: 0xfffef6,
           swirlAlpha: 0.76,
-          fruitSoftShadowHex: 0x872018,
+          fruitSoftShadowHex: 0x962c22,
         };
       case 'matcha':
         return {
-          deepHex: 0x3d6222,
-          midHex: 0x6b9838,
-          swirlHex: 0xb6d864,
-          glowHex: 0xebf6b0,
-          waveletHex: 0xfffef4,
-          swirlAlpha: 0.74,
-          fruitSoftShadowHex: 0x4c702c,
+          deepHex: 0x8cc268,
+          midHex: 0xbce090,
+          swirlHex: 0xf0f8dc,
+          glowHex: 0xfffef6,
+          waveletHex: 0xfffef6,
+          swirlAlpha: 0.78,
+          fruitSoftShadowHex: 0x90ba6e,
         };
       case 'mango_coconut':
         return {
-          deepHex: 0xbf6812,
-          midHex: 0xee9f24,
-          swirlHex: 0xfbd05c,
-          glowHex: 0xfff1b8,
+          deepHex: 0xd47814,
+          midHex: 0xf7ae2c,
+          swirlHex: 0xffe07d,
+          glowHex: 0xfff8d6,
           waveletHex: 0xfffef4,
-          swirlAlpha: 0.68,
-          fruitSoftShadowHex: 0xa86414,
+          swirlAlpha: 0.76,
+          fruitSoftShadowHex: 0xc27a1c,
         };
       case 'taro_purple':
         return {
-          deepHex: 0x725285,
-          midHex: 0xa482b5,
-          swirlHex: 0xd6c2e2,
-          glowHex: 0xf4eaf9,
+          deepHex: 0x997aae,
+          midHex: 0xc6aed6,
+          swirlHex: 0xede2f4,
+          glowHex: 0xfdfaff,
           waveletHex: 0xfffdff,
-          swirlAlpha: 0.64,
-          fruitSoftShadowHex: 0x7f6191,
+          swirlAlpha: 0.72,
+          fruitSoftShadowHex: 0x967ba8,
         };
       case 'cocoa':
         return {
-          deepHex: 0x5c3018,
-          midHex: 0x9c5f38,
-          swirlHex: 0xd8a878,
-          glowHex: 0xf6dfc2,
+          deepHex: 0x854e28,
+          midHex: 0xc08252,
+          swirlHex: 0xedd0a6,
+          glowHex: 0xfff4e0,
           waveletHex: 0xfffaf2,
-          swirlAlpha: 0.66,
-          fruitSoftShadowHex: 0x6b3c22,
+          swirlAlpha: 0.72,
+          fruitSoftShadowHex: 0x8a5832,
         };
       case 'avocado_yogurt':
         return {
-          deepHex: 0x5a7834,
-          midHex: 0x90b256,
-          swirlHex: 0xcce096,
-          glowHex: 0xeff6d0,
-          waveletHex: 0xfdfff4,
-          swirlAlpha: 0.64,
-          fruitSoftShadowHex: 0x6b8a40,
+          deepHex: 0x9ec878,
+          midHex: 0xcce6a4,
+          swirlHex: 0xf4fae4,
+          glowHex: 0xfffef8,
+          waveletHex: 0xfdfff6,
+          swirlAlpha: 0.76,
+          fruitSoftShadowHex: 0x9dc278,
         };
       case 'pomegranate_soda':
         return {
-          deepHex: 0x82192d,
-          midHex: 0xc03a4e,
-          swirlHex: 0xea7e82,
-          glowHex: 0xffccc6,
+          deepHex: 0x992038,
+          midHex: 0xd4445a,
+          swirlHex: 0xf59094,
+          glowHex: 0xffdad4,
           waveletHex: 0xfff8f7,
-          swirlAlpha: 0.68,
-          fruitSoftShadowHex: 0x872336,
+          swirlAlpha: 0.74,
+          fruitSoftShadowHex: 0x962a3e,
         };
       case 'milk':
       default:
         return {
-          deepHex: 0xc2a882,
-          midHex: 0xe9d8bc,
-          swirlHex: 0xf9eedb,
-          glowHex: 0xfffcf5,
+          deepHex: 0xd6c2a6,
+          midHex: 0xf3e7d4,
+          swirlHex: 0xfdf7ee,
+          glowHex: 0xffffff,
           waveletHex: 0xffffff,
-          swirlAlpha: 0.62,
-          fruitSoftShadowHex: 0xb09672,
+          swirlAlpha: 0.68,
+          fruitSoftShadowHex: 0xc2ae92,
         };
     }
   }

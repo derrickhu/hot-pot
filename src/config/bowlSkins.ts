@@ -52,13 +52,13 @@ export const BOWL_RIM_ASSETS: Record<BowlRimKey, string> = {
 
 export const BOWL_SOUP_UNLOCKS: Array<{ levelNumber: number; key: BowlSoupKey; label: string }> = [
   { levelNumber: 1, key: 'milk', label: '香草椰奶冰乳' },
-  { levelNumber: 4, key: 'berry_tomato', label: '蜜桃草莓冰茶' },
-  { levelNumber: 9, key: 'matcha', label: '轻盈抹茶奶绿' },
-  { levelNumber: 14, key: 'mango_coconut', label: '杨枝甘露椰芒' },
-  { levelNumber: 20, key: 'taro_purple', label: '轻盈香芋牛乳' },
-  { levelNumber: 26, key: 'cocoa', label: '轻盈焦糖烤奶' },
-  { levelNumber: 32, key: 'avocado_yogurt', label: '牛油果轻酸奶' },
-  { levelNumber: 36, key: 'pomegranate_soda', label: '洛神蜜桃果茶' },
+  { levelNumber: 4, key: 'berry_tomato', label: '蜜桃草莓红茶' },
+  { levelNumber: 9, key: 'mango_coconut', label: '杨枝甘露金芒' },
+  { levelNumber: 14, key: 'pomegranate_soda', label: '洛神石榴红茶' },
+  { levelNumber: 20, key: 'cocoa', label: '焦糖琥珀烤奶' },
+  { levelNumber: 26, key: 'taro_purple', label: '轻盈香芋牛乳' },
+  { levelNumber: 32, key: 'matcha', label: '宇治抹茶奶盖' },
+  { levelNumber: 36, key: 'avocado_yogurt', label: '蜂蜜青提奶露' },
 ];
 
 export const BOWL_RIM_UNLOCKS: Array<{ levelNumber: number; key: BowlRimKey; label: string }> = [
