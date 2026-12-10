@@ -114,7 +114,7 @@ export class FruitItem extends PIXI.Container {
     this.frostOverlay.visible = false;
     this.frostIceSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
     this.frostIceSprite.anchor.set(0.5);
-    this.frostIceSprite.alpha = 0.58;
+    this.frostIceSprite.alpha = 0.66;
     this.frostIceSprite.eventMode = 'none';
     this.frostOverlay.addChild(this.frostIceSprite);
     this.addChild(this.frostOverlay);
@@ -144,13 +144,13 @@ export class FruitItem extends PIXI.Container {
     super.destroy(options);
   }
 
-  /** 设置冻果覆盖用的冰块贴图；冰块尺寸大于水果，避免水果露在冰块外。 */
+  /** 设置冻果覆盖用的 2D 粗墨线冰晶贴图；紧贴单颗水果外圈（98px），绝不糊住邻果。 */
   setFrostTexture(texture: PIXI.Texture | null | undefined): void {
     if (!texture) {
       return;
     }
     this.frostIceSprite.texture = texture;
-    const targetSide = 132;
+    const targetSide = 98;
     const max = Math.max(texture.width || targetSide, texture.height || targetSide);
     this.frostIceSprite.scale.set(targetSide / max);
   }

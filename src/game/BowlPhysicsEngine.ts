@@ -50,11 +50,11 @@ export function isElongatedBowlFruit(fruitId: FruitId): boolean {
 }
 
 /**
- * 60fps 真 2D 刚体浮力与流体推挤求解器：
- * - 连续旋流 + 局部微涡流驱动所有食材同频随波摇曳
- * - 表层与表层真刚体防穿模推挤 + 切向摩擦生力矩自转（0°~360° 自然朝向）
- * - 沉底与沉底独立分布，表层与沉底之间柔和耦合不互相弹飞
- * - 碗沿椭圆柔性阻尼反弹 + 贴边切向滑行
+ * 60fps 沉稳浮力与流体轻推求解器（对标顶级日系汤锅手感）：
+ * - 常态：极慢、极沉稳的原地微漂呼吸（无旋转涡流乱窜），玩家可从容扫视与点选
+ * - 拥挤处理：允许食材柔和自然搭接（packFactor=0.58），仅对深度中心重合做轻柔缓离，零弹球乱抖
+ * - 捞起/搅拌：点击捞走时邻近食材受微弱吸水向心轻晃 6~12px 并微旋，沉底食材柔和浮起补位；
+ *   仅在点击「打乱」时才启动强旋流翻涌洗锅
  */
 export function stepBowlFluidRigidPhysics(
   bodies: readonly BowlPhysicsBody[],
@@ -72,11 +72,11 @@ export function stepBowlFluidRigidPhysics(
   const hx = Math.max(80, cfg.ellipseHx);
   const hy = Math.max(80, cfg.ellipseHy);
 
-  // 1. 流体平流场 + 阻尼 + 速度/角速度积分
-  const linearDrag = Math.exp(-2.35 * dt);
-  const angularDrag = Math.exp(-2.9 * dt);
-  const maxSpeed = cfg.isShuffling ? 118 : 42;
-  const maxAngSpeed = cfg.isShuffling ? 2.4 : 0.72;
+  // 1. 浓汤粘滞阻尼 + 极缓微漂（常态零旋流乱跑，仅打乱时搅拌翻涌）
+  const linearDrag = Math.exp((cfg.isShuffling ? -2.2 : -5.4) * dt);
+  const angularDrag = Math.exp((cfg.isShuffling ? -2.6 : -5.2) * dt);
+  const maxSpeed = cfg.isShuffling ? 112 : 16;
+  const maxAngSpeed = cfg.isShuffling ? 2.1 : 0.34;
 
   for (let i = 0; i < n; i += 1) {
     const b = bodies[i]!;
@@ -85,32 +85,33 @@ export function stepBowlFluidRigidPhysics(
     const dist = Math.hypot(dx, dy) || 1;
     const normR = Math.min(1.15, Math.hypot(dx / hx, dy / hy));
 
-    // 平滑汤锅缓慢旋流 + 双涡流空间噪声（让相邻水果呈现一致的“水体裹挟流动”而非乱抖）
-    const swirlBase = cfg.isShuffling
-      ? (1 - cfg.shuffleProgress) * 195 + 24
-      : 10.5 * (0.35 + normR * 0.65);
-    const tx = -dy / dist;
-    const ty = dx / dist;
+    if (cfg.isShuffling) {
+      const swirlBase = (1 - cfg.shuffleProgress) * 175 + 20;
+      const tx = -dy / dist;
+      const ty = dx / dist;
+      const depthFlowScale = b.isSurface ? 1.0 : 0.72;
+      b.velocityX += tx * swirlBase * depthFlowScale * dt;
+      b.velocityY += ty * swirlBase * depthFlowScale * dt;
+      b.angularVel += Math.sin(t * 2.4 + b.bobSeed) * 0.65 * dt;
+    } else {
+      // 常态：极缓慢的汤面温热微呼吸（周期 ~7s，每秒微摆 0.8~1.5px，生动且绝不乱跑）
+      const slowDriftX = Math.sin(t * 0.45 + b.bobSeed * 1.3 + dy * 0.008) * 3.6;
+      const slowDriftY = Math.cos(t * 0.38 + b.bobSeed * 0.9 - dx * 0.008) * 3.0;
+      const depthScale = b.isSurface ? 1.0 : 0.55;
+      b.velocityX += slowDriftX * depthScale * dt;
+      b.velocityY += slowDriftY * depthScale * dt;
 
-    const sx = dx / hx;
-    const sy = dy / hy;
-    const eddyX = Math.sin(sy * 3.1 + t * 0.68 + b.bobSeed * 0.15) * 9.5;
-    const eddyY = Math.cos(sx * 3.1 - t * 0.58 + b.bobSeed * 0.15) * 8.2;
+      // 轻微原地摇曳（像真浮在浓汤里的沉稳食材）
+      const gentleRock = Math.sin(t * 0.55 + b.bobSeed) * (b.elongated ? 0.028 : 0.042);
+      b.angularVel += gentleRock * dt;
+    }
 
-    const depthFlowScale = b.isSurface ? 1.0 : 0.68;
-    b.velocityX += (tx * swirlBase + eddyX) * depthFlowScale * dt;
-    b.velocityY += (ty * swirlBase + eddyY) * depthFlowScale * dt;
-
-    // 柔和液面角摆力矩（轻微左右晃荡）
-    const waveTorque = Math.sin(t * 1.05 + b.bobSeed) * (b.elongated ? 0.14 : 0.22);
-    b.angularVel += waveTorque * dt;
-
-    // 液体粘滞阻尼
+    // 浓汤粘滞阻尼（捞起脉冲后 0.4s 内自然平息）
     b.velocityX *= linearDrag;
     b.velocityY *= linearDrag;
     b.angularVel *= angularDrag;
 
-    // 限速防爆
+    // 柔和限速
     const spd = Math.hypot(b.velocityX, b.velocityY);
     if (spd > maxSpeed) {
       const k = maxSpeed / spd;
@@ -123,12 +124,18 @@ export function stepBowlFluidRigidPhysics(
       b.angularVel = -maxAngSpeed;
     }
 
+    // 防止 normR 贴边卡死（仅在非打乱极缓慢微调时起效）
+    if (!cfg.isShuffling && normR > 1.02) {
+      b.velocityX *= 0.85;
+      b.velocityY *= 0.85;
+    }
+
     b.x += b.velocityX * dt;
     b.y += b.velocityY * dt;
     b.rotation += b.angularVel * dt;
   }
 
-  // 2. 两轮刚体碰撞松弛求解（防穿模 + 切向摩擦生旋转力矩）
+  // 2. 轻柔分层防深度重叠（允许同层自然边缘搭接，彻底杜绝过挤弹球乱抖）
   const iterations = 2;
   for (let iter = 0; iter < iterations; iter += 1) {
     for (let i = 0; i < n; i += 1) {
@@ -136,8 +143,8 @@ export function stepBowlFluidRigidPhysics(
       for (let j = i + 1; j < n; j += 1) {
         const b = bodies[j]!;
         const sameLayer = a.isSurface === b.isSurface;
-        // 同层刚体紧贴不穿模（0.82 留微弱自然搭接边缘）；跨层允许上下叠放但略微错开露脸
-        const packFactor = sameLayer ? 0.80 : 0.42;
+        // 同层 0.58 允许像真实火锅食材那样自然边缘微搭接；跨层 0.34 柔和错开露脸
+        const packFactor = sameLayer ? 0.58 : 0.34;
         const minDist = (a.radius + b.radius) * packFactor;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
@@ -160,55 +167,47 @@ export function stepBowlFluidRigidPhysics(
         }
 
         const overlap = minDist - d;
-        const stiffness = sameLayer ? 0.34 : 0.06;
+        // 柔性缓冲分离，单帧最大位移受限，彻底消除弹射抖动
+        const stiffness = sameLayer ? 0.14 : 0.04;
         const massA = a.radius * a.radius * (a.elongated ? 1.25 : 1);
         const massB = b.radius * b.radius * (b.elongated ? 1.25 : 1);
         const invSum = 1 / (massA + massB);
         const ratioA = massB * invSum;
         const ratioB = massA * invSum;
 
-        const sep = overlap * stiffness;
+        const sep = Math.min(4.5, overlap * stiffness);
         a.x -= nx * sep * ratioA;
         a.y -= ny * sep * ratioA;
         b.x += nx * sep * ratioB;
         b.y += ny * sep * ratioB;
 
         if (sameLayer && iter === 0) {
-          // 法向弹性动量交换 + 切向滑动转矩（碰撞时自然微微转动，像真浮在水里的实体）
           const rvx = b.velocityX - a.velocityX;
           const rvy = b.velocityY - a.velocityY;
           const velAlongNormal = rvx * nx + rvy * ny;
-          if (velAlongNormal < 0) {
-            const restitution = 0.22;
+          if (velAlongNormal < -1.5) {
+            const restitution = 0.05;
             const impulse = -(1 + restitution) * velAlongNormal;
             a.velocityX -= nx * impulse * ratioA;
             a.velocityY -= ny * impulse * ratioA;
             b.velocityX += nx * impulse * ratioB;
             b.velocityY += ny * impulse * ratioB;
 
-            // 切向速度差产生柔和自转力矩
             const tx = -ny;
             const ty = nx;
             const relTan = rvx * tx + rvy * ty;
-            const torqueImpulse = Math.max(-0.35, Math.min(0.35, relTan * 0.0045));
+            const torqueImpulse = Math.max(-0.14, Math.min(0.14, relTan * 0.0022));
             a.angularVel += torqueImpulse * ratioA;
             b.angularVel -= torqueImpulse * ratioB;
-          } else if (overlap > 2) {
-            // 静态挤压时也给极轻微的向外滑移速度，防止静止重叠
-            const nudge = Math.min(8, overlap * 0.25);
-            a.velocityX -= nx * nudge * ratioA * dt * 8;
-            a.velocityY -= ny * nudge * ratioA * dt * 8;
-            b.velocityX += nx * nudge * ratioB * dt * 8;
-            b.velocityY += ny * nudge * ratioB * dt * 8;
           }
         }
       }
     }
 
-    // 3. 碗沿椭圆柔性约束
+    // 3. 碗沿椭圆柔和贴边约束（无弹性反震）
     for (let i = 0; i < n; i += 1) {
       const b = bodies[i]!;
-      const inset = b.radius * 0.56 + cfg.rimClearance;
+      const inset = b.radius * 0.52 + cfg.rimClearance;
       const effHx = Math.max(48, hx - inset);
       const effHy = Math.max(44, hy - inset);
       const dx = b.x - cx;
@@ -220,7 +219,7 @@ export function stepBowlFluidRigidPhysics(
         continue;
       }
       const e = Math.sqrt(e2);
-      const scaleBack = 0.992 / e;
+      const scaleBack = 0.995 / e;
       b.x = cx + dx * scaleBack;
       b.y = cy + dy * scaleBack;
 
@@ -231,25 +230,22 @@ export function stepBowlFluidRigidPhysics(
       const uy = gy / gl;
       const dot = b.velocityX * ux + b.velocityY * uy;
       if (dot > 0) {
-        b.velocityX -= 1.45 * dot * ux;
-        b.velocityY -= 1.45 * dot * uy;
-        // 撞碗边带一点贴壁切向自转
-        const tan = -uy * b.velocityX + ux * b.velocityY;
-        b.angularVel += Math.max(-0.22, Math.min(0.22, tan * 0.003));
+        b.velocityX -= 1.08 * dot * ux;
+        b.velocityY -= 1.08 * dot * uy;
       }
     }
   }
 }
 
 /**
- * 捞起水果瞬间的“液面空位回涌 + 邻近水波晃动”脉冲：
- * 周边表层水果会被水波轻轻推晃并偏转，同时正下方沉底水果获得浮力上顶填补空位。
+ * 捞起水果瞬间的“液面空位回涌 + 邻近轻晃”脉冲：
+ * 周边表层水果轻柔晃动 6~12px 并微转，同时正下方沉底水果获得浮力上顶填补空位。
  */
 export function applyBowlScoopImpulse(
   bodies: readonly BowlPhysicsBody[],
   originX: number,
   originY: number,
-  maxRadius = 210,
+  maxRadius = 185,
 ): void {
   const maxR2 = maxRadius * maxRadius;
   for (let i = 0; i < bodies.length; i += 1) {
@@ -263,20 +259,18 @@ export function applyBowlScoopImpulse(
     const d = Math.sqrt(d2);
     const falloff = 1 - d / maxRadius;
     if (b.isSurface) {
-      // 表层邻近水果先受微弱吸水向心牵引 + 轻微偏转，产生“空位回流补位”活感
       if (d > 8) {
-        const pull = -falloff * 24;
+        const pull = -falloff * 14;
         b.velocityX += (dx / d) * pull;
         b.velocityY += (dy / d) * pull;
       }
-      const spinSign = (i % 2 === 0 ? 1 : -1) * (0.45 + falloff * 0.55);
-      b.angularVel += spinSign * 0.42;
+      const spinSign = (i % 2 === 0 ? 1 : -1) * (0.35 + falloff * 0.55);
+      b.angularVel += spinSign * 0.24;
     } else {
-      // 沉底水果获得明显向上浮力推升，自然浮出填补刚被捞走的空洞
-      b.soupDepthVel += 0.24 * falloff;
+      b.soupDepthVel += 0.22 * falloff;
       if (d > 6) {
-        b.velocityX -= (dx / d) * falloff * 12;
-        b.velocityY -= (dy / d) * falloff * 12;
+        b.velocityX -= (dx / d) * falloff * 8;
+        b.velocityY -= (dy / d) * falloff * 8;
       }
     }
   }
