@@ -75,8 +75,8 @@ export class FruitItem extends PIXI.Container {
   baseY = 0;
   /** 叠放用，与 y 解耦的小偏置，避免同 y 时 z 序抖动 */
   depthJitter = Math.random() * 0.001;
-  /** 汤内浮沉深度 0=深沉 0.5=半浸 1=浮面，由 BowlScene 平滑积分 */
-  soupDepth = 0.28 + Math.random() * 0.44;
+  /** 汤内浮沉深度 0=深沉 0.5=半浸 1=浮面，开局均匀分布在深汤/中层/浮面三层 */
+  soupDepth = 0.08 + Math.random() * 0.86;
   soupDepthVel = 0;
   /** 配额/洗牌给出的目标浮沉深度 */
   targetSoupDepth = 0.5;

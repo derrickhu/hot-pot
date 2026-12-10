@@ -231,22 +231,22 @@ const FRUIT_SOUP_DEPTH_SURFACE_ENTER = 0.66;
 const FRUIT_SOUP_DEPTH_SUBMERGE_ENTER = 0.3;
 const FRUIT_SOUP_DEPTH_COLLISION_DIST = 118;
 /**
- * 轻盈疏朗三层配额：同屏约 16~20 颗饱满大果浮于水面（露出 35%~45% 流动清透水面）
- * + ~7~9 颗半浸/深浸水果在水流下方若隐若现，剩余水果在储备池随消随浮，彻底消除密密麻麻拥挤沉重感！
+ * 轻盈疏朗三层配额：同屏约 15~18 颗饱满大果浮于水面（露出清晰流动水面）
+ * + ~14~18 颗水下/半浸水果透过清透汤面清晰可见，彻底恢复丰富的上下多层立体纵深感！
  */
-const MAX_SIMULTANEOUS_BOWL_VISIBLE = 26;
+const MAX_SIMULTANEOUS_BOWL_VISIBLE = 36;
 const SURFACE_FILL_TARGET_COUNT = 16;
-const SURFACE_FILL_TARGET_RATIO = 0.62;
-const SURFACE_FILL_TARGET_MAX = 20;
-/** 适度水下纵深水果，透过流动波光若隐若现 */
-const SURFACE_FILL_MIN_SUBMERGED = 7;
+const SURFACE_FILL_TARGET_RATIO = 0.48;
+const SURFACE_FILL_TARGET_MAX = 18;
+/** 保障丰富的水下水果层（占当前可见果 ~48%，上限 16 颗），水底绝不空荡 */
+const SURFACE_FILL_MIN_SUBMERGED = 16;
 const SURFACE_FILL_GRID_COLS = 5;
 const SURFACE_FILL_GRID_ROWS = 4;
 const HIDDEN_RESERVE_REBALANCE_RATIO = 0.55;
-const HIDDEN_RESERVE_REBALANCE_MIN_VISIBLE = 24;
-const HIDDEN_RESERVE_REBALANCE_MAX_BATCH = 6;
-const BOWL_FRUIT_SCALE_MIN = 1.50;
-const BOWL_FRUIT_SCALE_MAX = 1.74;
+const HIDDEN_RESERVE_REBALANCE_MIN_VISIBLE = 30;
+const HIDDEN_RESERVE_REBALANCE_MAX_BATCH = 8;
+const BOWL_FRUIT_SCALE_MIN = 1.46;
+const BOWL_FRUIT_SCALE_MAX = 1.68;
 const HIDDEN_RESERVE_ALPHA = 0;
 /** 极克制汤面罩层加成：绝不把水下食材糊成暗泥，确保底层与中层半浸水果一眼认清 */
 const SOUP_OVERLAY_WASH_ALPHA_BOOST = 0.0;
@@ -1884,9 +1884,9 @@ export class BowlScene implements Scene {
       soupTexture,
     );
 
-    // 第一层极轻通透汤釉（夹在深汤底层与中层之间，让底层水果呈现 mori 溪底游鱼般的清爽通透层次）
+    // 第一层清透汤釉（夹在深汤底层与中层之间，alpha=0.11 既柔和拉出水中纵深、又让水底水果一眼清晰可见）
     this.deepBrothGlaze.clear();
-    this.deepBrothGlaze.beginFill(overlay.washColor, 0.16);
+    this.deepBrothGlaze.beginFill(overlay.washColor, 0.11);
     this.deepBrothGlaze.drawEllipse(this.bowlCenter.x, this.bowlCenter.y, hx, hy);
     this.deepBrothGlaze.endFill();
 
@@ -2004,7 +2004,7 @@ export class BowlScene implements Scene {
           deepHex: 0xeba59c,
           rimShadeHex: 0xdca09c,
           waveletHex: 0xfffaf7,
-          waveletAlpha: 0.72,
+          waveletAlpha: 0.34,
           fruitSoftShadowHex: 0xd98f88,
         };
       case 'matcha':
@@ -2014,7 +2014,7 @@ export class BowlScene implements Scene {
           deepHex: 0xb6cd8d,
           rimShadeHex: 0x9fb886,
           waveletHex: 0xfbfff2,
-          waveletAlpha: 0.74,
+          waveletAlpha: 0.34,
           fruitSoftShadowHex: 0x99b374,
         };
       case 'mango_coconut':
@@ -2024,7 +2024,7 @@ export class BowlScene implements Scene {
           deepHex: 0xf3cb72,
           rimShadeHex: 0xdfb972,
           waveletHex: 0xfffef5,
-          waveletAlpha: 0.74,
+          waveletAlpha: 0.34,
           fruitSoftShadowHex: 0xdba952,
         };
       case 'taro_purple':
@@ -2034,7 +2034,7 @@ export class BowlScene implements Scene {
           deepHex: 0xd2bedb,
           rimShadeHex: 0xbdaac8,
           waveletHex: 0xfefcff,
-          waveletAlpha: 0.72,
+          waveletAlpha: 0.32,
           fruitSoftShadowHex: 0xb59ec0,
         };
       case 'cocoa':
@@ -2044,7 +2044,7 @@ export class BowlScene implements Scene {
           deepHex: 0xd6b495,
           rimShadeHex: 0xbfa088,
           waveletHex: 0xfffcf7,
-          waveletAlpha: 0.72,
+          waveletAlpha: 0.34,
           fruitSoftShadowHex: 0xbd987a,
         };
       case 'avocado_yogurt':
@@ -2054,7 +2054,7 @@ export class BowlScene implements Scene {
           deepHex: 0xc5d99e,
           rimShadeHex: 0xacc28e,
           waveletHex: 0xfcfff4,
-          waveletAlpha: 0.72,
+          waveletAlpha: 0.32,
           fruitSoftShadowHex: 0xa4ba7e,
         };
       case 'pomegranate_soda':
@@ -2064,7 +2064,7 @@ export class BowlScene implements Scene {
           deepHex: 0xe08a91,
           rimShadeHex: 0xc97b86,
           waveletHex: 0xfff7f7,
-          waveletAlpha: 0.74,
+          waveletAlpha: 0.36,
           fruitSoftShadowHex: 0xc9727b,
         };
       case 'milk':
@@ -2075,7 +2075,7 @@ export class BowlScene implements Scene {
           deepHex: 0xe9dec9,
           rimShadeHex: 0xd6ccb8,
           waveletHex: 0xffffff,
-          waveletAlpha: 0.7,
+          waveletAlpha: 0.3,
           fruitSoftShadowHex: 0xd6cbb6,
         };
     }
@@ -5394,7 +5394,7 @@ export class BowlScene implements Scene {
         ? Math.min(visibleFruits.length, denseBowlTarget)
         : ratioSurface;
     if (visibleFruits.length >= 2) {
-      const minSub = Math.min(SURFACE_FILL_MIN_SUBMERGED, Math.max(1, Math.floor(visibleFruits.length * 0.30)));
+      const minSub = Math.min(SURFACE_FILL_MIN_SUBMERGED, Math.max(1, Math.floor(visibleFruits.length * 0.48)));
       targetSurfaceCount = Math.min(
         targetSurfaceCount,
         visibleFruits.length - minSub,
@@ -5461,11 +5461,11 @@ export class BowlScene implements Scene {
       if (selected.has(fruit)) {
         desired = Math.min(0.95, 0.84 + jitter);
       } else {
-        // 水下食材分成「中浅层(0.36~0.50) + 深汤层(0.10~0.24)」两档，叠加表层形成清晰三层满满纵深感
-        const isMidLayer = (subOrder % 2) === 0;
+        // 约 2/3 水下果放进深汤底层(0.10~0.26)、约 1/3 放进半浸中层(0.38~0.50)，让水底清晰铺满多层水果！
+        const isMidLayer = (subOrder % 3) === 0;
         subOrder += 1;
         desired = isMidLayer
-          ? Math.max(0.32, Math.min(0.52, 0.42 + jitter * 0.4))
+          ? Math.max(0.36, Math.min(0.52, 0.43 + jitter * 0.4))
           : Math.max(0.08, Math.min(0.26, 0.16 + jitter * 0.35));
       }
       fruit.targetSoupDepth += (desired - fruit.targetSoupDepth) * targetBlend;
@@ -5496,13 +5496,15 @@ export class BowlScene implements Scene {
       const flowPalette = this.getLiquidFlowPalette();
       fruit.setSoftShadowTint(flowPalette.fruitSoftShadowHex);
 
-      // 轻盈清透分层：表层 100% 鲜亮饱满；底层果轻柔融进清透亮汤（alpha=0.58，如 mori 溪底游鱼般轻盈通透）
-      fruit.alpha = isSurface ? 1 : isMid ? 0.96 : 0.58;
+      // 清晰三层水中层次：表层 100% 鲜亮干爽；中层半浸 0.88 柔和吃水；深层水下 0.72 温润显色（清晰可见绝不消失！）
+      fruit.alpha = isSurface ? 1 : isMid ? 0.88 : 0.72;
       if (typeof display.tint === 'number') {
-        if (isSurface || isMid) {
+        if (isSurface) {
           display.tint = 0xffffff;
+        } else if (isMid) {
+          display.tint = this.lerpHexColor(flowPalette.lightHex, 0xffffff, 0.8);
         } else {
-          display.tint = this.lerpHexColor(flowPalette.lightHex, 0xffffff, 0.52);
+          display.tint = this.lerpHexColor(flowPalette.midHex, 0xffffff, 0.56);
         }
       }
 

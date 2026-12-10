@@ -247,7 +247,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
   }
 
   /**
-   * 仅在捞起破水(scoop)或水果浮出液面(surface)时产生极柔和纤细的水痕微弧（零粗硬白框）
+   * 仅在水果浮出液面(surface)时点缀极轻柔微弧，彻底杜绝点击后冒出一堆小白线
    */
   spawnFruitWaterline(
     x: number,
@@ -256,22 +256,22 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
     color = 0xfff8ee,
     intensity: 'ambient' | 'surface' | 'scoop' = 'scoop',
   ): void {
-    if (intensity === 'ambient') {
-      // 不再随机在静止水面刷假波纹
+    if (intensity !== 'surface') {
+      // 点击/捞起涟漪已统一由 BowlLiquidFlowController 渲染局部柔和圆漪，不再叠画额外白弧线
       return;
     }
     while (this.active.length >= MAX_ACTIVE_WATERLINES) {
       this.releaseAt(0);
     }
 
-    const segCount = intensity === 'scoop' ? 3 : 2;
+    const segCount = 2;
     const segments: TaperedCrescentSegment[] = [];
     const baseOffset = Math.random() * Math.PI * 2;
     const sector = (Math.PI * 2) / segCount;
     for (let i = 0; i < segCount; i += 1) {
       const startAngle = baseOffset + i * sector + (Math.random() - 0.5) * 0.45;
-      const span = intensity === 'scoop' ? 0.48 + Math.random() * 0.28 : 0.42 + Math.random() * 0.24;
-      const maxWidth = intensity === 'scoop' ? 2.6 + Math.random() * 0.9 : 2.0 + Math.random() * 0.7;
+      const span = 0.42 + Math.random() * 0.24;
+      const maxWidth = 1.9 + Math.random() * 0.6;
       segments.push({
         startAngle,
         span,
@@ -289,14 +289,14 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
       gfx,
       x,
       y,
-      baseRx: r * (intensity === 'scoop' ? 0.58 : 0.72),
-      baseRy: r * (intensity === 'scoop' ? 0.58 : 0.72),
-      expandRx: r * (intensity === 'scoop' ? 0.72 : 0.42),
-      expandRy: r * (intensity === 'scoop' ? 0.72 : 0.42),
+      baseRx: r * 0.72,
+      baseRy: r * 0.72,
+      expandRx: r * 0.4,
+      expandRy: r * 0.4,
       rotation: gfx.rotation,
       elapsed: 0,
-      duration: intensity === 'scoop' ? 0.46 : 0.58,
-      baseAlpha: intensity === 'scoop' ? 0.36 : 0.24,
+      duration: 0.54,
+      baseAlpha: 0.22,
       color,
       segments,
     };
