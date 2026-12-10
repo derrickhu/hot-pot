@@ -72,10 +72,10 @@ export function stepBowlFluidRigidPhysics(
   const hx = Math.max(80, cfg.ellipseHx);
   const hy = Math.max(80, cfg.ellipseHy);
 
-  const linearDrag = Math.exp((cfg.isShuffling ? -2.2 : -5.6) * dt);
-  const angularDrag = Math.exp((cfg.isShuffling ? -2.6 : -5.4) * dt);
+  const linearDrag = Math.exp((cfg.isShuffling ? -2.2 : -5.2) * dt);
+  const angularDrag = Math.exp((cfg.isShuffling ? -2.6 : -3.4) * dt);
   const maxSpeed = cfg.isShuffling ? 112 : 16;
-  const maxAngSpeed = cfg.isShuffling ? 2.1 : 0.3;
+  const maxAngSpeed = cfg.isShuffling ? 2.1 : 0.38;
 
   for (let i = 0; i < n; i += 1) {
     const b = bodies[i]!;
@@ -93,9 +93,9 @@ export function stepBowlFluidRigidPhysics(
       b.velocityY += ty * swirlBase * depthFlowScale * dt;
       b.angularVel += Math.sin(t * 2.4 + b.bobSeed) * 0.65 * dt;
     } else {
-      // 极缓液面微呼吸（~0.6px/s，沉稳饱满不乱动）
-      const slowDriftX = Math.sin(t * 0.42 + b.bobSeed * 1.3 + dy * 0.007) * 3.0;
-      const slowDriftY = Math.cos(t * 0.36 + b.bobSeed * 0.9 - dx * 0.007) * 2.6;
+      // 极缓液面微呼吸（不乱跑，但有明显在水里轻漾的浮力感）
+      const slowDriftX = Math.sin(t * 0.72 + b.bobSeed * 1.3 + dy * 0.009) * 4.4;
+      const slowDriftY = Math.cos(t * 0.64 + b.bobSeed * 0.9 - dx * 0.009) * 3.8;
       const depthScale = b.isSurface ? 1.0 : 0.55;
       b.velocityX += slowDriftX * depthScale * dt;
       b.velocityY += slowDriftY * depthScale * dt;
@@ -107,7 +107,8 @@ export function stepBowlFluidRigidPhysics(
         b.velocityY -= (dy / dist) * inward * dt;
       }
 
-      const gentleRock = Math.sin(t * 0.52 + b.bobSeed) * (b.elongated ? 0.022 : 0.034);
+      // 随水波柔和原地摇摆（±2.5°~3.2° 缓慢轻晃，整体看起来像真在微沸/冰镇轻荡的水里）
+      const gentleRock = Math.sin(t * 1.45 + b.bobSeed * 1.2) * (b.elongated ? 0.085 : 0.125);
       b.angularVel += gentleRock * dt;
     }
 

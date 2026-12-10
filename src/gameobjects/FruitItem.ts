@@ -102,7 +102,7 @@ export class FruitItem extends PIXI.Container {
 
     this.addChild(this.display);
 
-    // 3 段精准轮廓“半个在水里”汤汁渐变浸润层（裁剪水果自身纹理下半区，绝不溢边）
+    // 8 段极细腻无缝“半个在水里”汤汁渐变浸润层（彻底消除阶梯横带，精准贴合水果轮廓零溢边）
     this.halfDipContainer = new PIXI.Container();
     this.halfDipContainer.eventMode = 'none';
     this.halfDipContainer.visible = false;
@@ -110,15 +110,18 @@ export class FruitItem extends PIXI.Container {
       const frame = texture.frame;
       const fw = frame.width;
       const fh = frame.height;
-      const strips: Array<{ y0: number; y1: number; alpha: number }> = [
-        { y0: 0.44, y1: 0.56, alpha: 0.22 },
-        { y0: 0.56, y1: 0.70, alpha: 0.44 },
-        { y0: 0.70, y1: 1.00, alpha: 0.64 },
-      ];
-      for (const st of strips) {
-        const sy = Math.floor(frame.y + fh * st.y0);
-        const sh = Math.max(1, Math.ceil(fh * (st.y1 - st.y0)));
-        const clampedH = Math.min(sh, Math.max(1, frame.y + fh - sy));
+      const bandCount = 8;
+      const startRatio = 0.38;
+      const bandSpan = (1.0 - startRatio) / bandCount;
+      for (let b = 0; b < bandCount; b += 1) {
+        const y0 = startRatio + b * bandSpan;
+        const y1 = b === bandCount - 1 ? 1.0 : y0 + bandSpan;
+        const u = (b + 0.5) / bandCount;
+        // 柔和缓入渐变，从顶部 0.04 丝滑过渡到底部 0.52，彻底没有硬边横条
+        const alpha = 0.04 + Math.pow(u, 1.35) * 0.48;
+        const sy = Math.floor(frame.y + fh * y0);
+        const nextSy = Math.floor(frame.y + fh * y1);
+        const clampedH = Math.max(1, Math.min(frame.y + fh - sy, Math.max(1, nextSy - sy)));
         const subTex = new PIXI.Texture(
           texture.baseTexture,
           new PIXI.Rectangle(frame.x, sy, fw, clampedH),
@@ -127,10 +130,10 @@ export class FruitItem extends PIXI.Container {
         sp.anchor.set(0.5, 0);
         sp.scale.set(displayRatio);
         sp.position.set(0, (sy - (frame.y + fh * 0.5)) * displayRatio);
-        sp.alpha = st.alpha;
+        sp.alpha = alpha;
         sp.eventMode = 'none';
         this.halfDipContainer.addChild(sp);
-        this.halfDipSprites.push({ sprite: sp, baseAlpha: st.alpha });
+        this.halfDipSprites.push({ sprite: sp, baseAlpha: alpha });
       }
     }
     this.addChild(this.halfDipContainer);
