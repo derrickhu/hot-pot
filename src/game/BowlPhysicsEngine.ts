@@ -148,8 +148,8 @@ export function stepBowlFluidRigidPhysics(
         if (layerA !== layerB) {
           continue;
         }
-        // 表层水果留出舒适的水面呼吸缝隙(0.62)，既饱满又清晰露出下方流动活水；下层保持自然叠放(0.42)
-        const packFactor = layerA === 2 ? 0.62 : 0.42;
+        // 表层水果留出舒适的水面呼吸缝隙(0.92，按真实显示半径约 60px 计算)，既饱满又清晰露出流动光泽浓汤与水果周边水波；下层自然叠放(0.60)
+        const packFactor = layerA === 2 ? 0.92 : 0.6;
         const minDist = (a.radius + b.radius) * packFactor;
         const dx = b.x - a.x;
         const dy = b.y - a.y;
@@ -204,7 +204,7 @@ export function stepBowlFluidRigidPhysics(
     // 3. 碗沿椭圆柔和约束（留出饱满贴边，绝不穿出碗沿）
     for (let i = 0; i < n; i += 1) {
       const b = bodies[i]!;
-      const inset = b.radius * 0.44 + cfg.rimClearance;
+      const inset = b.radius * 0.76 + cfg.rimClearance;
       const effHx = Math.max(48, hx - inset);
       const effHy = Math.max(44, hy - inset);
       const dx = b.x - cx;

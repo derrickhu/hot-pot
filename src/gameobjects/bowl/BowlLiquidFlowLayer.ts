@@ -1,19 +1,19 @@
 import * as PIXI from 'pixi.js';
 
 export interface BowlLiquidFlowPalette {
-  /** 轻盈通透中心高亮色（真实食物浅奶/清茶亮心） */
-  lightHex: number;
-  /** 轻盈主汤色（真实食物主色，保持高明度轻盈感） */
-  midHex: number;
-  /** 柔浅边缘过渡色（绝不发黑发脏，保持清爽通透） */
+  /** 顶部碗沿浓郁深汤色（建立深碗饱满润泽液态立体感，绝不惨白发灰） */
   deepHex: number;
-  /** 碗北沿 2.5D 轻薄透亮冷/暖影乘色（保留用户好评的碗沿立体质感） */
-  rimShadeHex: number;
-  /** 柔和水波光 & 碗沿呼吸水沫色（柔奶白/清茶高光） */
+  /** 主体丰润真实食物汤色（高食欲光泽浓汤本色） */
+  midHex: number;
+  /** 大理石宽幅流动旋纹亮带色（如目标图红汤中翻涌的暖金橘柔光流带） */
+  swirlHex: number;
+  /** 中心/右下通透光泽高光池色（手绘润湿液面亮部） */
+  glowHex: number;
+  /** 碗内沿润泽水光高光 & 扩散圆漪色 */
   waveletHex: number;
-  /** 汤心稀疏柔波光可见度（克制在 0.30~0.38，避免满碗小白线） */
-  waveletAlpha: number;
-  /** 水果轻盈浮力柔影色（取代脏黑阴影） */
+  /** 宽幅流动旋纹可见度 */
+  swirlAlpha: number;
+  /** 水果极淡液面浮力柔晕色（无黑影） */
   fruitSoftShadowHex: number;
 }
 
@@ -29,7 +29,7 @@ const TAU = Math.PI * 2;
 const TILE_SIZE = 512;
 const MAX_RIPPLES = 3;
 
-let cachedFlowTileTexture: PIXI.Texture | null = null;
+let cachedMarbledFlowTex: PIXI.Texture | null = null;
 
 function hexToVec3(hex: number, out?: Float32Array): Float32Array {
   const arr = out ?? new Float32Array(3);
@@ -39,134 +39,51 @@ function hexToVec3(hex: number, out?: Float32Array): Float32Array {
   return arr;
 }
 
-function seededRand(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
 /**
- * 在无缝环面 [0, size) 缓冲上绘制柔和羽化的稀疏日系手绘水光丝带（两头尖锐、边缘柔和不生硬）
+ * 构建 512×512 严格 2π 无缝「宽幅大理石浓汤流云」三通道数据贴图（BaseTexture.fromBuffer，A=255）：
+ * 对标目标参考图红汤的高级质感——完全摒弃零碎小白短划线，改用宽大流畅的有机手绘大理石涡流云带！
+ * - R 通道：主宽幅域扭曲大理石浓汤流带（Domain-Warped Smooth Marbled Swirls）
+ * - G 通道：次级光泽润湿高光丝带（长曲线柔和液面反光带，无细碎白线）
+ * - B 通道：低频有机汤深起伏噪声（驱动碗沿润湿折光与有机微沸层次）
  */
-function stampSoftWaveStroke(
-  plane: Float32Array,
-  size: number,
-  x0: number,
-  y0: number,
-  length: number,
-  maxHalfWidth: number,
-  archHeight: number,
-  sCurve: number,
-  tiltRad: number,
-  intensity: number,
-): void {
-  const cosT = Math.cos(tiltRad);
-  const sinT = Math.sin(tiltRad);
-  const steps = Math.max(24, Math.ceil(length * 1.4));
-  for (let i = 0; i <= steps; i += 1) {
-    const u = i / steps;
-    const lx = (u - 0.5) * length;
-    const arch = Math.sin(u * Math.PI) * archHeight + Math.sin(u * TAU) * sCurve;
-    const ly = -arch;
-    const hw = Math.pow(Math.sin(u * Math.PI), 0.9) * maxHalfWidth;
-    if (hw < 0.25) {
-      continue;
-    }
-
-    const wx = x0 + lx * cosT - ly * sinT;
-    const wy = y0 + lx * sinT + ly * cosT;
-    const feather = 2.2;
-    const rCeil = Math.ceil(hw + feather);
-    const ix0 = Math.floor(wx);
-    const iy0 = Math.floor(wy);
-
-    for (let oy = -rCeil; oy <= rCeil; oy += 1) {
-      for (let ox = -rCeil; ox <= rCeil; ox += 1) {
-        const px = ix0 + ox;
-        const py = iy0 + oy;
-        const d = Math.hypot(px + 0.5 - wx, py + 0.5 - wy);
-        if (d >= hw + feather) {
-          continue;
-        }
-        const t = d <= hw * 0.35 ? 1 : Math.max(0, 1 - (d - hw * 0.35) / (hw * 0.65 + feather));
-        const cov = t * t * (3 - 2 * t);
-        const val = cov * intensity;
-        const tx = ((px % size) + size) % size;
-        const ty = ((py % size) + size) % size;
-        const idx = ty * size + tx;
-        if (val > plane[idx]!) {
-          plane[idx] = val;
-        }
-      }
-    }
-  }
-}
-
-/**
- * 构建 512×512 严格 2π 无缝三通道手绘水体数据贴图（经 BaseTexture.fromBuffer 上传，A=255）：
- * - R 通道：柔和无接缝水彩流云底纹（供双相位 Flowmap 驱动温和丝滑流动）
- * - G 通道：极稀疏柔和的日系水波丝光（全图仅 9 笔，杜绝满碗杂乱小白线！）
- * - B 通道：极稀疏柔和的宽幅淡波光云带（5 笔柔光，无细碎短划线）
- */
-function getFlowTileTexture(): PIXI.Texture {
-  if (cachedFlowTileTexture) {
-    return cachedFlowTileTexture;
+function getMarbledFlowTexture(): PIXI.Texture {
+  if (cachedMarbledFlowTex) {
+    return cachedMarbledFlowTex;
   }
   const N = TILE_SIZE;
-  const gPlane = new Float32Array(N * N);
-  const bPlane = new Float32Array(N * N);
-  const rand = seededRand(20261211);
-
-  // 1. G 通道：仅 9 笔舒展、稀疏、柔边的手绘水光丝带（3×3 疏朗网格，每格最多 1 笔）
-  const cols = 3;
-  const rows = 3;
-  const cell = N / cols;
-  for (let ry = 0; ry < rows; ry += 1) {
-    for (let rx = 0; rx < cols; rx += 1) {
-      const cx = (rx + 0.24 + rand() * 0.52) * cell;
-      const cy = (ry + 0.24 + rand() * 0.52) * cell;
-      const len = 54 + rand() * 38;
-      const halfW = 1.6 + rand() * 1.0;
-      const arch = 3.2 + rand() * 3.0;
-      const sCurve = (rand() - 0.5) * 3.2;
-      const tilt = (rand() - 0.5) * 0.22;
-      stampSoftWaveStroke(gPlane, N, cx, cy, len, halfW, arch, sCurve, tilt, 0.85);
-    }
-  }
-
-  // 2. B 通道：仅 6 笔更宽更淡的柔和折射丝光（像水面柔和折射光带，而非尖硬白线）
-  for (let i = 0; i < 6; i += 1) {
-    const cx = rand() * N;
-    const cy = rand() * N;
-    const len = 68 + rand() * 48;
-    const halfW = 2.8 + rand() * 1.4;
-    const arch = 4.0 + rand() * 3.5;
-    const sCurve = (rand() - 0.5) * 4.5;
-    const tilt = (rand() - 0.5) * 0.26;
-    stampSoftWaveStroke(bPlane, N, cx, cy, len, halfW, arch, sCurve, tilt, 0.55);
-  }
-
-  // 3. R 通道：严格 2π 周期的柔和有机水彩流动云纹（主流动质感载体：自然、丝滑、不吵眼）
   const rgba = new Uint8Array(N * N * 4);
+
   for (let y = 0; y < N; y += 1) {
     const ny = (y / N) * TAU;
     for (let x = 0; x < N; x += 1) {
       const nx = (x / N) * TAU;
-      const wx = nx + 0.58 * Math.sin(ny + 0.4) + 0.28 * Math.cos(nx * 2 - ny);
-      const wy = ny + 0.58 * Math.cos(nx - 0.7) + 0.28 * Math.sin(ny * 2 + nx);
 
-      const c1 = Math.sin(wx + wy * 0.5) * 0.5 + 0.5;
-      const c2 = Math.cos(wx * 2 - wy + 0.9) * 0.5 + 0.5;
-      const c3 = Math.sin(wy * 2 + wx * 1.0 - 0.6) * 0.5 + 0.5;
-      const cloud = Math.max(0, Math.min(1, c1 * 0.5 + c2 * 0.3 + c3 * 0.2));
+      // 两阶严格 2π 周期域扭曲（形成真实浓汤/果茶里宽大优雅的大理石旋流带，绝对零接缝）
+      const qx = nx + 0.82 * Math.sin(ny + 0.5) + 0.36 * Math.cos(nx - ny * 2.0 + 1.1);
+      const qy = ny + 0.82 * Math.cos(nx - 0.6) + 0.36 * Math.sin(ny + nx * 2.0 - 0.8);
 
-      const idx = y * N + x;
-      const o = idx * 4;
-      rgba[o] = Math.round(cloud * 255);
-      rgba[o + 1] = Math.round(Math.min(1, gPlane[idx]!) * 255);
-      rgba[o + 2] = Math.round(Math.min(1, bPlane[idx]!) * 255);
+      const rx = qx + 0.54 * Math.sin(qy * 2.0 - 0.7) + 0.25 * Math.cos(qx + qy);
+      const ry = qy + 0.54 * Math.cos(qx * 2.0 + 0.9) - 0.25 * Math.sin(qx - qy);
+
+      // R: 宽幅柔美的大理石涡流云带
+      const s1 = Math.sin(rx + ry * 0.7) * 0.5 + 0.5;
+      const s2 = Math.cos(rx * 1.0 - ry * 2.0 + 0.8) * 0.5 + 0.5;
+      const swirlMain = Math.max(0, Math.min(1, s1 * 0.62 + s2 * 0.38));
+
+      // G: 更舒展丝滑的亮泽液面回旋丝带（像目标图红汤中宽大弯曲的暖金油光/奶云宽弧，零细碎白线）
+      const ribbon = 1.0 - Math.abs(Math.sin(rx * 1.0 + ry * 1.0 + 0.4));
+      const glossyRibbon = Math.pow(Math.max(0, Math.min(1, ribbon)), 1.9);
+
+      // B: 宽大有机深浅起伏
+      const depthWave = Math.max(
+        0,
+        Math.min(1, 0.5 + 0.28 * Math.sin(nx + qy * 0.5) + 0.22 * Math.cos(ny * 2.0 - qx * 0.4)),
+      );
+
+      const o = (y * N + x) * 4;
+      rgba[o] = Math.round(swirlMain * 255);
+      rgba[o + 1] = Math.round(glossyRibbon * 255);
+      rgba[o + 2] = Math.round(depthWave * 255);
       rgba[o + 3] = 255;
     }
   }
@@ -177,8 +94,8 @@ function getFlowTileTexture(): PIXI.Texture {
     mipmap: PIXI.MIPMAP_MODES.OFF,
     alphaMode: PIXI.ALPHA_MODES.NO_PREMULTIPLIED_ALPHA,
   });
-  cachedFlowTileTexture = new PIXI.Texture(baseTex);
-  return cachedFlowTileTexture;
+  cachedMarbledFlowTex = new PIXI.Texture(baseTex);
+  return cachedMarbledFlowTex;
 }
 
 const FLOW_MESH_VERT = `
@@ -196,10 +113,11 @@ void main() {
 `;
 
 /**
- * 底层实时流动轻盈汤底 Shader（单 DrawCall、无 FBO、WebGL1 微信安全）：
- * - 使用单调积分相位 uFlowPhase（彻底修复点击时 uTime*speedMul 导致水流跳帧倒流的问题！）
- * - 双相位 Flowmap 驱动柔和真实水彩流云，让“水感”来自柔和的液面光影流动而非满屏小白线；
- * - 完整保留用户好评的碗北沿 2.5D 透亮浅影与手绘食物质感。
+ * 底层丰润光泽大理石浓汤流动 Shader（对标目标图浓润通透手绘汤底，零 FBO，WebGL1 微信安全）：
+ * - 完整还原目标图三大质感特征：
+ *   1. 上沿浓郁深汤 -> 中心润泽本色 -> 左下/右下暖亮通透光池的强层次立体纵深；
+ *   2. 基于单调积分相位 uFlowPhase 的双相位 Flowmap 宽幅大理石涡流云带（自然缓流，零碎线、零点击倒流）；
+ *   3. 高度保留手绘真实食物汤底原图肌理（65% 融合），并与实时波光、点击光学折射融为一体！
  */
 const DEEP_BROTH_FRAG = `
 precision highp float;
@@ -210,10 +128,11 @@ uniform sampler2D uSoupTex;
 uniform float uHasSoupTex;
 uniform float uTime;
 uniform float uFlowPhase;
-uniform vec3 uLightCol;
-uniform vec3 uMidCol;
 uniform vec3 uDeepCol;
-uniform vec3 uRimShadeCol;
+uniform vec3 uMidCol;
+uniform vec3 uSwirlCol;
+uniform vec3 uGlowCol;
+uniform float uSwirlAlpha;
 uniform vec4 uRip0;
 uniform vec4 uRip1;
 uniform vec4 uRip2;
@@ -222,10 +141,10 @@ vec2 computeRippleDisp(vec2 p, vec4 rip) {
   if (rip.z <= 0.001 || rip.z >= 1.0) return vec2(0.0);
   vec2 d = p - rip.xy;
   float dist = length(d);
-  float ringR = 0.06 + rip.z * 0.42;
+  float ringR = 0.05 + rip.z * 0.44;
   float band = exp(-pow((dist - ringR) * 14.0, 2.0));
   float fade = (1.0 - rip.z) * smoothstep(0.0, 0.14, rip.z);
-  float wave = sin((dist - ringR) * 24.0) * band * fade * rip.w;
+  float wave = sin((dist - ringR) * 26.0) * band * fade * rip.w;
   vec2 dir = dist > 0.001 ? d / dist : vec2(0.0);
   return dir * wave;
 }
@@ -234,72 +153,90 @@ void main() {
   vec2 p = (vUv - 0.5) * 2.0;
   float r = length(p);
   if (r > 1.0) discard;
-  float edgeAA = 1.0 - smoothstep(0.982, 1.0, r);
+  float edgeAA = 1.0 - smoothstep(0.984, 1.0, r);
   float edgeDist = max(0.0, 1.0 - r);
 
-  // 1. 温和自然的碗内环流场
+  // 1. 优雅圆碗缓旋流场（外圈沿锅壁轻缓回旋 + 内部舒展缓流，极富浓汤流动感）
   vec2 tang = vec2(-p.y, p.x);
-  vec2 flowVec = normalize(vec2(0.76, 0.24) + tang * (0.42 + 0.38 * r));
+  vec2 flowVec = normalize(tang * (0.68 + 0.42 * r) + vec2(0.45, -0.18) * (1.0 - 0.4 * r));
   vec2 ripDisp = computeRippleDisp(p, uRip0) + computeRippleDisp(p, uRip1) + computeRippleDisp(p, uRip2);
 
-  // 2. Valve/Ghibli 双相位连续 Flowmap 水彩流云（基于单调积分相位 uFlowPhase，点击绝不突变或倒流！）
-  float phase0 = fract(uFlowPhase * 1.15);
-  float phase1 = fract(uFlowPhase * 1.15 + 0.5);
+  // 2. 双相位连续 Flowmap 宽幅大理石涡流（单调相位 uFlowPhase，点击永不跳变加速）
+  float phase0 = fract(uFlowPhase);
+  float phase1 = fract(uFlowPhase + 0.5);
   float blend = abs(2.0 * phase0 - 1.0);
 
-  vec2 baseTileUv = vUv * 1.38 + ripDisp * 1.4;
-  vec2 fuv0 = baseTileUv - flowVec * (phase0 - 0.5) * 0.46 + vec2(0.0, sin(vUv.x * 4.8 + uTime * 0.55) * 0.016);
-  vec2 fuv1 = baseTileUv - flowVec * (phase1 - 0.5) * 0.46 + vec2(0.37, 0.51 + cos(vUv.y * 4.6 - uTime * 0.48) * 0.016);
+  vec2 tileUv = vUv * 1.18 + ripDisp * 1.45;
+  vec2 fuv0 = tileUv - flowVec * (phase0 - 0.5) * 0.44;
+  vec2 fuv1 = tileUv - flowVec * (phase1 - 0.5) * 0.44 + vec2(0.41, 0.59);
 
-  float cloud0 = texture2D(uFlowTex, fuv0).r;
-  float cloud1 = texture2D(uFlowTex, fuv1).r;
-  float cloud = mix(cloud0, cloud1, blend);
+  vec3 f0 = texture2D(uFlowTex, fuv0).rgb;
+  vec3 f1 = texture2D(uFlowTex, fuv1).rgb;
+  vec3 flowData = mix(f0, f1, blend);
 
-  // 轻盈柔和的双阶水彩明度流动：靠柔和明暗流云自然传达“一碗清透活水在缓流”
-  float centerGlow = 1.0 - smoothstep(0.0, 0.92, r);
-  float bandA = smoothstep(0.24, 0.74, cloud * 0.68 + centerGlow * 0.44);
-  float bandB = smoothstep(0.54, 0.86, cloud * 0.62 + centerGlow * 0.46);
+  float swirlCloud = flowData.r;
+  float glossyRibbon = flowData.g;
+  float depthNoise = flowData.b;
 
-  vec3 flowCol = mix(uDeepCol, uMidCol, bandA);
-  flowCol = mix(flowCol, uLightCol, bandB * 0.82);
+  // 3. 对标目标图的光影纵深：上方内壁深浓压沉，下方与中心偏右下透出润泽暖亮通透汤色
+  float topDepthBias = smoothstep(-0.25, 0.92, -p.y * 0.85 - p.x * 0.25);
+  float rimDepth = (1.0 - smoothstep(0.0, 0.34, edgeDist + (depthNoise - 0.5) * 0.08));
+  float deepFactor = clamp(rimDepth * (0.45 + 0.55 * topDepthBias) + topDepthBias * 0.22, 0.0, 1.0);
 
-  // 3. 轻柔融合真实手绘汤底肌理
-  vec3 col = flowCol;
+  // 偏下与中心通透润泽亮池（复刻目标图左下/右下透亮光泽感）
+  float bottomLit = smoothstep(-0.35, 0.78, p.y * 0.72 + p.x * 0.22) * (1.0 - smoothstep(0.68, 0.98, r));
+
+  // 基础浓郁渐变 + 宽幅流动大理石旋纹（对标目标图浓润通透油光感，清晰可见宽大流畅流云带，零生硬碎线）
+  vec3 baseCol = mix(uMidCol, uDeepCol, deepFactor * 0.90);
+  float swirlMask = smoothstep(0.26, 0.68, swirlCloud + bottomLit * 0.26 - deepFactor * 0.14);
+  baseCol = mix(baseCol, uSwirlCol, swirlMask * uSwirlAlpha);
+
+  // 丝滑宽弧液面光泽带（模拟目标图左下/中下方翻涌的通透亮泽油花/奶云带）
+  float ribbonMask = smoothstep(0.34, 0.78, glossyRibbon) * (0.50 + 0.50 * bottomLit) * smoothstep(0.03, 0.14, edgeDist);
+  baseCol = mix(baseCol, uGlowCol, ribbonMask * 0.58);
+
+  // 目标图同款偏下/右下大片通透润泽热汤光池（增强“鲜活透亮液体”而非“平涂纸面”的食欲感）
+  float sheenPool = smoothstep(0.32, 0.84, bottomLit * (0.72 + 0.45 * swirlCloud)) * (1.0 - smoothstep(0.58, 0.94, r));
+  baseCol = mix(baseCol, uSwirlCol * 0.55 + uGlowCol * 0.45, sheenPool * 0.32);
+
+  // 4. 丰润融合真实手绘汤底贴图（保留真实食物水粉/奶泡肌理，同时让实时大理石光泽流带保持主导立体感）
+  vec3 col = baseCol;
   if (uHasSoupTex > 0.5) {
     vec2 soupWave = vec2(
-      sin(vUv.y * 8.0 + uTime * 0.95) * 0.007,
-      cos(vUv.x * 7.6 - uTime * 0.82) * 0.007
-    ) + ripDisp * 0.75;
-    vec2 suv = clamp(vUv + soupWave * smoothstep(0.0, 0.16, edgeDist), vec2(0.01), vec2(0.99));
+      sin(vUv.y * 7.2 + uTime * 0.92) * 0.009,
+      cos(vUv.x * 6.8 - uTime * 0.78) * 0.009
+    ) + ripDisp * 0.9;
+    vec2 suv = clamp(vUv + soupWave * smoothstep(0.0, 0.18, edgeDist), vec2(0.01), vec2(0.99));
     vec4 soupSample = texture2D(uSoupTex, suv);
-    vec3 airySoup = mix(soupSample.rgb, uLightCol, 0.24);
-    col = mix(flowCol, airySoup, 0.36 * soupSample.a);
+    col = mix(baseCol, soupSample.rgb * mix(vec3(1.0), uDeepCol / max(uMidCol, vec3(0.15)), deepFactor * 0.38), 0.28 * soupSample.a);
+    // 再叠回一层清晰流动丝带光泽与宽幅暖亮流云，确保液态光泽感直追目标游戏！
+    col = mix(col, uSwirlCol, swirlMask * 0.28);
+    col = mix(col, uGlowCol, ribbonMask * 0.38);
   }
 
-  // 4. 保留用户好评的碗北沿 2.5D 透亮浅影
-  float northBias = smoothstep(-0.35, 0.85, -p.y * 0.85 - p.x * 0.35);
-  float rimCast = (1.0 - smoothstep(0.0, 0.16, edgeDist)) * (0.32 + 0.68 * northBias);
-  col = mix(col, col * uRimShadeCol, rimCast * 0.44);
+  // 5. 紧贴锅壁的深润液面接触深边（建立强深碗立体感，绝不发灰浮浅）
+  float wallContact = (1.0 - smoothstep(0.0, 0.11, edgeDist)) * (0.54 + 0.46 * topDepthBias);
+  col = mix(col, uDeepCol * 0.65, wallContact * 0.66);
 
   gl_FragColor = vec4(col * edgeAA, edgeAA);
 }
 `;
 
 /**
- * 表层水光与碗沿白沫 Shader（挂在水下水果上方、表层浮果下方）：
- * - 完整保留用户称赞的「碗边沿有机扇贝断续呼吸白沫 + 内侧轻荡细水线」；
- * - 汤心波光大幅减密至 5~7 笔极稀疏柔光，并以单调相位 uWaveDrift 匀速舒缓飘动（点击绝不加速乱窜！）；
- * - 点击水果仅在落点局部荡开一道克制柔和的微涟漪，绝不干扰整碗流速。
+ * 夹层通透汤釉 + 碗沿润湿光泽高光 + 局部点击微涟漪 Shader（挂在水下水果上方、表层浮果下方）：
+ * - 零汤心杂乱小白线！水下水果上方覆盖极润泽的动态微光流带，让水下食材真正像浸在丰润流动的浓汤里；
+ * - 完整保留并精修用户好评的碗边沿有机呼吸水沫/润泽高光边；
+ * - 点击/捞果仅在落点局部荡开一道温润柔和的圆漪。
  */
-const SURFACE_WAVELET_FRAG = `
+const SURFACE_GLAZE_FRAG = `
 precision highp float;
 varying vec2 vUv;
 
 uniform sampler2D uFlowTex;
 uniform float uTime;
-uniform float uWaveDrift;
+uniform float uFlowPhase;
+uniform vec3 uSwirlCol;
 uniform vec3 uWaveletCol;
-uniform float uWaveletAlpha;
 uniform vec4 uRip0;
 uniform vec4 uRip1;
 uniform vec4 uRip2;
@@ -309,74 +246,62 @@ float computeLocalizedRipple(vec2 p, vec4 rip) {
   vec2 d = p - rip.xy;
   float dist = length(d);
   float localAng = atan(d.y, d.x);
-  // 局部单道柔和扩散圆漪（半径仅在落点周围 0.07 -> 0.32 舒缓扩散，不抢戏、不乱画多道白圈）
-  float ringR = 0.07 + rip.z * 0.26;
-  float softRing = exp(-pow((dist - ringR) / 0.024, 2.0));
-  // 沿受光面略亮、背光面渐淡，呈现自然水面张力反光
-  float lightSide = 0.45 + 0.55 * cos(localAng + 2.2);
-  float env = smoothstep(0.0, 0.16, rip.z) * pow(1.0 - rip.z, 1.6);
-  return softRing * lightSide * env * clamp(rip.w * 14.0, 0.0, 0.42);
+  float organic = sin(localAng * 3.0 + rip.z * 2.4) * 0.010;
+  float ringR = 0.07 + rip.z * 0.28 + organic;
+  float softRing = exp(-pow((dist - ringR) / 0.022, 2.0));
+  float gap = 0.42 + 0.58 * smoothstep(0.15, 0.65, 0.5 + 0.5 * sin(localAng * 3.0 + 1.1));
+  float env = smoothstep(0.0, 0.14, rip.z) * pow(1.0 - rip.z, 1.45);
+  return softRing * gap * env * clamp(rip.w * 20.0, 0.0, 0.62);
 }
 
 void main() {
   vec2 p = (vUv - 0.5) * 2.0;
   float r = length(p);
   if (r > 1.0) discard;
-  float edgeAA = 1.0 - smoothstep(0.975, 1.0, r);
+  float edgeAA = 1.0 - smoothstep(0.976, 1.0, r);
   float edgeDist = max(0.0, 1.0 - r);
   float ang = atan(p.y, p.x);
 
-  // 匀速单调漂移相位 uWaveDrift（点击水果绝不加速、绝不跳帧倒流！）
-  float drift = uWaveDrift;
-  float sway = sin(p.x * 2.6 + uTime * 0.65) * 0.016;
-  float curve = (1.0 - r * r) * 0.06;
+  // 单调缓流采样大理石光泽丝带（覆盖在水下水果之上，给水下果披上一层真实流动的透亮汤面！）
+  vec2 tang = vec2(-p.y, p.x);
+  vec2 flowVec = normalize(tang * 0.7 + vec2(0.45, -0.15));
+  float p0 = fract(uFlowPhase * 0.92);
+  float p1 = fract(uFlowPhase * 0.92 + 0.5);
+  float b = abs(2.0 * p0 - 1.0);
+  vec2 uv0 = vUv * 1.15 - flowVec * (p0 - 0.5) * 0.36;
+  vec2 uv1 = vUv * 1.15 - flowVec * (p1 - 0.5) * 0.36 + vec2(0.37, 0.61);
+  vec3 fd = mix(texture2D(uFlowTex, uv0).rgb, texture2D(uFlowTex, uv1).rgb, b);
 
-  // 低频稀疏采样（0.88x），确保全碗仅零星点缀 5~7 笔温润柔水光，清澈高级绝不花眼
-  vec2 wuv1 = vec2(vUv.x * 0.88 - drift, vUv.y * 0.94 + sway + curve);
-  vec2 wuv2 = vec2(vUv.x * 0.96 - drift * 0.72 + 0.43, vUv.y * 1.02 - sway * 0.8 - curve + 0.57);
+  // 1. 保留用户好评的碗边沿有机扇贝呼吸润湿水边（细腻贴合陶瓷碗内沿）
+  float scallop = 0.5 + 0.5 * sin(ang * 7.0 - uTime * 1.15 + fd.b * 3.0);
+  float foamGap = smoothstep(0.24, 0.60, 0.5 + 0.5 * sin(ang * 4.0 + uTime * 0.55 + fd.b * 2.4));
+  float foamW = (0.010 + 0.022 * scallop) * (0.35 + 0.65 * foamGap);
+  float rimMeniscus = (1.0 - smoothstep(foamW, foamW + 0.016, edgeDist)) * (0.42 + 0.58 * foamGap);
 
-  float g1 = texture2D(uFlowTex, wuv1).g;
-  float b1 = texture2D(uFlowTex, wuv2).b;
-  float nCloud = texture2D(uFlowTex, vUv * 1.5 + vec2(-drift * 0.55, drift * 0.28)).r;
+  float lap = 0.008 * sin(ang * 5.0 - uTime * 1.35);
+  float breakArc = smoothstep(0.48, 0.80, 0.5 + 0.5 * sin(ang * 6.0 - uTime * 0.9 + fd.b * 2.8));
+  float innerArc = smoothstep(0.048 + lap, 0.058 + lap, edgeDist)
+                 * (1.0 - smoothstep(0.064 + lap, 0.076 + lap, edgeDist))
+                 * breakArc;
 
-  // 1. 保留用户好评的碗沿有机扇贝断续呼吸白沫 + 第二道轻盈微荡细涟漪弧
-  float scallop = 0.5 + 0.5 * sin(ang * 7.0 - uTime * 1.25 + nCloud * 3.0);
-  float foamGap = smoothstep(0.22, 0.58, 0.5 + 0.5 * sin(ang * 4.0 + uTime * 0.58 + nCloud * 2.4));
-  float foamWidth = (0.012 + 0.025 * scallop) * (0.35 + 0.65 * foamGap);
-  float mainFoam = (1.0 - smoothstep(foamWidth, foamWidth + 0.018, edgeDist)) * (0.44 + 0.56 * foamGap);
+  // 2. 宽大丝滑的流动汤面半透光泽（仅轻柔掠过水下水果，彻底告别零碎小白线条）
+  float sheenBand = smoothstep(0.56, 0.92, fd.g) * smoothstep(0.05, 0.22, edgeDist) * 0.22;
 
-  float lap = 0.009 * sin(ang * 5.0 - uTime * 1.4);
-  float breakArc = smoothstep(0.46, 0.78, 0.5 + 0.5 * sin(ang * 6.0 - uTime * 0.95 + nCloud * 3.0));
-  float outerRing = smoothstep(0.052 + lap, 0.064 + lap, edgeDist)
-                  * (1.0 - smoothstep(0.070 + lap, 0.084 + lap, edgeDist))
-                  * breakArc;
-
-  // 2. 极克制稀疏柔水光（缓慢明灭呼吸，像阳光轻拂水面，绝无满碗白线条感）
-  float tw1 = smoothstep(0.22, 0.78, sin(p.x * 2.2 + p.y * 2.8 + uTime * 0.9) * 0.5 + 0.5);
-  float tw2 = smoothstep(0.26, 0.80, sin(p.x * 2.6 - p.y * 2.3 - uTime * 0.72 + 1.8) * 0.5 + 0.5);
-  float wavelet = clamp(g1 * (0.30 + 0.70 * tw1) * 0.72 + b1 * (0.28 + 0.72 * tw2) * 0.55, 0.0, 1.0);
-  wavelet *= (1.0 - mainFoam * 0.88) * smoothstep(0.04, 0.14, edgeDist);
-
-  // 3. 局部柔和点击微涟漪
-  float ripCrest = clamp(
+  // 3. 局部点击柔和圆漪
+  float rip = clamp(
     computeLocalizedRipple(p, uRip0) +
     computeLocalizedRipple(p, uRip1) +
     computeLocalizedRipple(p, uRip2),
     0.0,
-    0.48
+    0.65
   );
 
-  float totalAlpha = clamp(
-    wavelet * uWaveletAlpha +
-    mainFoam * 0.56 +
-    outerRing * 0.36 +
-    ripCrest,
-    0.0,
-    0.78
-  ) * edgeAA;
-
+  float rimTotal = rimMeniscus * 0.44 + innerArc * 0.28 + rip;
+  float totalAlpha = clamp(sheenBand + rimTotal, 0.0, 0.78) * edgeAA;
   if (totalAlpha <= 0.004) discard;
-  gl_FragColor = vec4(uWaveletCol * totalAlpha, totalAlpha);
+
+  vec3 outCol = mix(uSwirlCol, uWaveletCol, clamp(rimTotal / max(totalAlpha, 0.001), 0.0, 1.0));
+  gl_FragColor = vec4(outCol * totalAlpha, totalAlpha);
 }
 `;
 
@@ -388,9 +313,9 @@ function createUnitQuadGeometry(): PIXI.Geometry {
 }
 
 /**
- * 轻盈真实活水汤面控制器（单调积分相位 + 碗沿有机呼吸白沫 + 极稀疏柔水光 + 局部克制微涟漪）：
- * - 全程使用单调积分相位 flowPhase / waveDrift，点击水果绝不加速、绝不倒流、绝不冒出杂乱白线；
- * - 完整保留碗边沿自然水感，同时让底层水下水果清晰透过清透流云可见！
+ * 对标目标图丰润手绘光泽汤面控制器（单调相位双相位大理石 Flowmap + 零碎线 + 碗沿润湿呼吸边）：
+ * - deepFlowLayer：1 DrawCall，呈现浓郁深碗层次与宽幅流动大理石汤面光泽；
+ * - surfaceCausticLayer：1 DrawCall，位于水下水果之上/表层浮果之下，提供流动光泽汤釉、碗沿润湿水线与局部点击涟漪。
  */
 export class BowlLiquidFlowController {
   readonly deepFlowLayer = new PIXI.Container();
@@ -416,18 +341,17 @@ export class BowlLiquidFlowController {
   private ry = 280;
   private elapsedSec = 0;
   private flowPhase = 0;
-  private waveDrift = 0;
   private stirBoost = 0;
   private stirRippleAccumSec = 0;
 
   private palette: BowlLiquidFlowPalette = {
-    lightHex: 0xfcf8f0,
-    midHex: 0xf0e6d5,
-    deepHex: 0xe4d7c0,
-    rimShadeHex: 0xd4c6b2,
-    waveletHex: 0xffffff,
-    waveletAlpha: 0.34,
-    fruitSoftShadowHex: 0xd8ccb8,
+    deepHex: 0x5c7c38,
+    midHex: 0x86ab50,
+    swirlHex: 0xc2d87e,
+    glowHex: 0xecf4be,
+    waveletHex: 0xfffef4,
+    swirlAlpha: 0.62,
+    fruitSoftShadowHex: 0x6f8f42,
   };
 
   constructor() {
@@ -435,17 +359,18 @@ export class BowlLiquidFlowController {
     this.surfaceCausticLayer.eventMode = 'none';
 
     try {
-      const flowTex = getFlowTileTexture();
+      const flowTex = getMarbledFlowTexture();
       const deepU: Record<string, any> = {
         uFlowTex: flowTex,
         uSoupTex: PIXI.Texture.WHITE,
         uHasSoupTex: 0,
         uTime: 0,
         uFlowPhase: 0,
-        uLightCol: hexToVec3(this.palette.lightHex),
-        uMidCol: hexToVec3(this.palette.midHex),
         uDeepCol: hexToVec3(this.palette.deepHex),
-        uRimShadeCol: hexToVec3(this.palette.rimShadeHex),
+        uMidCol: hexToVec3(this.palette.midHex),
+        uSwirlCol: hexToVec3(this.palette.swirlHex),
+        uGlowCol: hexToVec3(this.palette.glowHex),
+        uSwirlAlpha: this.palette.swirlAlpha,
         uRip0: new Float32Array([0, 0, 2, 0]),
         uRip1: new Float32Array([0, 0, 2, 0]),
         uRip2: new Float32Array([0, 0, 2, 0]),
@@ -459,14 +384,14 @@ export class BowlLiquidFlowController {
       const surfaceU: Record<string, any> = {
         uFlowTex: flowTex,
         uTime: 0,
-        uWaveDrift: 0,
+        uFlowPhase: 0,
+        uSwirlCol: hexToVec3(this.palette.swirlHex),
         uWaveletCol: hexToVec3(this.palette.waveletHex),
-        uWaveletAlpha: this.palette.waveletAlpha,
         uRip0: new Float32Array([0, 0, 2, 0]),
         uRip1: new Float32Array([0, 0, 2, 0]),
         uRip2: new Float32Array([0, 0, 2, 0]),
       };
-      const surfaceShader = PIXI.Shader.from(FLOW_MESH_VERT, SURFACE_WAVELET_FRAG, surfaceU);
+      const surfaceShader = PIXI.Shader.from(FLOW_MESH_VERT, SURFACE_GLAZE_FRAG, surfaceU);
       this.surfaceMesh = new PIXI.Mesh(createUnitQuadGeometry(), surfaceShader);
       this.surfaceMesh.eventMode = 'none';
       this.surfaceUniforms = surfaceU;
@@ -495,10 +420,11 @@ export class BowlLiquidFlowController {
     if (this.deepMesh && this.deepUniforms) {
       this.deepMesh.position.set(centerX, centerY);
       this.deepMesh.scale.set(this.rx, this.ry);
-      hexToVec3(palette.lightHex, this.deepUniforms.uLightCol);
-      hexToVec3(palette.midHex, this.deepUniforms.uMidCol);
       hexToVec3(palette.deepHex, this.deepUniforms.uDeepCol);
-      hexToVec3(palette.rimShadeHex, this.deepUniforms.uRimShadeCol);
+      hexToVec3(palette.midHex, this.deepUniforms.uMidCol);
+      hexToVec3(palette.swirlHex, this.deepUniforms.uSwirlCol);
+      hexToVec3(palette.glowHex, this.deepUniforms.uGlowCol);
+      this.deepUniforms.uSwirlAlpha = palette.swirlAlpha;
       if (soupTexture && soupTexture !== PIXI.Texture.EMPTY && soupTexture.valid) {
         this.deepUniforms.uSoupTex = soupTexture;
         this.deepUniforms.uHasSoupTex = 1;
@@ -511,12 +437,11 @@ export class BowlLiquidFlowController {
     if (this.surfaceMesh && this.surfaceUniforms) {
       this.surfaceMesh.position.set(centerX, centerY);
       this.surfaceMesh.scale.set(this.rx * 0.992, this.ry * 0.992);
+      hexToVec3(palette.swirlHex, this.surfaceUniforms.uSwirlCol);
       hexToVec3(palette.waveletHex, this.surfaceUniforms.uWaveletCol);
-      this.surfaceUniforms.uWaveletAlpha = palette.waveletAlpha;
     }
   }
 
-  /** 仅搅拌(Shuffle)时才温和提速整碗水流；普通点击水果不调用整碗加速，避免波纹乱窜 */
   triggerSurge(strength = 1.0): void {
     if (strength >= 1.5) {
       this.stirBoost = Math.min(1.0, Math.max(this.stirBoost, 0.85));
@@ -542,8 +467,8 @@ export class BowlLiquidFlowController {
     slot.nx = nx;
     slot.ny = ny;
     slot.age = 0.002;
-    slot.duration = options?.durationSec ?? 0.62;
-    slot.strength = Math.max(0.01, Math.min(0.024, (options?.alpha ?? 0.28) * 0.065));
+    slot.duration = options?.durationSec ?? 0.65;
+    slot.strength = Math.max(0.012, Math.min(0.026, (options?.alpha ?? 0.3) * 0.068));
   }
 
   clearRipples(): void {
@@ -559,21 +484,19 @@ export class BowlLiquidFlowController {
     this.elapsedSec += dt;
     this.stirBoost = Math.max(0, this.stirBoost - dt * 0.9);
 
-    // 单调积分相位：常态恒定温润舒缓流速，仅搅拌时平滑轻度加速，绝无任何点击跳变或倒流！
-    const shuffleExtra = isShuffling ? 0.65 : this.stirBoost * 0.35;
-    this.flowPhase += dt * (0.11 + shuffleExtra * 0.08);
-    this.waveDrift += dt * (0.044 + shuffleExtra * 0.04);
+    const shuffleExtra = isShuffling ? 0.72 : this.stirBoost * 0.35;
+    this.flowPhase += dt * (0.125 + shuffleExtra * 0.11);
 
     if (isShuffling) {
       this.stirRippleAccumSec += dt;
-      if (this.stirRippleAccumSec >= 0.38) {
+      if (this.stirRippleAccumSec >= 0.36) {
         this.stirRippleAccumSec = 0;
         const a = Math.random() * TAU;
         const d = Math.sqrt(Math.random()) * 0.48;
         this.spawnSoftRipple(
           this.centerX + Math.cos(a) * this.rx * d,
           this.centerY + Math.sin(a) * this.ry * d,
-          { durationSec: 0.65, alpha: 0.26 },
+          { durationSec: 0.65, alpha: 0.28 },
         );
       }
     } else {
@@ -596,7 +519,7 @@ export class BowlLiquidFlowController {
     }
     if (this.surfaceUniforms) {
       this.surfaceUniforms.uTime = this.elapsedSec;
-      this.surfaceUniforms.uWaveDrift = this.waveDrift;
+      this.surfaceUniforms.uFlowPhase = this.flowPhase;
     }
     this.syncRippleUniforms();
   }
