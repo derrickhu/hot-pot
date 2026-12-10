@@ -102,7 +102,7 @@ export class FruitItem extends PIXI.Container {
 
     this.addChild(this.display);
 
-    // 8 段极细腻无缝“半个在水里”汤汁渐变浸润层（彻底消除阶梯横带，精准贴合水果轮廓零溢边）
+    // 8 段极细腻无缝“半个在水里”汤汁渐变浸润层（仅轻柔浸润下半截，上半截保持 100% 干爽鲜艳高对比）
     this.halfDipContainer = new PIXI.Container();
     this.halfDipContainer.eventMode = 'none';
     this.halfDipContainer.visible = false;
@@ -111,14 +111,14 @@ export class FruitItem extends PIXI.Container {
       const fw = frame.width;
       const fh = frame.height;
       const bandCount = 8;
-      const startRatio = 0.38;
+      const startRatio = 0.48;
       const bandSpan = (1.0 - startRatio) / bandCount;
       for (let b = 0; b < bandCount; b += 1) {
         const y0 = startRatio + b * bandSpan;
         const y1 = b === bandCount - 1 ? 1.0 : y0 + bandSpan;
         const u = (b + 0.5) / bandCount;
-        // 柔和缓入渐变，从顶部 0.04 丝滑过渡到底部 0.52，彻底没有硬边横条
-        const alpha = 0.04 + Math.pow(u, 1.35) * 0.48;
+        // 柔和轻透渐变（0.03 → 0.36），既体现下半截入汤感，又绝不把鲜亮水果糊成灰泥
+        const alpha = 0.03 + Math.pow(u, 1.45) * 0.33;
         const sy = Math.floor(frame.y + fh * y0);
         const nextSy = Math.floor(frame.y + fh * y1);
         const clampedH = Math.max(1, Math.min(frame.y + fh - sy, Math.max(1, nextSy - sy)));
