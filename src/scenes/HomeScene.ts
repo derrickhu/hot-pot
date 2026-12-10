@@ -48,6 +48,13 @@ import { RANK_BOARD_BOWL } from '@/services/RankService';
 import { warmupFriendRankContext } from '@/utils/friendRanking';
 import { TextureCache } from '@/utils/TextureCache';
 import { gameTopBarY, GAME_TOP_BAR_COIN_X } from '@/utils/gameTopBarLayout';
+import {
+  attachStorybookPressScale,
+  createSoftWarmAuraSprite,
+  createStorybookNineSlice,
+  getStorybookTexture,
+  preloadStorybookUiKit,
+} from '@/utils/storybookUiKit';
 
 /** 首页图鉴入口：独立图标，不带按钮底框 */
 const HOME_CATALOG_ICON_TEXTURE = 'assets/images/home_footer_catalog_btn_v2.png';
@@ -147,7 +154,7 @@ export class HomeScene implements Scene {
   /** 闯关按钮左上角：通关里程碑大礼包 */
   private readonly levelMilestoneGiftRoot = new PIXI.Container();
   private readonly levelMilestoneGiftPulseRoot = new PIXI.Container();
-  private readonly levelMilestoneGiftGlow = new PIXI.Graphics();
+  private readonly levelMilestoneGiftGlow = new PIXI.Container();
   private levelMilestoneGiftSprite: PIXI.Sprite | null = null;
   private levelMilestoneGiftHint!: PIXI.Text;
   private levelMilestoneGiftExclaim!: PIXI.Text;
@@ -155,7 +162,8 @@ export class HomeScene implements Scene {
   private readonly homeMilestoneGiftPanel: HomeMilestoneGiftPanel;
   private readonly milestoneGiftRewardOverlay: MilestoneGiftRewardOverlay;
   private readonly dailyActivityRoot = new PIXI.Container();
-  private readonly dailyActivityGlow = new PIXI.Graphics();
+  private readonly dailyActivityGlow = new PIXI.Container();
+  private readonly dailyActivityIconRoot = new PIXI.Container();
   private readonly dailyActivityBadgeDot = new PIXI.Container();
   private readonly dailyActivityOverlay: DailyActivityOverlay;
   private giftPulsePhase = 0;
@@ -190,7 +198,7 @@ export class HomeScene implements Scene {
   private homeLogoMaxHeight = 0;
   private bgFill!: PIXI.Graphics;
   private gradFill!: PIXI.Graphics;
-  private readonly footerNavBg = new PIXI.Graphics();
+  private readonly footerNavBg = new PIXI.Container();
   private enteringBowl = false;
   private enteringDailyLimited = false;
   private enteringFruitSlice = false;
@@ -516,9 +524,7 @@ export class HomeScene implements Scene {
     this.levelMilestoneGiftRoot.hitArea = new PIXI.Rectangle(-52, -52, 104, 104);
     this.levelMilestoneGiftRoot.addChild(this.levelMilestoneGiftPulseRoot);
 
-    this.levelMilestoneGiftGlow.beginFill(0xffe566, 0.5);
-    this.levelMilestoneGiftGlow.drawCircle(0, 0, 68);
-    this.levelMilestoneGiftGlow.endFill();
+    this.levelMilestoneGiftGlow.addChild(createSoftWarmAuraSprite(146, 0xffe478, 0.72));
     this.levelMilestoneGiftPulseRoot.addChild(this.levelMilestoneGiftGlow);
     this.drawLevelMilestoneGiftFallback();
 
@@ -636,56 +642,28 @@ export class HomeScene implements Scene {
     this.dailyActivityRoot.eventMode = 'static';
     this.dailyActivityRoot.cursor = 'pointer';
     this.dailyActivityRoot.zIndex = 8;
-    this.dailyActivityRoot.hitArea = new PIXI.Rectangle(-54, -52, 108, 114);
+    this.dailyActivityRoot.hitArea = new PIXI.Rectangle(-56, -56, 112, 120);
     this.dailyActivityRoot.addChild(this.dailyActivityGlow);
-
-    // 暖色日历礼盒徽章
-    const icon = new PIXI.Graphics();
-    icon.beginFill(0x522a14, 0.24);
-    icon.drawRoundedRect(-36, -30, 76, 68, 18);
-    icon.endFill();
-    icon.beginFill(0xfff7e2, 1);
-    icon.lineStyle(4, 0x8b441b, 1);
-    icon.drawRoundedRect(-38, -34, 76, 68, 18);
-    icon.endFill();
-    icon.beginFill(0xff7838, 1);
-    icon.lineStyle(3, 0x8b441b, 1);
-    icon.drawRoundedRect(-38, -34, 76, 24, 14);
-    icon.endFill();
-    // 日历双扣环
-    icon.lineStyle(0);
-    icon.beginFill(0xffdf78, 1);
-    icon.drawRoundedRect(-20, -41, 8, 14, 4);
-    icon.drawRoundedRect(12, -41, 8, 14, 4);
-    icon.endFill();
-    // 中心星币徽记
-    icon.beginFill(0xffb830, 1);
-    icon.lineStyle(2.5, 0xc76b12, 1);
-    icon.drawCircle(0, 8, 15);
-    icon.endFill();
-    icon.lineStyle(0);
-    icon.beginFill(0xfff5b8, 1);
-    this.drawTinyStar(icon, 0, 8, 5, 9, 4.5);
-    icon.endFill();
-    this.dailyActivityRoot.addChild(icon);
+    this.dailyActivityRoot.addChild(this.dailyActivityIconRoot);
+    this.applyDailyActivityIconArt();
 
     const hint = new PIXI.Text('签到任务', {
       fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
       fontSize: 17,
       fill: 0xfff4c2,
       fontWeight: '900',
-      stroke: 0x7a2f14,
+      stroke: 0x5c2912,
       strokeThickness: 5,
       lineJoin: 'round',
     });
     hint.anchor.set(0.5, 0);
-    hint.position.set(0, 36);
+    hint.position.set(0, 41);
     hint.resolution = 2;
     this.dailyActivityRoot.addChild(hint);
 
     const dotBg = new PIXI.Graphics();
-    dotBg.beginFill(0xff3b30, 1);
-    dotBg.lineStyle(3, 0xffffff, 1);
+    dotBg.beginFill(0xeb4c3b, 1);
+    dotBg.lineStyle(3.5, 0xfff8eb, 1);
     dotBg.drawCircle(0, 0, 14);
     dotBg.endFill();
     const dotEx = new PIXI.Text('!', {
@@ -695,9 +673,10 @@ export class HomeScene implements Scene {
     });
     dotEx.anchor.set(0.5);
     this.dailyActivityBadgeDot.addChild(dotBg, dotEx);
-    this.dailyActivityBadgeDot.position.set(34, -30);
+    this.dailyActivityBadgeDot.position.set(32, -31);
     this.dailyActivityRoot.addChild(this.dailyActivityBadgeDot);
 
+    attachStorybookPressScale(this.dailyActivityRoot, 1);
     this.dailyActivityRoot.on('pointertap', (event) => {
       event.stopPropagation();
       AudioManager.playButtonSound();
@@ -706,21 +685,44 @@ export class HomeScene implements Scene {
     this.refreshDailyActivityEntry();
   }
 
+  private applyDailyActivityIconArt(): void {
+    destroyContainerChildren(this.dailyActivityIconRoot);
+    const tex = getStorybookTexture('dailyCheckInIcon');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      const targetH = 86;
+      sp.scale.set(targetH / Math.max(tex.width, tex.height));
+      sp.position.set(0, 0);
+      this.dailyActivityIconRoot.addChild(sp);
+      return;
+    }
+    // 贴图未就绪时的暖手绘兜底
+    const icon = new PIXI.Graphics();
+    icon.beginFill(0xfff7e2, 1);
+    icon.lineStyle(4, 0x522d18, 1);
+    icon.drawRoundedRect(-38, -34, 76, 68, 18);
+    icon.endFill();
+    icon.beginFill(0xf05d30, 1);
+    icon.lineStyle(3.5, 0x522d18, 1);
+    icon.drawRoundedRect(-38, -34, 76, 24, 14);
+    icon.endFill();
+    this.dailyActivityIconRoot.addChild(icon);
+  }
+
   private layoutDailyActivityEntry(): void {
     this.dailyActivityRoot.position.set(
-      Game.logicWidth - 66,
-      Math.round(Game.safeTop + HOME_MILESTONE_GIFT_SCREEN_Y_OFFSET),
+      Game.logicWidth - 62,
+      Math.round(Game.safeTop + HOME_MILESTONE_GIFT_SCREEN_Y_OFFSET - 12),
     );
   }
 
   private refreshDailyActivityEntry(): void {
     const claimable = hasAnyClaimableDailyActivity();
     this.dailyActivityBadgeDot.visible = claimable;
-    this.dailyActivityGlow.clear();
+    destroyContainerChildren(this.dailyActivityGlow);
     if (claimable) {
-      this.dailyActivityGlow.beginFill(0xffe566, 0.52);
-      this.dailyActivityGlow.drawCircle(0, 0, 58);
-      this.dailyActivityGlow.endFill();
+      this.dailyActivityGlow.addChild(createSoftWarmAuraSprite(142, 0xffe478, 0.72));
     }
   }
 
@@ -747,14 +749,12 @@ export class HomeScene implements Scene {
     const claimable = status === 'claimable';
     this.levelMilestoneGiftExclaim.visible = claimable;
     this.levelMilestoneGiftHint.visible = true;
-    this.levelMilestoneGiftGlow.clear();
-    this.levelMilestoneGiftGlow.beginFill(0xffe566, claimable ? 0.55 : 0.38);
-    this.levelMilestoneGiftGlow.drawCircle(0, 0, claimable ? 72 : 66);
-    this.levelMilestoneGiftGlow.endFill();
+    destroyContainerChildren(this.levelMilestoneGiftGlow);
+    this.levelMilestoneGiftGlow.addChild(
+      createSoftWarmAuraSprite(claimable ? 156 : 138, 0xffe478, claimable ? 0.8 : 0.56),
+    );
     if (claimable) {
-      this.levelMilestoneGiftGlow.beginFill(0xff6a3d, 0.28);
-      this.levelMilestoneGiftGlow.drawCircle(0, 0, 56);
-      this.levelMilestoneGiftGlow.endFill();
+      this.levelMilestoneGiftGlow.addChild(createSoftWarmAuraSprite(108, 0xff9d4a, 0.34));
     }
     this.updateLevelMilestoneGiftLayoutMetrics();
     if (claimable) {
@@ -915,6 +915,7 @@ export class HomeScene implements Scene {
       TextureCache.load('home_welfare_icon', HOME_WELFARE_ICON_TEXTURE),
       TextureCache.load('home_settings_icon', HOME_SETTINGS_ICON_TEXTURE),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
+      preloadStorybookUiKit(),
       GameClubWelfareOverlay.preloadTextures(),
       HomeMilestoneGiftPanel.preload(),
       ...(hasMilestoneGift ? [preloadGachaRewardIconTextures()] : []),
@@ -927,6 +928,8 @@ export class HomeScene implements Scene {
       this.applyMilkTeaDemoEntryArt();
       this.applyHomeLogoTitle();
       this.applyLevelMilestoneGiftArt();
+      this.applyDailyActivityIconArt();
+      this.settingsOverlay.refreshStorybookArt();
       this.refreshGeneratedFooterIcons();
       this.homeCoinBar.refreshIcon();
       this.refreshModeEntryTags();
@@ -945,6 +948,8 @@ export class HomeScene implements Scene {
     this.applyMilkTeaDemoEntryArt();
     this.applyHomeLogoTitle();
     this.applyLevelMilestoneGiftArt();
+    this.applyDailyActivityIconArt();
+    this.settingsOverlay.refreshStorybookArt();
     this.refreshLevelMilestoneGiftEntry();
     this.refreshGeneratedFooterIcons();
     this.homeCoinBar.refreshIcon();
@@ -1005,18 +1010,19 @@ export class HomeScene implements Scene {
     const bgH = Math.ceil(labelH + padY * 2);
 
     const shadow = new PIXI.Graphics();
-    shadow.beginFill(0x1b4f55, 0.16);
+    shadow.beginFill(0x4a2612, 0.22);
     shadow.drawRoundedRect(-bgW / 2 + 2, -bgH / 2 + 3, bgW, bgH, bgH / 2);
     shadow.endFill();
     tag.addChild(shadow);
 
     const bg = new PIXI.Graphics();
-    bg.beginFill(fill, 0.96);
-    bg.lineStyle(3, stroke, 1);
+    bg.beginFill(fill === 0xffffff ? 0xfffaf0 : fill, 0.98);
+    bg.lineStyle(3.2, 0x5c3318, 1);
     bg.drawRoundedRect(-bgW / 2, -bgH / 2, bgW, bgH, bgH / 2);
     bg.endFill();
     tag.addChild(bg);
     tag.addChild(labelRoot);
+    void stroke;
   }
 
   /** 主按钮：优先使用已烘焙文字贴图，失败则回到程序叠字兜底 */
@@ -1269,34 +1275,16 @@ export class HomeScene implements Scene {
     const footerLeft = W / 2 - footerBarW / 2;
     const footerY = footerBarCenterY;
 
-    this.footerNavBg.clear();
-    this.footerNavBg.beginFill(0x3d6c6c, 0.16);
-    this.footerNavBg.drawRoundedRect(
-      W / 2 - footerBarW / 2 + 5,
-      footerY - HOME_FOOTER_BAR_H / 2 + 8,
+    destroyContainerChildren(this.footerNavBg);
+    const dock = createStorybookNineSlice(
+      'footerDock',
       footerBarW,
       HOME_FOOTER_BAR_H,
-      36,
+      { left: 48, top: 28, right: 48, bottom: 28 },
+      { fill: 0xfff5df, stroke: 0x5b331b, radius: 38, strokeWidth: 5 },
     );
-    this.footerNavBg.endFill();
-    this.footerNavBg.beginFill(0xfff5df, 0.96);
-    this.footerNavBg.lineStyle(4, 0xe0d1b8, 1);
-    this.footerNavBg.drawRoundedRect(
-      W / 2 - footerBarW / 2,
-      footerY - HOME_FOOTER_BAR_H / 2,
-      footerBarW,
-      HOME_FOOTER_BAR_H,
-      36,
-    );
-    this.footerNavBg.endFill();
-    this.footerNavBg.lineStyle(2, 0xffffff, 0.85);
-    this.footerNavBg.drawRoundedRect(
-      W / 2 - footerBarW / 2 + 8,
-      footerY - HOME_FOOTER_BAR_H / 2 + 8,
-      footerBarW - 16,
-      HOME_FOOTER_BAR_H - 16,
-      30,
-    );
+    dock.position.set(W / 2, footerY);
+    this.footerNavBg.addChild(dock);
 
     const bookSlot = this.homeFooterSlots[0];
     if (bookSlot) {

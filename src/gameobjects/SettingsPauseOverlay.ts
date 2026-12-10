@@ -2,6 +2,13 @@ import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { Haptics } from '@/core/Haptics';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import {
+  attachStorybookPressScale,
+  createStorybookCloseButton,
+  createStorybookNineSlice,
+  preloadStorybookUiKit,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 
 export const BOWL_PAUSE_PANEL_TEXTURE_KEY = 'bowl_pause_panel_three_buttons';
 export const BOWL_PAUSE_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_pause_panel_three_buttons.png`;
@@ -16,12 +23,17 @@ export interface SettingsPauseOptions {
   mode?: 'full' | 'home';
 }
 
-/** 设置 / 暂停面板（剪贴板风格） */
+/** 设置 / 暂停面板（主页模式与游戏圈福利/签到任务统一暖木质手绘风格；局内保持原手绘剪贴板三钮图） */
 export class SettingsPauseOverlay extends PIXI.Container {
   private readonly musicOn = { value: AudioManager.isMusicEnabled() };
   private readonly soundOn = { value: AudioManager.isSoundEnabled() };
   private readonly vibrateOn = { value: Haptics.isEnabled() };
   private readonly pausePanelSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly homeContentRoot = new PIXI.Container();
+  private readonly isHomeMode: boolean;
+  private readonly panelScreenW: number;
+  private readonly panelScreenH: number;
+  private readonly callbacks: SettingsPauseCallbacks;
 
   constructor(
     width: number,
@@ -32,203 +44,273 @@ export class SettingsPauseOverlay extends PIXI.Container {
     super();
     this.visible = false;
     this.eventMode = 'static';
-    const isHomeMode = options.mode === 'home';
-    const showToggles = isHomeMode;
+    this.isHomeMode = options.mode === 'home';
+    this.panelScreenW = width;
+    this.panelScreenH = height;
+    this.callbacks = callbacks;
 
     const dim = new PIXI.Graphics();
-    dim.beginFill(0x2a2118, 0.52);
+    dim.beginFill(0x28160b, 0.56);
     dim.drawRect(0, 0, width, height);
     dim.endFill();
     dim.eventMode = 'static';
-    dim.on('pointertap', (e) => e.stopPropagation());
+    dim.on('pointertap', (e) => {
+      e.stopPropagation();
+      if (this.isHomeMode) {
+        AudioManager.playButtonSound();
+        this.visible = false;
+        this.callbacks.onContinue();
+      }
+    });
     this.addChild(dim);
 
-    if (!showToggles) {
+    if (!this.isHomeMode) {
       this.addArtworkPausePanel(width, height, callbacks);
       return;
     }
 
-    const panelW = 420;
-    const panelH = isHomeMode ? 300 : 360;
-    const px = (width - panelW) / 2;
-    const py = (height - panelH) / 2 - 20;
-
-    const boardBack = new PIXI.Graphics();
-    boardBack.beginFill(0x6d5a4d);
-    boardBack.drawRoundedRect(px + 8, py + 36, panelW - 16, panelH - 28, 18);
-    boardBack.endFill();
-    this.addChild(boardBack);
-
-    const clip = new PIXI.Graphics();
-    clip.beginFill(0x9a8f88);
-    clip.drawRoundedRect(px + panelW / 2 - 36, py - 6, 72, 28, 10);
-    clip.endFill();
-    this.addChild(clip);
-
-    const paper = new PIXI.Graphics();
-    paper.beginFill(0xf4e8d4);
-    paper.lineStyle(4, 0x5c4a3d, 1);
-    paper.drawRoundedRect(px, py, panelW, panelH, 22);
-    paper.endFill();
-    this.addChild(paper);
-
-    const closeBtn = new PIXI.Container();
-    closeBtn.position.set(px + panelW - 44, py + 16);
-    closeBtn.eventMode = 'static';
-    closeBtn.cursor = 'pointer';
-    const closeG = new PIXI.Graphics();
-    closeG.beginFill(0xd94b4b);
-    closeG.drawCircle(0, 0, 20);
-    closeG.endFill();
-    closeBtn.addChild(closeG);
-    const closeX = new PIXI.Text('✕', { fontSize: 20, fill: 0xffffff, fontWeight: '700' });
-    closeX.anchor.set(0.5);
-    closeBtn.addChild(closeX);
-    closeBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      this.visible = false;
-      callbacks.onContinue();
-    });
-    this.addChild(closeBtn);
-
-    const titleBg = new PIXI.Graphics();
-    titleBg.beginFill(0x7d5a3f);
-    titleBg.drawRoundedRect(px + 36, py + 52, panelW - 72, 44, 16);
-    titleBg.endFill();
-    this.addChild(titleBg);
-
-    const title = new PIXI.Text('设置', {
-      fontSize: 30,
-      fill: 0xfff6e8,
-      fontWeight: '700',
-    });
-    title.anchor.set(0.5);
-    title.position.set(width / 2, py + 74);
-    this.addChild(title);
-
-    const inner = new PIXI.Graphics();
-    if (showToggles) {
-      inner.beginFill(0xfff3d6);
-      inner.drawRoundedRect(px + 28, py + 112, panelW - 56, 116, 16);
-      inner.endFill();
-      this.addChild(inner);
-
-      let ty = py + 132;
-      this.addToggleRow(width / 2, ty, '音乐', this.musicOn, (enabled) => {
-        AudioManager.setMusicEnabled(enabled);
-      });
-      ty += 52;
-      this.addToggleRow(width / 2, ty, '音效', this.soundOn, (enabled) => {
-        AudioManager.setSoundEnabled(enabled);
-      });
-      return;
-    }
-
-    const btnW = panelW - 72;
-    const btnH = 56;
-    const bx = px + 36;
-    let by = py + 128;
-
-    this.addBigButton(bx, by, btnW, btnH, 0xc67d3a, '重玩本关', 0xffffff, () => {
-      this.visible = false;
-      callbacks.onReplay();
-    });
-    by += btnH + 14;
-    this.addBigButton(bx, by, btnW, btnH, 0x4a7dbd, '回到主页', 0xffffff, () => {
-      this.visible = false;
-      callbacks.onHome();
-    });
-    by += btnH + 14;
-    this.addBigButton(bx, by, btnW, btnH, 0xf0c84a, '继续游戏', 0x5a3d2b, () => {
-      this.visible = false;
-      callbacks.onContinue();
+    this.homeContentRoot.eventMode = 'static';
+    this.homeContentRoot.on('pointertap', (e) => e.stopPropagation());
+    this.addChild(this.homeContentRoot);
+    this.renderHomeStorybookSettings();
+    void preloadStorybookUiKit().then(() => {
+      if (!this.destroyed) {
+        this.renderHomeStorybookSettings();
+      }
     });
   }
 
-  private addToggleRow(
-    cx: number,
-    y: number,
+  refreshStorybookArt(): void {
+    if (this.isHomeMode && !this.destroyed) {
+      this.renderHomeStorybookSettings();
+    }
+  }
+
+  private renderHomeStorybookSettings(): void {
+    const old = this.homeContentRoot.removeChildren();
+    for (const c of old) {
+      if (!c.destroyed) {
+        c.destroy({ children: true });
+      }
+    }
+
+    const panelW = Math.min(492, this.panelScreenW - 68);
+    const panelH = 408;
+    this.homeContentRoot.position.set(
+      Math.round(this.panelScreenW / 2),
+      Math.round(this.panelScreenH / 2 - 10),
+    );
+
+    // 1. 暖木手绘粗墨线外框 + 水彩手账底纸
+    const frame = createStorybookNineSlice(
+      'panelWoodFrame',
+      panelW,
+      panelH,
+      { left: 64, top: 64, right: 64, bottom: 64 },
+      { fill: 0xfff7e6, stroke: 0x522d18, radius: 34, strokeWidth: 6 },
+    );
+    this.homeContentRoot.addChild(frame);
+
+    // 2. 顶部手绘木质招牌匾额
+    const plaqueW = 290;
+    const plaqueH = 88;
+    const plaqueY = -panelH / 2 + 8;
+    const plaque = createStorybookNineSlice(
+      'titlePlaque',
+      plaqueW,
+      plaqueH,
+      { left: 56, top: 22, right: 56, bottom: 22 },
+      { fill: 0xfff5db, stroke: 0x522d18, radius: 24, strokeWidth: 6 },
+    );
+    plaque.position.set(0, plaqueY);
+    this.homeContentRoot.addChild(plaque);
+
+    const title = new PIXI.Text('设置', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 36,
+      fill: 0xffe45c,
+      fontWeight: '900',
+      stroke: 0x592c14,
+      strokeThickness: 7,
+      lineJoin: 'round',
+    });
+    title.anchor.set(0.5);
+    title.resolution = 2;
+    title.position.set(0, plaqueY - 1);
+    this.homeContentRoot.addChild(title);
+
+    // 3. 右上角手绘珊瑚红陶瓷关闭按钮
+    const closeBtn = createStorybookCloseButton(60, () => {
+      AudioManager.playButtonSound();
+      this.visible = false;
+      this.callbacks.onContinue();
+    });
+    closeBtn.position.set(panelW / 2 - 14, -panelH / 2 + 12);
+    this.homeContentRoot.addChild(closeBtn);
+
+    // 4. 三行手绘手账卡片开关（背景音乐 / 游戏音效 / 触感震动）
+    const rowW = panelW - 76;
+    const rowH = 76;
+    const rows: Array<{
+      label: string;
+      iconColor: number;
+      iconGlyph: string;
+      state: { value: boolean };
+      onChange: (enabled: boolean) => void;
+    }> = [
+      {
+        label: '背景音乐',
+        iconColor: 0xffa630,
+        iconGlyph: '♪',
+        state: this.musicOn,
+        onChange: (enabled) => AudioManager.setMusicEnabled(enabled),
+      },
+      {
+        label: '游戏音效',
+        iconColor: 0x5ec23c,
+        iconGlyph: '♬',
+        state: this.soundOn,
+        onChange: (enabled) => AudioManager.setSoundEnabled(enabled),
+      },
+      {
+        label: '触感震动',
+        iconColor: 0xec6d4a,
+        iconGlyph: '✦',
+        state: this.vibrateOn,
+        onChange: (enabled) => Haptics.setEnabled(enabled),
+      },
+    ];
+
+    const startY = -panelH / 2 + 122;
+    rows.forEach((item, idx) => {
+      const row = this.createStorybookToggleRow(
+        rowW,
+        rowH,
+        item.label,
+        item.iconColor,
+        item.iconGlyph,
+        item.state,
+        item.onChange,
+      );
+      row.position.set(0, startY + idx * (rowH + 15));
+      this.homeContentRoot.addChild(row);
+    });
+  }
+
+  private createStorybookToggleRow(
+    w: number,
+    h: number,
     label: string,
+    badgeFill: number,
+    glyph: string,
     state: { value: boolean },
-    onChange?: (enabled: boolean) => void,
-  ): void {
+    onChange: (enabled: boolean) => void,
+  ): PIXI.Container {
     const row = new PIXI.Container();
-    row.position.set(cx, y);
     row.eventMode = 'static';
     row.cursor = 'pointer';
+    row.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+
+    const card = createStorybookNineSlice(
+      'cardParchment',
+      w,
+      h,
+      { left: 26, top: 22, right: 26, bottom: 22 },
+      { fill: 0xfffcf4, stroke: 0x7a4a24, radius: 18 },
+    );
+    row.addChild(card);
+
+    // 左侧手绘圆润图标章
+    const badgeX = -w / 2 + 38;
+    const badge = new PIXI.Graphics();
+    badge.beginFill(badgeFill, 1);
+    badge.lineStyle(3.5, 0x522d18, 1);
+    badge.drawCircle(badgeX, 0, 21);
+    badge.endFill();
+    badge.lineStyle(0);
+    badge.beginFill(0xffffff, 0.35);
+    badge.drawEllipse(badgeX - 6, -8, 7, 4);
+    badge.endFill();
+    row.addChild(badge);
+
+    const glyphTxt = new PIXI.Text(glyph, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0xfffef8,
+      fontWeight: '900',
+      stroke: 0x522d18,
+      strokeThickness: 3,
+    });
+    glyphTxt.anchor.set(0.5);
+    glyphTxt.resolution = 2;
+    glyphTxt.position.set(badgeX, -1);
+    row.addChild(glyphTxt);
 
     const lab = new PIXI.Text(label, {
-      fontSize: 26,
-      fill: 0x4b2e20,
-      fontWeight: '700',
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 24,
+      fill: 0x522a12,
+      fontWeight: '900',
     });
-    lab.anchor.set(1, 0.5);
-    lab.position.set(-88, 0);
+    lab.anchor.set(0, 0.5);
+    lab.resolution = 2;
+    lab.position.set(-w / 2 + 72, 0);
     row.addChild(lab);
 
+    // 右侧手绘粗墨线 3D 胶囊拨钮开关
+    const switchRoot = new PIXI.Container();
+    switchRoot.position.set(w / 2 - 64, 0);
     const track = new PIXI.Graphics();
+    const stateText = new PIXI.Text('', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 15,
+      fill: 0xfffef6,
+      fontWeight: '900',
+    });
+    stateText.anchor.set(0.5);
+    stateText.resolution = 2;
     const knob = new PIXI.Graphics();
-    row.addChild(track, knob);
+    switchRoot.addChild(track, stateText, knob);
+    row.addChild(switchRoot);
 
-    const draw = (on: boolean) => {
+    const draw = (on: boolean): void => {
       track.clear();
-      track.beginFill(on ? 0x6abf69 : 0xb5b0a8);
-      track.drawRoundedRect(40, -22, 88, 44, 22);
+      track.beginFill(on ? 0x58c23c : 0xcab99f, 1);
+      track.lineStyle(4, 0x522d18, 1);
+      track.drawRoundedRect(-46, -22, 92, 44, 22);
       track.endFill();
+      track.lineStyle(0);
+      track.beginFill(0xffffff, 0.25);
+      track.drawRoundedRect(-36, -16, 72, 10, 5);
+      track.endFill();
+
+      stateText.text = on ? '开' : '关';
+      stateText.position.set(on ? -18 : 18, 0);
+
       knob.clear();
-      knob.beginFill(0xfff8ee);
-      knob.lineStyle(2, 0x4b3a2a, 0.35);
-      knob.drawCircle(on ? 108 : 62, 0, 18);
+      const kx = on ? 22 : -22;
+      knob.beginFill(0x522d18, 0.22);
+      knob.drawCircle(kx + 1, 3, 17);
+      knob.endFill();
+      knob.beginFill(0xfffaf0, 1);
+      knob.lineStyle(3.5, 0x522d18, 1);
+      knob.drawCircle(kx, 0, 17);
+      knob.endFill();
+      knob.lineStyle(0);
+      knob.beginFill(0xffffff, 0.85);
+      knob.drawCircle(kx - 5, -6, 4.5);
       knob.endFill();
     };
 
     draw(state.value);
+    attachStorybookPressScale(switchRoot, 1);
     row.on('pointertap', () => {
       AudioManager.playButtonSound();
       state.value = !state.value;
       draw(state.value);
-      onChange?.(state.value);
+      onChange(state.value);
     });
-    this.addChild(row);
-  }
-
-  private addBigButton(
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    bg: number,
-    label: string,
-    textColor: number,
-    onTap: () => void,
-  ): void {
-    const root = new PIXI.Container();
-    root.position.set(x, y);
-    root.eventMode = 'static';
-    root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(0, 0, w, h);
-    root.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      onTap();
-    });
-
-    const g = new PIXI.Graphics();
-    g.beginFill(bg);
-    g.lineStyle(3, 0x3d2a1f, 0.25);
-    g.drawRoundedRect(0, 0, w, h, 18);
-    g.endFill();
-    root.addChild(g);
-
-    const t = new PIXI.Text(label, {
-      fontSize: 28,
-      fill: textColor,
-      fontWeight: '700',
-    });
-    t.anchor.set(0.5);
-    t.position.set(w / 2, h / 2);
-    t.eventMode = 'none';
-    root.addChild(t);
-    this.addChild(root);
+    return row;
   }
 
   setPanelTexture(texture?: PIXI.Texture | null): void {
@@ -264,14 +346,22 @@ export class SettingsPauseOverlay extends PIXI.Container {
       root.hitArea = new PIXI.Rectangle(0, 0, w * scaleX, h * scaleY);
       root.on('pointertap', () => {
         AudioManager.playButtonSound();
-        this.visible = false;
         onTap();
       });
       this.addChild(root);
     };
 
-    addHotspot(180, 140, 560, 165, callbacks.onReplay);
-    addHotspot(180, 355, 560, 165, callbacks.onHome);
-    addHotspot(180, 570, 560, 165, callbacks.onContinue);
+    addHotspot(152, 232, 600, 148, () => {
+      this.visible = false;
+      callbacks.onReplay();
+    });
+    addHotspot(152, 412, 600, 148, () => {
+      this.visible = false;
+      callbacks.onHome();
+    });
+    addHotspot(152, 592, 600, 148, () => {
+      this.visible = false;
+      callbacks.onContinue();
+    });
   }
 }

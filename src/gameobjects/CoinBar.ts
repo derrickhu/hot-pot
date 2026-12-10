@@ -2,6 +2,11 @@ import * as PIXI from 'pixi.js';
 import { Game } from '@/core/Game';
 import { TextureCache } from '@/utils/TextureCache';
 import { getCoinBalance } from '@/game/Wallet';
+import {
+  createStorybookNineSlice,
+  preloadStorybookUiKit,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 
 /**
  * 通用金币显示资源路径，所有场景共用同一张贴图与同一套布局，
@@ -10,19 +15,19 @@ import { getCoinBalance } from '@/game/Wallet';
 export const COIN_ICON_TEXTURE_KEY = 'game_coin_icon';
 export const COIN_ICON_TEXTURE_PATH = 'assets/images/coin_icon.png';
 
-/** 标准金币条尺寸：左对齐，整体高度与返回按钮（54）相近。 */
-const COIN_BAR_HEIGHT = 46;
-const COIN_BAR_WIDTH = 132;
-const COIN_ICON_TARGET = 50;
-const COIN_ICON_CENTER_X = 4;
-const COIN_LABEL_OFFSET_X = 36;
+/** 标准金币条尺寸：左对齐，与首页/局内手绘粗墨线暖木风格统一。 */
+const COIN_BAR_HEIGHT = 50;
+const COIN_BAR_WIDTH = 164;
+const COIN_ICON_TARGET = 52;
+const COIN_ICON_CENTER_X = 6;
+const COIN_LABEL_OFFSET_X = 42;
 
 /**
- * 通用金币条：左对齐的金色胶囊条，带金币图标 + 数字。
+ * 通用金币条：日系手绘暖奶白粗墨线胶囊条，带金币图标 + 暖巧克力数字。
  * 外部传入「左中点」坐标，需要刷新数字时调用 refresh()。
  */
 export class CoinBar extends PIXI.Container {
-  private readonly bg = new PIXI.Graphics();
+  private readonly bgRoot = new PIXI.Container();
   private readonly iconRoot = new PIXI.Container();
   private readonly label: PIXI.Text;
 
@@ -30,33 +35,51 @@ export class CoinBar extends PIXI.Container {
     super();
     this.eventMode = 'none';
 
-    this.bg.beginFill(0xd9fff1, 0.9);
-    this.bg.lineStyle(2, 0xffffff, 0.7);
-    this.bg.drawRoundedRect(-4, -COIN_BAR_HEIGHT / 2, COIN_BAR_WIDTH, COIN_BAR_HEIGHT, COIN_BAR_HEIGHT / 2);
-    this.bg.endFill();
-    this.bg.beginFill(0xffffff, 0.22);
-    this.bg.drawRoundedRect(20, -COIN_BAR_HEIGHT / 2 + 5, COIN_BAR_WIDTH - 40, 14, 7);
-    this.bg.endFill();
-    this.addChild(this.bg);
+    this.addChild(this.bgRoot);
+    this.mountCapsuleBg();
 
     this.iconRoot.position.set(COIN_ICON_CENTER_X, 0);
     this.addChild(this.iconRoot);
 
     this.label = new PIXI.Text('0', {
-      fontSize: 26,
-      fill: 0x1f5a62,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 25,
+      fill: 0x5c2e12,
       fontWeight: '900',
-      stroke: 0xeaffff,
+      stroke: 0xfffaf0,
       strokeThickness: 3,
       lineJoin: 'round',
     });
     this.label.anchor.set(0, 0.5);
-    this.label.position.set(COIN_LABEL_OFFSET_X, 0);
+    this.label.position.set(COIN_LABEL_OFFSET_X, -1);
     this.label.resolution = 2;
     this.addChild(this.label);
 
     this.refreshIcon();
     this.refresh();
+    void preloadStorybookUiKit().then(() => {
+      if (!this.destroyed) {
+        this.mountCapsuleBg();
+      }
+    });
+  }
+
+  private mountCapsuleBg(): void {
+    const old = this.bgRoot.removeChildren();
+    for (const c of old) {
+      if (!c.destroyed) {
+        c.destroy({ children: true });
+      }
+    }
+    const capsule = createStorybookNineSlice(
+      'coinCapsule',
+      COIN_BAR_WIDTH,
+      COIN_BAR_HEIGHT,
+      { left: 36, top: 18, right: 36, bottom: 18 },
+      { fill: 0xfff6e2, stroke: 0x522d18, radius: COIN_BAR_HEIGHT / 2, strokeWidth: 4 },
+    );
+    capsule.position.set(COIN_BAR_WIDTH / 2 - 6, 0);
+    this.bgRoot.addChild(capsule);
   }
 
   refresh(): void {
@@ -65,6 +88,7 @@ export class CoinBar extends PIXI.Container {
 
   /** 贴图加载完成后调用一次以替换绘制兜底。 */
   refreshIcon(): void {
+    this.mountCapsuleBg();
     this.iconRoot.removeChildren();
     this.iconRoot.addChild(createCoinIcon(COIN_ICON_TARGET / 2));
   }
@@ -107,7 +131,7 @@ export function createCoinIcon(radius: number): PIXI.Container {
   }
   const coin = new PIXI.Graphics();
   coin.beginFill(0xffb82e);
-  coin.lineStyle(Math.max(3, radius * 0.12), 0xc47a10, 1);
+  coin.lineStyle(Math.max(3, radius * 0.12), 0x5c2f10, 1);
   coin.drawCircle(0, 0, radius);
   coin.endFill();
   coin.beginFill(0xffe48a);

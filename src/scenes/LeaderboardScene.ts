@@ -103,24 +103,24 @@ export function openLeaderboardWithProfile(board: RankBoard = RANK_BOARD_BOWL): 
 const AVATAR_FRUIT_FOR_RANK: readonly string[] = ['🍈', '🍋', '🍇', '🍑', '🍒', '🍓', '🥝', '🍊', '🍉', '🍐'];
 const AVATAR_FRUIT_FOR_ME = '🥥';
 
-/** 上下色调统一：紫色主色 + 橙色高亮 + 米色卡片底 */
-const COLOR_HEADER_PURPLE = 0x9b6dd8;
-const COLOR_HEADER_PURPLE_DEEP = 0x7e58b8;
-const COLOR_CARD_WHITE = 0xfdf6ec;
-const COLOR_CARD_STROKE = 0xeadbc5;
-const COLOR_ROW_BG = 0xfff9ee;
-const COLOR_ROW_STROKE = 0xe9d8b9;
-const COLOR_ME_BG = 0xffa743;
-const COLOR_ME_STROKE = 0xd6791f;
-const COLOR_TAB_INACTIVE_BG = 0xf3eadb;
-const COLOR_TAB_INACTIVE_STROKE = 0xd9c8a8;
-const COLOR_TAB_INACTIVE_TEXT = 0x9b8268;
-const COLOR_TAB_ACTIVE_BG = 0xffc857;
-const COLOR_TAB_ACTIVE_STROKE = 0xd99b1f;
-const COLOR_TAB_ACTIVE_TEXT = 0xffffff;
-const COLOR_CLOSE_RED = 0xe85a5a;
-const COLOR_TITLE_TEXT = 0xffffff;
-const COLOR_TITLE_STROKE = 0x5a3a90;
+/** 上下色调统一：对齐首页与捞水果的日系暖木手绘粗墨线风格（暖焦糖木 + 奶白手账 + 巧克力粗描边） */
+const COLOR_HEADER_PURPLE = 0xd68f48;
+const COLOR_HEADER_PURPLE_DEEP = 0xb36a28;
+const COLOR_CARD_WHITE = 0xfff8eb;
+const COLOR_CARD_STROKE = 0x6b3c1c;
+const COLOR_ROW_BG = 0xfffcf4;
+const COLOR_ROW_STROKE = 0xd1b080;
+const COLOR_ME_BG = 0xffb347;
+const COLOR_ME_STROKE = 0x8a4214;
+const COLOR_TAB_INACTIVE_BG = 0xf4e6cc;
+const COLOR_TAB_INACTIVE_STROKE = 0xa87c4f;
+const COLOR_TAB_INACTIVE_TEXT = 0x7c4b24;
+const COLOR_TAB_ACTIVE_BG = 0xff9b28;
+const COLOR_TAB_ACTIVE_STROKE = 0x5c2e14;
+const COLOR_TAB_ACTIVE_TEXT = 0xfffef8;
+const COLOR_CLOSE_RED = 0xec5b4a;
+const COLOR_TITLE_TEXT = 0xffe875;
+const COLOR_TITLE_STROKE = 0x522d18;
 
 const TOP_RANK_ROW_STYLE: Record<number, {
   fill: number;
@@ -186,7 +186,7 @@ export class LeaderboardScene implements Scene {
   readonly name = 'leaderboard';
   readonly container = new PIXI.Container();
 
-  private readonly backdrop = new PIXI.Graphics();
+  private readonly backdrop = new PIXI.Container();
   /** 顶部金色装饰带（奖杯/月桂）容器，处于卡片之外 */
   private readonly trophyDeco = new PIXI.Container();
   /** 居中弹窗外壳（含横幅、关闭按钮） */
@@ -358,20 +358,33 @@ export class LeaderboardScene implements Scene {
     this.redraw();
   }
 
-  /** 背景：深蓝紫渐变 + 半透明黑色蒙层，营造弹窗叠层感 */
+  /** 背景：复用首页手绘夏果底图 + 暖棕压暗蒙层，与福利/签到/设置弹窗保持同一世界观 */
   private drawBackdrop(): void {
+    destroyContainerChildren(this.backdrop);
     const W = Game.logicWidth;
     const H = Game.logicHeight;
-    this.backdrop.clear();
-    this.backdrop.beginFill(0x3a4a8a);
-    this.backdrop.drawRect(0, 0, W, H);
-    this.backdrop.endFill();
-    this.backdrop.beginFill(0x2c3868, 0.85);
-    this.backdrop.drawRect(0, Math.round(H * 0.45), W, Math.ceil(H * 0.55));
-    this.backdrop.endFill();
-    this.backdrop.beginFill(0x000000, 0.18);
-    this.backdrop.drawRect(0, 0, W, H);
-    this.backdrop.endFill();
+
+    const baseFill = new PIXI.Graphics();
+    baseFill.beginFill(0xe5f2e8);
+    baseFill.drawRect(0, 0, W, H);
+    baseFill.endFill();
+    this.backdrop.addChild(baseFill);
+
+    const homeBgTex = TextureCache.get('__home_bg');
+    if (homeBgTex) {
+      const sp = new PIXI.Sprite(homeBgTex);
+      const scale = Math.max(W / homeBgTex.width, H / homeBgTex.height);
+      sp.scale.set(scale);
+      sp.anchor.set(0.5);
+      sp.position.set(W / 2, H / 2);
+      this.backdrop.addChild(sp);
+    }
+
+    const scrim = new PIXI.Graphics();
+    scrim.beginFill(0x3a2210, 0.52);
+    scrim.drawRect(0, 0, W, H);
+    scrim.endFill();
+    this.backdrop.addChild(scrim);
   }
 
   /** 顶部奖杯 + 月桂叶矢量装饰；卡片在它的下面 */
