@@ -2,12 +2,42 @@ import * as PIXI from 'pixi.js';
 import type { FruitConfig, FruitId } from '@/config/fruits';
 import { Game } from '@/core/Game';
 
+let cachedSoftBuoyancyShadowTex: PIXI.Texture | null = null;
+
+function getSoftBuoyancyShadowTexture(): PIXI.Texture {
+  if (cachedSoftBuoyancyShadowTex) {
+    return cachedSoftBuoyancyShadowTex;
+  }
+  const size = 64;
+  const rgba = new Uint8Array(size * size * 4);
+  const half = (size - 1) * 0.5;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
+      const r2 = dx * dx + dy * dy;
+      const a = r2 >= 1 ? 0 : Math.pow(1 - r2, 2.2);
+      const o = (y * size + x) * 4;
+      rgba[o] = 255;
+      rgba[o + 1] = 255;
+      rgba[o + 2] = 255;
+      rgba[o + 3] = Math.round(a * 255);
+    }
+  }
+  const bt = PIXI.BaseTexture.fromBuffer(rgba, size, size, {
+    scaleMode: PIXI.SCALE_MODES.LINEAR,
+    mipmap: PIXI.MIPMAP_MODES.OFF,
+  });
+  cachedSoftBuoyancyShadowTex = new PIXI.Texture(bt);
+  return cachedSoftBuoyancyShadowTex;
+}
+
 export type FruitPhase = 'bowl' | 'buffer' | 'flying';
 
 export class FruitItem extends PIXI.Container {
   readonly fruitId: FruitId;
   readonly display: PIXI.DisplayObject;
-  private readonly contactShadow: PIXI.Graphics;
+  private readonly contactShadow: PIXI.Sprite;
   /** 半浸汤汁渐变罩：复用水果自身贴图 Alpha 轮廓，精准覆盖水果下半截（零溢出、零遮罩冲突） */
   private readonly halfDipContainer: PIXI.Container;
   private readonly halfDipSprites: Array<{ sprite: PIXI.Sprite; baseAlpha: number }> = [];
@@ -89,14 +119,14 @@ export class FruitItem extends PIXI.Container {
       this.display = graphic;
     }
 
-    // 真实一锅堆叠接触影：让表层/中层水果明确压在下层食材之上，呈现立体层次
-    this.contactShadow = new PIXI.Graphics();
-    this.contactShadow.beginFill(0x1f0c05, 0.16);
-    this.contactShadow.drawEllipse(4, 7, 38, 34);
-    this.contactShadow.endFill();
-    this.contactShadow.beginFill(0x140702, 0.22);
-    this.contactShadow.drawEllipse(3, 5, 30, 27);
-    this.contactShadow.endFill();
+    // 轻盈通透的同色系液面浮力柔晕（彻底消除厚重黑阴影！运行时按汤底清爽浅色动态 tint）
+    this.contactShadow = new PIXI.Sprite(getSoftBuoyancyShadowTexture());
+    this.contactShadow.anchor.set(0.5);
+    this.contactShadow.position.set(1, 3);
+    this.contactShadow.width = 76;
+    this.contactShadow.height = 72;
+    this.contactShadow.tint = 0xb8ccb0;
+    this.contactShadow.alpha = 0.16;
     this.contactShadow.eventMode = 'none';
     this.addChild(this.contactShadow);
 
@@ -250,6 +280,10 @@ export class FruitItem extends PIXI.Container {
     this.scale.set(this.baseBowlScale);
   }
 
+  setSoftShadowTint(hex: number): void {
+    this.contactShadow.tint = hex;
+  }
+
   applySoupDepthTransition(depth: number): void {
     const d = Math.max(0, Math.min(1, depth));
     if (d < 0.34) {
@@ -260,33 +294,31 @@ export class FruitItem extends PIXI.Container {
       this.setSoupDepthVisual('surface');
       return;
     }
-    // 中层半浸：保留中等叠放阴影，与深层拉开明确层级
+    // 中层半浸：极轻柔的同色水下浮晕，绝不压黑
     this.wetHighlight.visible = false;
-    this.contactShadow.alpha = 0.56;
-    this.contactShadow.scale.set(0.95);
+    this.contactShadow.alpha = 0.08;
+    this.contactShadow.width = 72;
+    this.contactShadow.height = 68;
   }
 
   setSoupDepthVisual(mode: 'surface' | 'submerged' | 'hidden' | 'standalone'): void {
     this.wetHighlight.visible = false;
-    if (mode === 'hidden') {
+    if (mode === 'hidden' || mode === 'submerged') {
+      this.contactShadow.alpha = 0;
+      if (mode === 'hidden') {
+        this.halfDipContainer.visible = false;
+      }
+      return;
+    }
+    if (mode === 'standalone') {
       this.contactShadow.alpha = 0;
       this.halfDipContainer.visible = false;
       return;
     }
-    if (mode === 'submerged') {
-      this.contactShadow.alpha = 0.24;
-      this.contactShadow.scale.set(0.9);
-      return;
-    }
-    if (mode === 'standalone') {
-      this.contactShadow.alpha = 0.3;
-      this.contactShadow.scale.set(0.92);
-      this.halfDipContainer.visible = false;
-      return;
-    }
-    // 表层堆叠水果：清晰柔和的接触暗影直接投射在下层水果上，立出锅中堆叠厚重感
-    this.contactShadow.alpha = 0.92;
-    this.contactShadow.scale.set(1.02);
+    // 表层浮果：极轻盈透亮的同色系浅柔浮力晕（零黑影、零沉重感！）
+    this.contactShadow.alpha = 0.15;
+    this.contactShadow.width = 78;
+    this.contactShadow.height = 74;
   }
 
   playTapPop(kind: 'order' | 'buffer' | 'frozen' = 'order'): void {

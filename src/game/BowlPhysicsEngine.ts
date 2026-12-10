@@ -93,18 +93,20 @@ export function stepBowlFluidRigidPhysics(
       b.velocityY += ty * swirlBase * depthFlowScale * dt;
       b.angularVel += Math.sin(t * 2.4 + b.bobSeed) * 0.65 * dt;
     } else {
-      // 极缓液面微呼吸（不乱跑，但有明显在水里轻漾的浮力感）
-      const slowDriftX = Math.sin(t * 0.72 + b.bobSeed * 1.3 + dy * 0.009) * 4.4;
-      const slowDriftY = Math.cos(t * 0.64 + b.bobSeed * 0.9 - dx * 0.009) * 3.8;
+      // 顺着碗内活水流向产生轻盈微漂与柔摇，让水果看起来真正浮在流动的冰茶/奶汤里
+      const slowDriftX = (2.2 + Math.sin(t * 0.78 + b.bobSeed * 1.3 + dy * 0.01) * 4.8);
+      const slowDriftY = (0.7 + Math.cos(t * 0.66 + b.bobSeed * 0.9 - dx * 0.01) * 4.0);
       const depthScale = b.isSurface ? 1.0 : 0.55;
       b.velocityX += slowDriftX * depthScale * dt;
       b.velocityY += slowDriftY * depthScale * dt;
 
-      // 极轻柔的中心锅堆聚拢（边缘过散时微微往锅堆里靠拢，形成“一锅丰盛食材”）
-      if (normR > 0.78) {
-        const inward = (normR - 0.78) * 6.5;
-        b.velocityX -= (dx / dist) * inward * dt;
-        b.velocityY -= (dy / dist) * inward * dt;
+      // 柔和的碗壁回弹流引导（防止水果全堆在右侧，形成优雅缓慢的碗内环流）
+      if (normR > 0.74) {
+        const inward = (normR - 0.74) * 9.5;
+        const swirlTx = -dy / dist;
+        const swirlTy = dx / dist;
+        b.velocityX += (-(dx / dist) * inward + swirlTx * 4.5) * dt;
+        b.velocityY += (-(dy / dist) * inward + swirlTy * 4.5) * dt;
       }
 
       // 随水波柔和原地摇摆（±2.5°~3.2° 缓慢轻晃，整体看起来像真在微沸/冰镇轻荡的水里）
@@ -146,7 +148,8 @@ export function stepBowlFluidRigidPhysics(
         if (layerA !== layerB) {
           continue;
         }
-        const packFactor = 0.38;
+        // 表层水果留出舒适的水面呼吸缝隙(0.62)，既饱满又清晰露出下方流动活水；下层保持自然叠放(0.42)
+        const packFactor = layerA === 2 ? 0.62 : 0.42;
         const minDist = (a.radius + b.radius) * packFactor;
         const dx = b.x - a.x;
         const dy = b.y - a.y;

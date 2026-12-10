@@ -51,25 +51,25 @@ export const BOWL_RIM_ASSETS: Record<BowlRimKey, string> = {
 };
 
 export const BOWL_SOUP_UNLOCKS: Array<{ levelNumber: number; key: BowlSoupKey; label: string }> = [
-  { levelNumber: 1, key: 'milk', label: '香草椰奶酸奶汤' },
-  { levelNumber: 4, key: 'berry_tomato', label: '草莓蜜桃红汤' },
-  { levelNumber: 9, key: 'matcha', label: '宇治抹茶牛乳汤' },
-  { levelNumber: 14, key: 'mango_coconut', label: '杨枝甘露椰芒汤' },
-  { levelNumber: 20, key: 'taro_purple', label: '香芋牛乳甜汤' },
-  { levelNumber: 26, key: 'cocoa', label: '浓醇可可烤奶汤' },
-  { levelNumber: 32, key: 'avocado_yogurt', label: '牛油果酸奶捞' },
-  { levelNumber: 36, key: 'pomegranate_soda', label: '洛神红石榴果茶' },
+  { levelNumber: 1, key: 'milk', label: '香草椰奶冰乳' },
+  { levelNumber: 4, key: 'berry_tomato', label: '蜜桃草莓冰茶' },
+  { levelNumber: 9, key: 'matcha', label: '轻盈抹茶奶绿' },
+  { levelNumber: 14, key: 'mango_coconut', label: '杨枝甘露椰芒' },
+  { levelNumber: 20, key: 'taro_purple', label: '轻盈香芋牛乳' },
+  { levelNumber: 26, key: 'cocoa', label: '轻盈焦糖烤奶' },
+  { levelNumber: 32, key: 'avocado_yogurt', label: '牛油果轻酸奶' },
+  { levelNumber: 36, key: 'pomegranate_soda', label: '洛神蜜桃果茶' },
 ];
 
 export const BOWL_RIM_UNLOCKS: Array<{ levelNumber: number; key: BowlRimKey; label: string }> = [
   { levelNumber: 1, key: 'crystal', label: '青瓷奶白碗' },
-  { levelNumber: 6, key: 'sesame_clay', label: '黑芝麻陶土碗' },
-  { levelNumber: 11, key: 'mint_glass', label: '青釉陶瓷碗' },
+  { levelNumber: 6, key: 'mint_glass', label: '青釉陶瓷碗' },
+  { levelNumber: 11, key: 'pink_ceramic', label: '樱粉陶瓷碗' },
   { levelNumber: 17, key: 'gold_porcelain', label: '金边白瓷碗' },
-  { levelNumber: 23, key: 'pink_ceramic', label: '樱粉陶瓷碗' },
-  { levelNumber: 29, key: 'star_glass', label: '星空釉陶碗' },
-  { levelNumber: 34, key: 'coral_shell', label: '珊瑚贝壳碗' },
-  { levelNumber: 39, key: 'honey_amber_glass', label: '蜂蜜琥珀碗' },
+  { levelNumber: 23, key: 'coral_shell', label: '珊瑚贝壳碗' },
+  { levelNumber: 29, key: 'honey_amber_glass', label: '蜂蜜琥珀碗' },
+  { levelNumber: 34, key: 'star_glass', label: '星空釉陶碗' },
+  { levelNumber: 39, key: 'sesame_clay', label: '黑芝麻陶土碗' },
 ];
 
 export interface BowlSkinUnlock {

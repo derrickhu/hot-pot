@@ -206,31 +206,18 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
 
       const primaryMid = openAngle + sway;
       if (isAngleClearOfNeighbors(primaryMid, rx, ry)) {
-        // 先在紧贴果缘外 1.5px 处画极淡液面接触微暗影，让水果自然吃进汤里
+        // 仅在浮果露水外缘点缀极轻盈的 mori 风格奶白破水微光（彻底取消外缘暗影描边，让水果干净轻盈）
         drawSoftFeatheredMeniscusArc(
           g,
           f.x,
-          f.y + 1.5,
-          rx * 0.985,
-          ry * 0.985,
-          primaryMid - primarySpan * 0.48,
-          primaryMid + primarySpan * 0.48,
+          f.y + 0.5,
+          rx * 1.03,
+          ry * 1.03,
+          primaryMid - primarySpan * 0.46,
+          primaryMid + primarySpan * 0.46,
           primaryWidth * 1.15,
-          shadowColor,
-          Math.min(0.16, baseAlpha * 0.52),
-        );
-        // 再点一笔极柔淡的受光液膜张力微亮线
-        drawSoftFeatheredMeniscusArc(
-          g,
-          f.x,
-          f.y + 1.0,
-          rx * 1.02,
-          ry * 1.02,
-          primaryMid - primarySpan * 0.44,
-          primaryMid + primarySpan * 0.44,
-          primaryWidth,
           arcColor,
-          Math.min(0.28, baseAlpha),
+          Math.min(0.42, baseAlpha * 1.45),
         );
       }
     }
