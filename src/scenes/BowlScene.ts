@@ -337,7 +337,7 @@ const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
   coconut_jelly: 0.82,
   crystal_jelly: 0.82,
   mint: 0.82,
-  ice_cube: 0.82,
+  ice_cube: 0.76,
   raspberry: 0.8,
   gooseberry: 0.8,
   almond_slice: 0.8,

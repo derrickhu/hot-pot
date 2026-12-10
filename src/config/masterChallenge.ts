@@ -126,7 +126,7 @@ const MASTER_AFFIX_CYCLE: readonly MasterAffixDef[] = [
     copiesPerFruit: 6,
     bufferSize: 6,
     plateLanesInitial: 3,
-    iceCount: 8,
+    iceCount: 5,
     frozenCount: 4,
     initialVisibleCount: 34,
     revealPerOrderComplete: 3,
@@ -225,26 +225,78 @@ function deterministicPick<T>(pool: readonly T[], count: number, rng: () => numb
   return copy.slice(0, Math.min(count, copy.length));
 }
 
+const MASTER_HERO_LARGE_FRUITS: readonly FruitId[] = [
+  'watermelon',
+  'pineapple',
+  'mango',
+  'cantaloupe',
+  'honeydew',
+  'young_coconut',
+  'durian',
+  'dragonfruit',
+  'papaya',
+  'grapefruit',
+  'yangjiaomi_melon',
+];
+
+const MASTER_PETITE_BRIGHT_FRUITS: readonly FruitId[] = [
+  'strawberry',
+  'blueberry',
+  'cherry',
+  'cherry_tomato',
+  'grape',
+  'grape_green',
+  'lychee',
+  'bayberry',
+  'blackberry',
+  'cranberry',
+  'raspberry',
+  'kumquat',
+  'hawthorn',
+];
+
+/** 经审校零冲突的大师赛（汤底 × 碗沿）高食欲搭配池 */
+const MASTER_HARMONIOUS_SKIN_PAIRS: ReadonlyArray<readonly [BowlSoupKey, BowlRimKey]> = [
+  ['mango_coconut', 'mint_glass'],
+  ['berry_tomato', 'crystal'],
+  ['pomegranate_soda', 'gold_porcelain'],
+  ['mango_coconut', 'pink_ceramic'],
+  ['cocoa', 'coral_shell'],
+  ['taro_purple', 'honey_amber_glass'],
+  ['matcha', 'star_glass'],
+  ['avocado_yogurt', 'sesame_clay'],
+  ['berry_tomato', 'mint_glass'],
+  ['milk', 'gold_porcelain'],
+];
+
 export function getMasterChallengeDef(stageInput: number): MasterChallengeLevelDef {
   const stage = Math.max(1, Math.floor(stageInput));
   const affix = MASTER_AFFIX_CYCLE[(stage - 1) % MASTER_AFFIX_CYCLE.length]!;
   const rng = createSeededRng(stage * 2654435761 + 1013904223);
 
-  let selectedFruits: FruitId[];
-  if (affix.vibrantOnly) {
-    selectedFruits = deterministicPick(MASTER_VIBRANT_FRUITS, affix.fruitCount, rng);
-  } else {
-    const vibrantQuota = Math.min(MASTER_VIBRANT_FRUITS.length, Math.ceil(affix.fruitCount * 0.68));
-    const vibrantChosen = deterministicPick(MASTER_VIBRANT_FRUITS, vibrantQuota, rng);
-    const chosenSet = new Set<FruitId>(vibrantChosen);
-    const restPool = BOWL_UNLOCKABLE_FRUIT_IDS.filter((id) => !chosenSet.has(id));
-    const restChosen = deterministicPick(restPool, affix.fruitCount - vibrantChosen.length, rng);
-    selectedFruits = [...vibrantChosen, ...restChosen];
+  // 统一全玩法体量标准：大师巡回赛每战保底 3 种巨无霸主角大果 + 3 种鲜亮小果，避免全同尺寸或灰暗杂料
+  const heroPicked = deterministicPick(MASTER_HERO_LARGE_FRUITS, 3, rng);
+  const petitePicked = deterministicPick(MASTER_PETITE_BRIGHT_FRUITS, 3, rng);
+  const chosenSet = new Set<FruitId>([...heroPicked, ...petitePicked]);
+
+  const vibrantPool = MASTER_VIBRANT_FRUITS.filter((id) => !chosenSet.has(id));
+  const targetVibrantTotal = affix.vibrantOnly
+    ? affix.fruitCount
+    : Math.ceil(affix.fruitCount * 0.78);
+  for (const id of deterministicPick(vibrantPool, Math.max(0, targetVibrantTotal - chosenSet.size), rng)) {
+    chosenSet.add(id);
   }
+  if (chosenSet.size < affix.fruitCount) {
+    const restPool = BOWL_UNLOCKABLE_FRUIT_IDS.filter((id) => !chosenSet.has(id));
+    for (const id of deterministicPick(restPool, affix.fruitCount - chosenSet.size, rng)) {
+      chosenSet.add(id);
+    }
+  }
+  const selectedFruits = Array.from(chosenSet).slice(0, affix.fruitCount);
 
   const themeKey: BowlThemeKey = BOWL_THEME_KEYS[(stage * 3) % BOWL_THEME_KEYS.length]!;
-  const soupKey: BowlSoupKey = BOWL_SOUP_KEYS[(stage * 5) % BOWL_SOUP_KEYS.length]!;
-  const bowlKey: BowlRimKey = BOWL_RIM_KEYS[(stage * 7) % BOWL_RIM_KEYS.length]!;
+  const [soupKey, bowlKey] =
+    MASTER_HARMONIOUS_SKIN_PAIRS[(stage - 1) % MASTER_HARMONIOUS_SKIN_PAIRS.length]!;
 
   // 随巡回赛深入小幅微调同种拷贝（第 15 战起盛典关单种 9 颗），始终为 3 的整数倍且单局控制在 90~135 颗以内
   const extraCopies = stage >= 15 && affix.id === 'golden_festival' ? 9 : affix.copiesPerFruit;

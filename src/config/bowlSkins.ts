@@ -65,11 +65,11 @@ export const BOWL_RIM_UNLOCKS: Array<{ levelNumber: number; key: BowlRimKey; lab
   { levelNumber: 1, key: 'crystal', label: '青瓷奶白碗' },
   { levelNumber: 6, key: 'mint_glass', label: '青釉陶瓷碗' },
   { levelNumber: 11, key: 'pink_ceramic', label: '樱粉陶瓷碗' },
-  { levelNumber: 17, key: 'gold_porcelain', label: '金边白瓷碗' },
-  { levelNumber: 23, key: 'coral_shell', label: '珊瑚贝壳碗' },
-  { levelNumber: 29, key: 'honey_amber_glass', label: '蜂蜜琥珀碗' },
-  { levelNumber: 34, key: 'star_glass', label: '星空釉陶碗' },
-  { levelNumber: 39, key: 'sesame_clay', label: '黑芝麻陶土碗' },
+  { levelNumber: 14, key: 'gold_porcelain', label: '金边白瓷碗' },
+  { levelNumber: 20, key: 'coral_shell', label: '珊瑚贝壳碗' },
+  { levelNumber: 26, key: 'honey_amber_glass', label: '蜂蜜琥珀碗' },
+  { levelNumber: 32, key: 'star_glass', label: '星光霁蓝碗' },
+  { levelNumber: 36, key: 'sesame_clay', label: '芝麻奶陶碗' },
 ];
 
 export interface BowlSkinUnlock {

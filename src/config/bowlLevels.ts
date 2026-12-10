@@ -148,11 +148,74 @@ function uniqueFruitIds(ids: readonly FruitId[]): FruitId[] {
   return Array.from(new Set<FruitId>(ids));
 }
 
+/** 主角大果池（Tier 1 巨无霸大块水果，确保第 3 关起每碗都有鲜明的大果视觉主角） */
+const HERO_LARGE_FRUITS: readonly FruitId[] = [
+  'watermelon',
+  'pineapple',
+  'mango',
+  'cantaloupe',
+  'honeydew',
+  'young_coconut',
+  'durian',
+  'dragonfruit',
+  'papaya',
+  'grapefruit',
+  'yangjiaomi_melon',
+];
+
+/** 精致鲜亮小果池（Tier 4 娇俏浆果，和大果形成大/中/小层次节奏） */
+const PETITE_BRIGHT_FRUITS: readonly FruitId[] = [
+  'strawberry',
+  'blueberry',
+  'cherry',
+  'cherry_tomato',
+  'grape',
+  'grape_green',
+  'lychee',
+  'bayberry',
+  'blackberry',
+  'cranberry',
+  'raspberry',
+  'kumquat',
+  'hawthorn',
+];
+
+/** 同场视觉易混淆食材对（回填非本关受保护食材时自动避开冲突，降低误点挫败） */
+const CONFUSING_FRUIT_PAIRS: ReadonlyArray<readonly [FruitId, FruitId]> = [
+  ['lemon', 'lime'],
+  ['cantaloupe', 'honeydew'],
+  ['blackberry', 'mulberry'],
+  ['bayberry', 'raspberry'],
+  ['blackcurrant', 'blueberry'],
+  ['almond_slice', 'peanut'],
+  ['lotus_seed', 'foxnut'],
+  ['boba_pearl', 'chocolate_chip'],
+  ['taro_ball', 'taro_dice'],
+  ['coconut_jelly', 'taro_dice'],
+  ['cucumber', 'yangjiaomi_melon'],
+  ['apple', 'hawthorn'],
+  ['orange', 'mandarin'],
+  ['black_rice', 'blackberry'],
+];
+
+const HERO_LARGE_SET = new Set<FruitId>(HERO_LARGE_FRUITS);
+const PETITE_BRIGHT_SET = new Set<FruitId>(PETITE_BRIGHT_FRUITS);
+
+function hasConfusingConflict(candidate: FruitId, selected: ReadonlySet<FruitId>): boolean {
+  for (const [a, b] of CONFUSING_FRUIT_PAIRS) {
+    if ((candidate === a && selected.has(b)) || (candidate === b && selected.has(a))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * 为第 levelNumber 关挑选恰好 targetTypes 种食材：
- * 1. 100% 保留本关新解锁组（UNLOCK_GROUPS[idx]），保证图鉴与过关预告零遗漏；
- * 2. L3 起保留上一关新解锁组（UNLOCK_GROUPS[idx-1]），延续新鲜食材熟悉感；
- * 3. 优先从已解锁的鲜艳主力水果中轮换补齐，并限制灰褐色小料同场不超过 3 种（不含受保护的新食材）。
+ * 为第 levelNumber 关挑选恰好 targetTypes 种食材（全 40 关统一视觉与体验标准）：
+ * 1. 优先 100% 锁定本关新解锁组 UNLOCK_GROUPS[idx]（绝不截断！修复旧版 L3 漏掉西瓜/菠萝缺陷）；
+ * 2. 其次延续上一关新解锁组 UNLOCK_GROUPS[idx-1]（仅在不与已选产生混淆冲突且留出主角大果配额时纳入）；
+ * 3. L3 起强制保底 >=2~3 种 Tier 1 主角大果 + >=2 种鲜亮小果，让每一关都有饱满的大/中/小视觉节奏；
+ * 4. 其余空位优先从高饱和鲜果池按关卡轮换补齐，严格拦截易混淆食材同场并限制灰褐小料数量。
  */
 function buildCuratedLevelFruits(levelNumber: number, targetTypes: number): FruitId[] {
   const idx = Math.max(0, Math.min(levelNumber - 1, UNLOCK_GROUPS.length - 1));
@@ -161,11 +224,76 @@ function buildCuratedLevelFruits(levelNumber: number, targetTypes: number): Frui
     return unlockedSoFar;
   }
 
-  const protectedStart = idx <= 1 ? idx : idx - 1;
-  const protectedIds = uniqueFruitIds(UNLOCK_GROUPS.slice(protectedStart, idx + 1).flat());
-  const selected = new Set<FruitId>(protectedIds.slice(0, targetTypes));
-
   const unlockedSet = new Set<FruitId>(unlockedSoFar);
+  const selected = new Set<FruitId>();
+
+  // 1. 100% 优先放入本关新解锁组（绝不被截断）
+  for (const id of UNLOCK_GROUPS[idx]!) {
+    if (selected.size < targetTypes) {
+      selected.add(id);
+    }
+  }
+
+  // 2. L3 起保底补足主角大果（B >= 2，10 种以上保底 B >= 3）与鲜亮小果（S >= 2），保证大/中/小层次
+  const countIn = (setRef: ReadonlySet<FruitId>): number => {
+    let n = 0;
+    for (const id of selected) {
+      if (setRef.has(id)) n += 1;
+    }
+    return n;
+  };
+
+  if (levelNumber >= 3) {
+    const targetHeroLarge = targetTypes >= 10 ? 3 : 2;
+    const heroOff = (levelNumber * 3) % HERO_LARGE_FRUITS.length;
+    const rotatedHero = [
+      ...HERO_LARGE_FRUITS.slice(heroOff),
+      ...HERO_LARGE_FRUITS.slice(0, heroOff),
+    ].filter((id) => unlockedSet.has(id) && !selected.has(id));
+    for (const id of rotatedHero) {
+      if (selected.size >= targetTypes || countIn(HERO_LARGE_SET) >= targetHeroLarge) {
+        break;
+      }
+      if (hasConfusingConflict(id, selected)) {
+        continue;
+      }
+      selected.add(id);
+    }
+
+    const targetPetite = 2;
+    const petiteOff = (levelNumber * 5) % PETITE_BRIGHT_FRUITS.length;
+    const rotatedPetite = [
+      ...PETITE_BRIGHT_FRUITS.slice(petiteOff),
+      ...PETITE_BRIGHT_FRUITS.slice(0, petiteOff),
+    ].filter((id) => unlockedSet.has(id) && !selected.has(id));
+    for (const id of rotatedPetite) {
+      if (selected.size >= targetTypes || countIn(PETITE_BRIGHT_SET) >= targetPetite) {
+        break;
+      }
+      if (hasConfusingConflict(id, selected)) {
+        continue;
+      }
+      selected.add(id);
+    }
+  }
+
+  // 3. 保留上一关新解锁组（避开混淆冲突，且当本关已含 >=2 种灰褐小料时不再叠加灰褐小料）
+  if (idx >= 2) {
+    for (const id of UNLOCK_GROUPS[idx - 1]!) {
+      if (selected.size >= targetTypes) {
+        break;
+      }
+      if (selected.has(id) || hasConfusingConflict(id, selected)) {
+        continue;
+      }
+      if (MUTED_TOPPING_SET.has(id) && countIn(MUTED_TOPPING_SET) >= 2) {
+        continue;
+      }
+      selected.add(id);
+    }
+  }
+
+  // 4. 用高饱和主力鲜果轮换补齐，严格避开混淆对
   const offset = (levelNumber * 3) % VIBRANT_ANCHOR_FRUITS.length;
   const rotatedVibrant = [
     ...VIBRANT_ANCHOR_FRUITS.slice(offset),
@@ -176,18 +304,21 @@ function buildCuratedLevelFruits(levelNumber: number, targetTypes: number): Frui
     if (selected.size >= targetTypes) {
       break;
     }
+    if (hasConfusingConflict(id, selected)) {
+      continue;
+    }
     selected.add(id);
   }
 
-  // 仍不足时从近期已解锁池向前补齐，控制灰褐小料数量
+  // 5. 仍不足时从近期已解锁池向前补齐，严格控制灰褐小料数量且避开混淆对
   let extraMutedCount = 0;
   for (let i = unlockedSoFar.length - 1; i >= 0 && selected.size < targetTypes; i -= 1) {
     const id = unlockedSoFar[i]!;
-    if (selected.has(id)) {
+    if (selected.has(id) || hasConfusingConflict(id, selected)) {
       continue;
     }
     if (MUTED_TOPPING_SET.has(id)) {
-      if (extraMutedCount >= 2) {
+      if (extraMutedCount >= 1) {
         continue;
       }
       extraMutedCount += 1;
@@ -195,7 +326,13 @@ function buildCuratedLevelFruits(levelNumber: number, targetTypes: number): Frui
     selected.add(id);
   }
 
-  // 极端兜底：不挑色补满目标种类数
+  // 6. 极端兜底：允许放宽混淆限制补满目标种类数（仍优先鲜果）
+  for (const id of rotatedVibrant) {
+    if (selected.size >= targetTypes) {
+      break;
+    }
+    selected.add(id);
+  }
   for (let i = unlockedSoFar.length - 1; i >= 0 && selected.size < targetTypes; i -= 1) {
     selected.add(unlockedSoFar[i]!);
   }
@@ -243,40 +380,40 @@ const LEVEL_BLUEPRINTS: readonly LevelBlueprint[] = [
   { name: '第14关 缤纷拼盘', paceTag: 'relief', types: 10, copies: 6, lanes: 4, ice: 2, frozen: 1, visible: 56, reveal: 8 },
   { name: '第15关 百味协奏', paceTag: 'boss', types: 13, copies: 6, lanes: 3, ice: 6, frozen: 4, visible: 62, reveal: 7 },
 
-  // 第 4 章（L16-L20）：茶寮清露与花果新篇
-  { name: '第16关 十五星上席', paceTag: 'normal', types: 13, copies: 6, lanes: 3, ice: 5, frozen: 3, visible: 52, reveal: 7 },
-  { name: '第17关 十五星收束', paceTag: 'normal', types: 14, copies: 6, lanes: 3, ice: 6, frozen: 4, visible: 54, reveal: 7 },
-  { name: '第18关 杂味圆舞', paceTag: 'hard', types: 15, copies: 6, lanes: 2, ice: 7, frozen: 5, visible: 56, reveal: 7 },
-  { name: '第19关 薄冰试炼', paceTag: 'relief', types: 12, copies: 6, lanes: 4, ice: 2, frozen: 1, visible: 52, reveal: 8 },
-  { name: '第20关 四味重奏', paceTag: 'boss', types: 15, copies: 6, lanes: 3, ice: 7, frozen: 5, visible: 56, reveal: 7 },
+  // 第 4 章（L16-L20）：茶寮清露与花果新篇（中后期冰块控制在 1~6 块清爽区间，避免冰墙遮挡大中小水果层次）
+  { name: '第16关 十五星上席', paceTag: 'normal', types: 13, copies: 6, lanes: 3, ice: 3, frozen: 3, visible: 52, reveal: 7 },
+  { name: '第17关 十五星收束', paceTag: 'normal', types: 14, copies: 6, lanes: 3, ice: 4, frozen: 4, visible: 54, reveal: 7 },
+  { name: '第18关 杂味圆舞', paceTag: 'hard', types: 15, copies: 6, lanes: 2, ice: 5, frozen: 5, visible: 56, reveal: 7 },
+  { name: '第19关 薄冰试炼', paceTag: 'relief', types: 12, copies: 6, lanes: 4, ice: 1, frozen: 1, visible: 52, reveal: 8 },
+  { name: '第20关 四味重奏', paceTag: 'boss', types: 15, copies: 6, lanes: 3, ice: 5, frozen: 5, visible: 56, reveal: 7 },
 
   // 第 5 章（L21-L25）：滋补甜品精选
-  { name: '第21关 果阵初章', paceTag: 'normal', types: 15, copies: 6, lanes: 3, ice: 6, frozen: 4, visible: 56, reveal: 7 },
-  { name: '第22关 果阵回环', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 7, frozen: 5, visible: 58, reveal: 7 },
-  { name: '第23关 滋补雅集', paceTag: 'hard', types: 17, copies: 6, lanes: 2, ice: 8, frozen: 6, visible: 60, reveal: 7 },
-  { name: '第24关 小料满仓', paceTag: 'relief', types: 13, copies: 6, lanes: 4, ice: 3, frozen: 2, visible: 54, reveal: 8 },
-  { name: '第25关 重味温习', paceTag: 'boss', types: 17, copies: 6, lanes: 3, ice: 8, frozen: 6, visible: 60, reveal: 8 },
+  { name: '第21关 果阵初章', paceTag: 'normal', types: 15, copies: 6, lanes: 3, ice: 4, frozen: 4, visible: 56, reveal: 7 },
+  { name: '第22关 果阵回环', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 58, reveal: 7 },
+  { name: '第23关 滋补雅集', paceTag: 'hard', types: 17, copies: 6, lanes: 2, ice: 5, frozen: 6, visible: 60, reveal: 7 },
+  { name: '第24关 小料满仓', paceTag: 'relief', types: 13, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 54, reveal: 8 },
+  { name: '第25关 重味温习', paceTag: 'boss', types: 17, copies: 6, lanes: 3, ice: 5, frozen: 6, visible: 60, reveal: 8 },
 
   // 第 6 章（L26-L30）：浓醇可可与星空终宴
-  { name: '第26关 果阵再开', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 7, frozen: 5, visible: 58, reveal: 8 },
-  { name: '第27关 滋补再炖', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 8, frozen: 5, visible: 60, reveal: 8 },
-  { name: '第28关 小料再添', paceTag: 'hard', types: 18, copies: 6, lanes: 2, ice: 9, frozen: 6, visible: 62, reveal: 8 },
-  { name: '第29关 廿星连珠', paceTag: 'relief', types: 14, copies: 6, lanes: 4, ice: 3, frozen: 2, visible: 56, reveal: 9 },
-  { name: '第30关 廿四终宴', paceTag: 'boss', types: 18, copies: 6, lanes: 3, ice: 9, frozen: 6, visible: 62, reveal: 8 },
+  { name: '第26关 果阵再开', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 58, reveal: 8 },
+  { name: '第27关 滋补再炖', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 60, reveal: 8 },
+  { name: '第28关 小料再添', paceTag: 'hard', types: 18, copies: 6, lanes: 2, ice: 5, frozen: 6, visible: 62, reveal: 8 },
+  { name: '第29关 廿星连珠', paceTag: 'relief', types: 14, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 56, reveal: 9 },
+  { name: '第30关 廿四终宴', paceTag: 'boss', types: 18, copies: 6, lanes: 3, ice: 5, frozen: 6, visible: 62, reveal: 8 },
 
   // 第 7 章（L31-L35）：奇珍鲜果回归
-  { name: '第31关 紫冠初席', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 7, frozen: 5, visible: 60, reveal: 8 },
-  { name: '第32关 油绿奶香', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 8, frozen: 6, visible: 62, reveal: 8 },
-  { name: '第33关 红宝石雨', paceTag: 'hard', types: 19, copies: 6, lanes: 2, ice: 10, frozen: 7, visible: 64, reveal: 8 },
-  { name: '第34关 蜜瓜弯月', paceTag: 'relief', types: 15, copies: 6, lanes: 4, ice: 3, frozen: 2, visible: 58, reveal: 9 },
-  { name: '第35关 莲雾粉雾', paceTag: 'boss', types: 19, copies: 6, lanes: 3, ice: 10, frozen: 7, visible: 64, reveal: 9 },
+  { name: '第31关 紫冠初席', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 60, reveal: 8 },
+  { name: '第32关 油绿奶香', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 4, frozen: 6, visible: 62, reveal: 8 },
+  { name: '第33关 红宝石雨', paceTag: 'hard', types: 19, copies: 6, lanes: 2, ice: 6, frozen: 7, visible: 64, reveal: 8 },
+  { name: '第34关 蜜瓜弯月', paceTag: 'relief', types: 15, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 58, reveal: 9 },
+  { name: '第35关 莲雾粉雾', paceTag: 'boss', types: 19, copies: 6, lanes: 3, ice: 6, frozen: 7, visible: 64, reveal: 9 },
 
   // 第 8 章（L36-L40）：热带盛筵收官
-  { name: '第36关 回甘青果', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 8, frozen: 6, visible: 62, reveal: 9 },
-  { name: '第37关 芭乐餐车', paceTag: 'normal', types: 19, copies: 6, lanes: 3, ice: 9, frozen: 7, visible: 64, reveal: 9 },
-  { name: '第38关 木瓜暖盅', paceTag: 'hard', types: 20, copies: 6, lanes: 2, ice: 11, frozen: 8, visible: 66, reveal: 9 },
-  { name: '第39关 无花蜜宴', paceTag: 'relief', types: 16, copies: 6, lanes: 4, ice: 4, frozen: 2, visible: 60, reveal: 10 },
-  { name: '第40关 杏光终宴', paceTag: 'boss', types: 21, copies: 6, lanes: 3, ice: 12, frozen: 8, visible: 68, reveal: 10 },
+  { name: '第36关 回甘青果', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 4, frozen: 6, visible: 62, reveal: 9 },
+  { name: '第37关 芭乐餐车', paceTag: 'normal', types: 19, copies: 6, lanes: 3, ice: 4, frozen: 7, visible: 64, reveal: 9 },
+  { name: '第38关 木瓜暖盅', paceTag: 'hard', types: 20, copies: 6, lanes: 2, ice: 6, frozen: 8, visible: 66, reveal: 9 },
+  { name: '第39关 无花蜜宴', paceTag: 'relief', types: 16, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 60, reveal: 10 },
+  { name: '第40关 杏光终宴', paceTag: 'boss', types: 21, copies: 6, lanes: 3, ice: 6, frozen: 8, visible: 68, reveal: 10 },
 ];
 
 export const BOWL_LEVELS: BowlLevelDef[] = LEVEL_BLUEPRINTS.map((bp, idx) => {
