@@ -1,17 +1,30 @@
 import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
+import type { BowlClearCoinRewardBreakdown } from '@/config/economy';
 import { FRUIT_MAP, type FruitId } from '@/config/fruits';
 import type { BowlSkinUnlock } from '@/config/bowlSkins';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import { createCoinIcon } from '@/gameobjects/CoinBar';
 import { TextureCache } from '@/utils/TextureCache';
+
+export interface BowlMasterClearInfo {
+  readonly clearedStage: number;
+  readonly clearedAffixName: string;
+  readonly affixBonusCoins: number;
+  readonly nextStage: number;
+  readonly nextAffixName: string;
+  readonly nextAffixDesc: string;
+}
 
 export interface BowlLevelClearOverlayOptions {
   newFruitIds: FruitId[];
   newSkinUnlocks?: BowlSkinUnlock[];
+  coinReward?: BowlClearCoinRewardBreakdown | null;
   passRate?: BowlLevelClearPassRate | null;
+  masterClearInfo?: BowlMasterClearInfo | null;
   /** 是否已是最后一关（文案区分「下一关」） */
   isLastLevel: boolean;
-  /** 全部关卡已通关：只显示完成提示和回首页按钮 */
+  /** 全部关卡已通关：显示全清庆典横幅，同时支持直接开启大师巡回赛 */
   isAllClear?: boolean;
   onHome: () => void;
   onNextLevel: () => void;
@@ -740,13 +753,49 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     this.allClearRoot.position.set(w / 2, 0);
     this.allClearTitleSprite.position.set(0, Math.round(h * 0.25));
     this.allClearFallbackTitle.position.set(0, Math.round(h * 0.25));
-    this.allClearSubtitle.position.set(0, Math.round(h * 0.48));
-    const shareBtnY = Math.round(h * 0.62);
-    const homeBtnY = Math.round(h * 0.73);
+    const rewardBonus = options.coinReward?.totalCoins ?? 0;
+    this.allClearSubtitle.text =
+      rewardBonus > 0
+        ? `40关全清达成！本关获得 +${rewardBonus} 金币\n「大师巡回赛」现已解锁，挑战无限词条赢重赏`
+        : '40关全清达成！「大师巡回赛」现已解锁';
+    this.allClearSubtitle.position.set(0, Math.round(h * 0.47));
+    const shareBtnY = Math.round(h * 0.61);
+    const actionBtnY = Math.round(h * 0.73);
     this.allClearShareBtn.position.set(0, shareBtnY);
-    this.homeBtn.position.set(w / 2, homeBtnY);
+
+    const nextBg = this.nextBtn.getChildAt(0) as PIXI.Graphics;
+    nextBg.clear();
+    if (this.nextSprite.visible && this.nextSprite.texture.width > 0 && this.nextSprite.texture.height > 0) {
+      this.nextSprite.width = 212;
+      this.nextSprite.height = 72;
+      this.nextLabel.visible = false;
+      this.nextSub.visible = false;
+      this.nextBtn.hitArea = new PIXI.Rectangle(-106, -36, 212, 72);
+    } else {
+      this.nextLabel.visible = true;
+      this.nextSub.visible = true;
+      this.nextLabel.text = '开启大师赛';
+      this.nextSub.text = '无限词条挑战';
+      this.nextLabel.position.set(0, -18);
+      this.nextSub.position.set(0, 10);
+      nextBg.beginFill(COLOR_BLUE_DEEP);
+      nextBg.drawRoundedRect(-106, -36, 212, 72, 36);
+      nextBg.endFill();
+      nextBg.lineStyle(4, 0xffffff, 0.35);
+      nextBg.drawRoundedRect(-102, -32, 204, 64, 32);
+      nextBg.lineStyle(0);
+      nextBg.beginFill(COLOR_BLUE);
+      nextBg.drawRoundedRect(-98, -28, 196, 56, 28);
+      nextBg.endFill();
+      this.nextBtn.hitArea = new PIXI.Rectangle(-106, -36, 212, 72);
+    }
+
+    this.homeBtn.position.set(w / 2 - 116, actionBtnY);
     this.homeBtn.visible = true;
     this.homeBtn.eventMode = 'static';
+    this.nextBtn.position.set(w / 2 + 116, actionBtnY);
+    this.nextBtn.visible = true;
+    this.nextBtn.eventMode = 'static';
 
     this.onHome = options.onHome;
     this.onNextLevel = options.onNextLevel;
@@ -773,6 +822,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
 
     const ids = options.newFruitIds;
     const skinUnlocks = options.newSkinUnlocks ?? [];
+    const masterInfo = options.masterClearInfo ?? null;
     const isAllClear = !!options.isAllClear;
     const unlockCount = ids.length + skinUnlocks.length;
     this.usePanelSpriteForCurrentShow = !isAllClear;
@@ -796,24 +846,27 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     const labelH = 26;
     const cellH = iconBoxH + labelH;
     const gridH = rows * cellH + (rows > 0 ? (rows - 1) * 10 : 0);
+    const emptyOrMasterBoxH = masterInfo ? 146 : 48;
 
     const headerH = hasPanelSkin ? 0 : 52;
     const topPad = hasPanelSkin ? 148 : 56;
     const gridTopGap = hasPanelSkin ? 8 : 12;
     const hasPassRate = !!options.passRate;
-    /** 面板内：解锁网格底边距「下一关」按钮可视顶部的留白（≥100）—— ph 中与 footY 推导一致时为 footerH - 下一关半高≈76 */
-    const footerH = 176 + (hasPassRate ? 104 : 0);
+    const coinReward = !isAllClear && (options.coinReward?.totalCoins ?? 0) > 0 ? options.coinReward! : null;
+    const rewardBarH = coinReward ? 56 : 0;
+    /** 面板内：解锁网格底边距「下一关」按钮可视顶部的留白 */
+    const footerH = 176 + (hasPassRate ? 104 : 0) + (coinReward ? 68 : 0);
     const bottomPad = 28;
 
     const contentDrivenH =
       topPad +
       headerH +
       gridTopGap +
-      (isAllClear ? 160 : unlockCount === 0 ? 48 : gridH) +
+      (isAllClear ? 160 : unlockCount === 0 ? emptyOrMasterBoxH : gridH) +
       footerH +
       bottomPad;
     const ph = hasPanelSkin
-      ? Math.min(Math.floor(h * 0.82), Math.max(contentDrivenH, Math.round(panelMaxW * (994 / 832))))
+      ? Math.min(Math.floor(h * 0.86), Math.max(contentDrivenH, Math.round(panelMaxW * (994 / 832))))
       : contentDrivenH;
 
     const pw = panelMaxW;
@@ -825,15 +878,21 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     this.redrawSparkles();
 
     this.titleRoot.position.set(w / 2, this.panelY + topPad + 8);
-    this.titleText.text = isAllClear ? '全部通关' : skinUnlocks.length > 0 || hasPanelSkin ? '解锁新内容' : '解锁新食材';
+    this.titleText.text = isAllClear
+      ? '全部通关'
+      : masterInfo
+        ? '大师巡回突破'
+        : skinUnlocks.length > 0 || hasPanelSkin
+          ? '解锁新内容'
+          : '解锁新食材';
 
     this.gridRoot.position.set(this.panelX + (hasPanelSkin ? 46 : 20), this.panelY + topPad + headerH + gridTopGap + (hasPanelSkin ? 28 : 0));
 
-    this.nextLabel.text = options.isLastLevel ? '再来一次' : '下一关';
-    this.nextSub.text = options.isLastLevel ? '重温本关' : '继续闯关';
+    this.nextLabel.text = masterInfo ? '下一战' : options.isLastLevel ? '再来一次' : '下一关';
+    this.nextSub.text = masterInfo ? `第${masterInfo.nextStage}战·${masterInfo.nextAffixName}` : options.isLastLevel ? '重温本关' : '继续闯关';
     this.mountActionIconSprites();
 
-    this.rewardRoot.visible = false;
+    this.renderCoinRewardBanner(coinReward, masterInfo?.affixBonusCoins ?? 0);
     this.renderPassRate(isAllClear ? null : options.passRate ?? null);
 
     const footY = this.panelY + ph - (hasPanelSkin ? 78 : bottomPad + 40);
@@ -854,11 +913,18 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     this.homeHint.visible = false;
     this.homeHint.position.set(this.homeBtn.x, this.homeBtn.y + 21);
     this.shareHint.position.set(this.shareBtn.x, this.shareBtn.y + 21);
-    const gridBottomY = this.gridRoot.y + (isAllClear ? 160 : unlockCount === 0 ? 48 : gridH);
+    const gridBottomY = this.gridRoot.y + (isAllClear ? 160 : unlockCount === 0 ? emptyOrMasterBoxH : gridH);
     const nextButtonTopY = footY - 38;
-    const passRateCardH = 92;
-    const passRateGapY = Math.max(16, Math.round((nextButtonTopY - gridBottomY - passRateCardH) / 2));
-    this.passRateRoot.position.set(w / 2, gridBottomY + passRateGapY);
+    const passRateCardH = hasPassRate ? 92 : 0;
+    const totalMidContentH =
+      rewardBarH + (coinReward && hasPassRate ? 12 : 0) + passRateCardH;
+    const startMidY = gridBottomY + Math.max(12, Math.round((nextButtonTopY - gridBottomY - totalMidContentH) / 2));
+    if (coinReward) {
+      this.rewardRoot.position.set(w / 2, startMidY);
+      this.passRateRoot.position.set(w / 2, startMidY + rewardBarH + 12);
+    } else {
+      this.passRateRoot.position.set(w / 2, startMidY);
+    }
 
     this.nextLabel.position.set(0, -18);
     this.nextSub.position.set(0, 10);
@@ -876,6 +942,52 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       empty.resolution = 2;
       empty.position.set(innerW / 2 - empty.width / 2, 18);
       this.gridRoot.addChild(empty);
+    } else if (unlockCount === 0 && masterInfo) {
+      const card = new PIXI.Graphics();
+      card.beginFill(0xfff4d6, 0.96);
+      card.lineStyle(3, 0xe4a53d, 0.95);
+      card.drawRoundedRect(0, 0, innerW, 138, 18);
+      card.endFill();
+      this.gridRoot.addChild(card);
+
+      const head = new PIXI.Text(
+        `大师第 ${masterInfo.clearedStage} 战「${masterInfo.clearedAffixName}」突破！`,
+        {
+          fontSize: 21,
+          fill: 0x8b4012,
+          fontWeight: '900',
+        },
+      );
+      head.anchor.set(0.5, 0);
+      head.resolution = 2;
+      if (head.width > innerW - 24) {
+        head.scale.set((innerW - 24) / head.width);
+      }
+      head.position.set(innerW / 2, 18);
+      this.gridRoot.addChild(head);
+
+      const nextHead = new PIXI.Text(
+        `下战预告：第 ${masterInfo.nextStage} 战 · ${masterInfo.nextAffixName}`,
+        {
+          fontSize: 18,
+          fill: 0xd46214,
+          fontWeight: '900',
+        },
+      );
+      nextHead.anchor.set(0.5, 0);
+      nextHead.resolution = 2;
+      nextHead.position.set(innerW / 2, 62);
+      this.gridRoot.addChild(nextHead);
+
+      const nextDesc = new PIXI.Text(masterInfo.nextAffixDesc, {
+        fontSize: 16,
+        fill: 0x7c5332,
+        fontWeight: '700',
+      });
+      nextDesc.anchor.set(0.5, 0);
+      nextDesc.resolution = 2;
+      nextDesc.position.set(innerW / 2, 96);
+      this.gridRoot.addChild(nextDesc);
     } else if (unlockCount === 0) {
       const empty = new PIXI.Text('本关无新内容', {
         fontSize: 20,
@@ -969,6 +1081,57 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     }
 
     this.visible = true;
+  }
+
+  private renderCoinRewardBanner(coinReward: BowlClearCoinRewardBreakdown | null, affixBonusCoins = 0): void {
+    this.rewardRoot.removeChildren();
+    if (!coinReward || coinReward.totalCoins <= 0) {
+      this.rewardRoot.visible = false;
+      return;
+    }
+    this.rewardRoot.visible = true;
+    const barW = 396;
+    const barH = 54;
+    const bg = new PIXI.Graphics();
+    bg.beginFill(0x8c5618, 0.16);
+    bg.drawRoundedRect(-barW / 2 + 2, 4, barW, barH, 27);
+    bg.endFill();
+    bg.lineStyle(3, 0xe8a838, 0.95);
+    bg.beginFill(0xfff6dc, 0.98);
+    bg.drawRoundedRect(-barW / 2, 0, barW, barH, 27);
+    bg.endFill();
+    this.rewardRoot.addChild(bg);
+
+    const tagLabel = affixBonusCoins > 0 ? `大师赏金` : coinReward.isFirstClear ? '首通赏金' : '通关奖励';
+    const affixNote = affixBonusCoins > 0 ? ` · 词条+${affixBonusCoins}` : '';
+    const streakNote =
+      coinReward.streakBonusCoins > 0
+        ? ` · ${coinReward.clearStreak}连胜+${coinReward.streakBonusCoins}`
+        : '';
+    const leftText = new PIXI.Text(`${tagLabel}${affixNote}${streakNote}`, {
+      fontSize: 17,
+      fill: 0x8b4c16,
+      fontWeight: '800',
+    });
+    leftText.anchor.set(0, 0.5);
+    leftText.position.set(-barW / 2 + 22, barH / 2);
+    this.rewardRoot.addChild(leftText);
+
+    const amountText = new PIXI.Text(`+${coinReward.totalCoins}`, {
+      fontSize: 28,
+      fill: 0xd96b12,
+      fontWeight: '900',
+      stroke: 0xffffff,
+      strokeThickness: 3,
+      lineJoin: 'round',
+    });
+    amountText.anchor.set(1, 0.5);
+    amountText.position.set(barW / 2 - 22, barH / 2);
+    this.rewardRoot.addChild(amountText);
+
+    const coinIcon = createCoinIcon(16);
+    coinIcon.position.set(barW / 2 - 28 - amountText.width - 14, barH / 2);
+    this.rewardRoot.addChild(coinIcon);
   }
 
   private renderPassRate(passRate: BowlLevelClearPassRate | null): void {

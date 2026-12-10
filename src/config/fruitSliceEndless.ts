@@ -20,11 +20,16 @@ export interface FruitSlicePhysicsConfig {
 
 export const FRUIT_SLICE_BASE_SCORE = 10;
 export const FRUIT_SLICE_UNLOCKED_BONUS = 5;
-export const FRUIT_SLICE_COMBO_WINDOW_MS = 1800;
-export const FRUIT_SLICE_COMBO_BONUS_STEP = 2;
-export const FRUIT_SLICE_COMBO_BONUS_MAX = 6;
+export const FRUIT_SLICE_COMBO_WINDOW_MS = 2100;
+export const FRUIT_SLICE_COMBO_BONUS_STEP = 3;
+export const FRUIT_SLICE_COMBO_BONUS_MAX = 15;
+
+/** 场上同时活跃的水果种类上限：随阶段轮替旧果，避免后期 35 种水果混池导致无法凑对 */
+export const FRUIT_SLICE_MAX_ACTIVE_TYPES = 11;
 
 export const FRUIT_SLICE_MILESTONES = [
+  300,
+  600,
   1000,
   1500,
   2000,
@@ -251,7 +256,17 @@ export function getFruitSliceStageIndex(score: number): number {
 
 export function getFruitSliceActiveFruitIds(score: number): FruitId[] {
   const stageIndex = getFruitSliceStageIndex(score);
-  return Array.from(new Set(FRUIT_SLICE_STAGES.slice(0, stageIndex + 1).flatMap((stage) => stage.fruitIds)));
+  const all = Array.from(
+    new Set(FRUIT_SLICE_STAGES.slice(0, stageIndex + 1).flatMap((stage) => stage.fruitIds)),
+  );
+  if (all.length <= FRUIT_SLICE_MAX_ACTIVE_TYPES) {
+    return all;
+  }
+  // 保留最近阶段新解锁的水果，再搭配早期高辨识度经典水果，将同场种类锁定在上限内
+  const recentCount = Math.min(all.length, Math.max(6, FRUIT_SLICE_MAX_ACTIVE_TYPES - 4));
+  const recent = all.slice(-recentCount);
+  const anchors = all.slice(0, FRUIT_SLICE_MAX_ACTIVE_TYPES - recent.length);
+  return [...anchors, ...recent];
 }
 
 export function getFruitSliceStageBonus(fruitId: FruitId, score: number): number {

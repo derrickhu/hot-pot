@@ -7,15 +7,30 @@ import { SceneManager } from '@/core/SceneManager';
 import { BOWL_BADGES, getBowlBadgeDef } from '@/config/bowlBadges';
 import { BOWL_LEVEL_COUNT, getBowlLevelDef, getNewFruitsIntroducedInLevel, type BowlLevelDef } from '@/config/bowlLevels';
 import {
+  advanceMasterTourStage,
+  getMasterChallengeDef,
+  getMasterTourStage,
+  isMasterTourUnlocked,
+  type MasterChallengeLevelDef,
+} from '@/config/masterChallenge';
+import {
   BOWL_RIM_ASSETS,
   BOWL_SOUP_ASSETS,
   DEFAULT_BOWL_RIM_KEY,
   DEFAULT_BOWL_SOUP_KEY,
+  type BowlRimKey,
   type BowlSoupKey,
-  getBowlRimKeyForLevel,
   getBowlSkinUnlocksInLevel,
-  getBowlSoupKeyForLevel,
 } from '@/config/bowlSkins';
+import {
+  resolveEffectiveBowlRimKey,
+  resolveEffectiveBowlSoupKey,
+} from '@/game/BowlSkinState';
+import {
+  BOWL_THIRD_PLATE_COIN_COST,
+  BOWL_TOOL_COIN_COST,
+  computeBowlClearCoinReward,
+} from '@/config/economy';
 import {
   BOWL_THEMES,
   DEFAULT_BOWL_THEME_KEY,
@@ -25,7 +40,25 @@ import {
 } from '@/config/bowlThemes';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { FRUIT_MAP, type FruitId } from '@/config/fruits';
-import { getBowlLevelIndex, recordBowlBadgeUnlocked, setBowlLevelIndex } from '@/game/BowlProgress';
+import {
+  getBowlLevelIndex,
+  getMaxUnlockedBowlBadgeLevelNumber,
+  incrementBowlClearStreak,
+  recordBowlBadgeUnlocked,
+  resetBowlClearStreak,
+  setBowlLevelIndex,
+} from '@/game/BowlProgress';
+import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
+import {
+  recordDailyBowlOrders,
+  recordDailyComboOrShopProgress,
+} from '@/game/DailyActivityState';
+import {
+  CoinBar,
+  COIN_ICON_TEXTURE_KEY,
+  COIN_ICON_TEXTURE_PATH,
+  createCoinIcon,
+} from '@/gameobjects/CoinBar';
 import { submitCurrentBowlProgressRank } from '@/game/RankUpload';
 import { analytics, EVENT_NAMES } from '@/analytics';
 import { LevelPassRateService } from '@/core/LevelPassRateService';
@@ -56,6 +89,17 @@ import { shareGame, shareGameForReward } from '@/utils/wechatShare';
 import { showGameplayRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { FruitItem } from '@/gameobjects/FruitItem';
 import { BowlVfxLayer, type BowlTapFeedbackKind } from '@/gameobjects/bowl/BowlVfxLayer';
+import {
+  BowlSoupWaterFilter,
+  createSafeBowlSoupWaterFilter,
+} from '@/gameobjects/bowl/BowlSoupWaterFilter';
+import { BowlWaterlineFxLayer } from '@/gameobjects/bowl/BowlWaterlineFxLayer';
+import {
+  applyBowlScoopImpulse,
+  isElongatedBowlFruit,
+  stepBowlFluidRigidPhysics,
+  type BowlPhysicsBody,
+} from '@/game/BowlPhysicsEngine';
 import { BowlFailSettlementOverlay } from '@/gameobjects/BowlFailSettlementOverlay';
 import { BowlBadgeUnlockOverlay } from '@/gameobjects/BowlBadgeUnlockOverlay';
 import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
@@ -122,11 +166,13 @@ const ICE_CUBE_ID: FruitId = 'ice_cube';
 const NON_ORDER_FRUIT_IDS = new Set<FruitId>([ICE_CUBE_ID]);
 
 /**
- * 冻果倒计时（毫秒）：进入 buffer 后开始递减，归零自动解冻。
- * 与冰块的差异：冰块只能 Remove 工具/复活清除；冻果会自融，但融化时间留出一定压力，
- * 玩家可主动 Shuffle 立即解冻（顺带打乱碗），或 Remove 直接清槽位。
+ * 冻果倒计时（毫秒）：进入 buffer 后 10s 自动融化，且每完成 1 盘任意订单加速破冰 5s（2 单立融）。
+ * 玩家也可主动 Shuffle 立即解冻全部冻果，或 Remove 清空槽位。
  */
-const FROZEN_FRUIT_THAW_MS = 30000;
+const FROZEN_FRUIT_THAW_MS = 10000;
+const FROZEN_ORDER_CLEAR_REDUCE_MS = 5000;
+const IDLE_ORDER_HINT_INTERVAL_SEC = 4.5;
+const BOWL_ORDER_COMBO_WINDOW_MS = 9500;
 const SHUFFLE_DEPTH_SWAP_SEC = 2.85;
 const SHUFFLE_MOVE_PHASE_RATIO = 0.38;
 const SHUFFLE_DEPTH_MAX_SPEED = 0.62;
@@ -142,7 +188,7 @@ const LEVEL_PASS_RATE_HINT_MS = 2800;
 /** 菜碟暂存槽：开局数量与上限（加菜碟工具每次 +1，至多多 2 格） */
 const BUFFER_SLOTS_MAX = 7;
 const BUFFER_SLOTS_INITIAL = 5;
-const BUFFER_SLOT_HEIGHT_RATIO = 60 / 58;
+const BUFFER_SLOT_HEIGHT_RATIO = 0.98;
 const ORDER_BUBBLE_W = 122;
 const ORDER_BUBBLE_H = 56;
 const ORDER_BUBBLE_ICON_SIDE = 38;
@@ -152,7 +198,7 @@ const ORDER_PLATE_RADIUS = 96;
 const ORDER_LOCK_PLATE_RADIUS = 98;
 const BUFFER_STRIP_ROW_OFFSET = 208;
 const ORDER_PROGRESS_GAP = 14;
-const FRUIT_BOB_SPEED = 0.000060;
+const FRUIT_BOB_SPEED = 0.0020;
 const FRUIT_ROTATION_SPEED = 0.00058;
 const FRUIT_DRIFT_PULSE_SEC = 2.35;
 const FRUIT_DRIFT_MAX_X = 19;
@@ -162,8 +208,8 @@ const BOWL_SPAWN_GRID_COLS = 6;
 const BOWL_SPAWN_GRID_ROWS = 5;
 /** 开局网格/随机点占活动椭圆的比例（接近 1，铺满碗面但不顶穿碗沿） */
 const BOWL_SPAWN_EDGE_RADIUS = 0.93;
-/** 与 applyBowlArtTextures 中 soupToRimScale 一致，用于推算汤外→碗沿环带宽度 */
-const BOWL_SOUP_TO_RIM_SCALE = 0.89;
+/** 与 applyBowlArtTextures 中 soupToRimScale 一致，匹配薄壁青瓷碗 0.858 内口并微压碗沿防止折射漏缝 */
+const BOWL_SOUP_TO_RIM_SCALE = 0.875;
 /** 贴边时按水果半宽再内缩的比例（勿用 1.0，否则与全局椭圆双重收紧） */
 const FRUIT_BOWL_SPRITE_EDGE_FACTOR = 0.38;
 /** 中心点贴椭圆边时的额外像素留白 */
@@ -181,27 +227,33 @@ const FRUIT_SOUP_DEPTH_SURFACE_ENTER = 0.66;
 const FRUIT_SOUP_DEPTH_SUBMERGE_ENTER = 0.3;
 const FRUIT_SOUP_DEPTH_COLLISION_DIST = 118;
 /**
- * 汤面可见层容量：水果多时用 COUNT/MAX 封顶；水果少时用 RATIO，避免「总数 < 42 时全浮在汤上」。
+ * 汤面可见层容量：控制上层可点击水果在 28~38 颗之间，保持画面清爽、减少重叠误触。
  */
-const SURFACE_FILL_TARGET_COUNT = 42;
-const SURFACE_FILL_TARGET_RATIO = 0.52;
-const SURFACE_FILL_TARGET_MAX = 62;
+const SURFACE_FILL_TARGET_COUNT = 28;
+const SURFACE_FILL_TARGET_RATIO = 0.56;
+const SURFACE_FILL_TARGET_MAX = 38;
 /** 至少保留一颗沉在汤下（有 2 颗及以上可见水果时） */
 const SURFACE_FILL_MIN_SUBMERGED = 1;
 const SURFACE_FILL_GRID_COLS = 6;
 const SURFACE_FILL_GRID_ROWS = 5;
-const HIDDEN_RESERVE_REBALANCE_RATIO = 0.35;
-const HIDDEN_RESERVE_REBALANCE_MIN_VISIBLE = 36;
-const HIDDEN_RESERVE_REBALANCE_MAX_BATCH = 14;
+const HIDDEN_RESERVE_REBALANCE_RATIO = 0.45;
+const HIDDEN_RESERVE_REBALANCE_MIN_VISIBLE = 28;
+const HIDDEN_RESERVE_REBALANCE_MAX_BATCH = 10;
 const BOWL_FRUIT_SCALE_MIN = 1.44;
 const BOWL_FRUIT_SCALE_MAX = 1.82;
-const HIDDEN_RESERVE_ALPHA = 0.16;
-/** 汤面洗色 / 贴图遮罩相对默认值的加成（只盖在汤下层水果之上，水果本身保持不透明） */
-const SOUP_OVERLAY_WASH_ALPHA_BOOST = 0.06;
-const SOUP_OVERLAY_TEXTURE_ALPHA_BOOST = 0.08;
-const SOUP_DEPTH_VEIL_ALPHA_BOOST = 0.05;
+const HIDDEN_RESERVE_ALPHA = 0;
+/** 汤面洗色 / 贴图遮罩相对默认值的加成：加大上下层对比，让沉在汤底的水果一眼区分 */
+const SOUP_OVERLAY_WASH_ALPHA_BOOST = 0.11;
+const SOUP_OVERLAY_TEXTURE_ALPHA_BOOST = 0.11;
+const SOUP_DEPTH_VEIL_ALPHA_BOOST = 0.09;
 const TAP_SOUP_RIPPLE_MAX = 12;
 const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
+  watermelon: 1.12,
+  pineapple: 1.08,
+  cantaloupe: 1.06,
+  honeydew: 1.06,
+  mango: 1.05,
+  ice_cube: 0.85,
   basil_seed: 0.58,
   black_rice: 0.58,
   boba_pearl: 0.58,
@@ -499,12 +551,15 @@ export class BowlScene implements Scene {
   private readonly soupDisplacementSprite = new PIXI.Sprite(PIXI.Texture.EMPTY) as SoupDisplacementSprite;
   private soupDisplacementFilter: PIXI.DisplacementFilter | null = null;
   private submergedDisplacementFilter: PIXI.DisplacementFilter | null = null;
-  private submergedBlurFilter: PIXI.BlurFilter | null = null;
-  private submergedColorFilter: PIXI.ColorMatrixFilter | null = null;
+  private soupWaterFilter: BowlSoupWaterFilter | null = null;
+  private submergedWaterFilter: BowlSoupWaterFilter | null = null;
+  private readonly bowlWaterlineFxLayer = new BowlWaterlineFxLayer();
   private readonly bowlContentMask = new PIXI.Graphics();
   private soupRippleTime = 0;
   private soupDisturbanceSec = 0;
   private soupEdgeWaveBoostSec = 0;
+  private ambientWaterlineAccumSec = 0;
+  private ambientSimmerAccumSec = 0;
   private currentSoupKey: BowlSoupKey = DEFAULT_BOWL_SOUP_KEY;
   /** 碗内叠放顺序（自下而上）：水晶碗沿 → 汤 → 程序兜底汤 */
   private readonly bowlStack = new PIXI.Container();
@@ -565,6 +620,7 @@ export class BowlScene implements Scene {
   private loaded = false;
   /** 当前关卡：订单目标数、暂存槽位数、可出现水果种类 */
   private levelDef!: BowlLevelDef;
+  private activeMasterChallenge: MasterChallengeLevelDef | null = null;
   private levelFruitIds: FruitId[] = [];
   /** 可进入订单的食材；冰块/干扰物只生成在碗里，不进入订单池。 */
   private orderFruitIds: FruitId[] = [];
@@ -642,6 +698,15 @@ export class BowlScene implements Scene {
   private readonly toolHelpSprite = new PIXI.Sprite();
   private readonly toolHelpCloseBtn = new PIXI.Container();
   private readonly toolHelpFreeBtn = new PIXI.Sprite();
+  private readonly toolHelpCoinBtn = new PIXI.Container();
+  private readonly toolHelpCoinText = new PIXI.Text('', {
+    fontSize: 28,
+    fill: 0x6b3510,
+    fontWeight: '900',
+    stroke: 0xfff8df,
+    strokeThickness: 4,
+    lineJoin: 'round',
+  });
   private readonly toolHelpInventoryBtn = new PIXI.Container();
   private readonly toolHelpInventoryText = new PIXI.Text('', {
     fontSize: 36,
@@ -666,18 +731,24 @@ export class BowlScene implements Scene {
   private rewardedAdBusy = false;
 
   private readonly settingsBtnRoot = new PIXI.Container();
+  private readonly coinBar = new CoinBar();
   private readonly gmClearBtnRoot = new PIXI.Container();
 
   private readonly soupSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly rimSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly soupInnerRimShadow = new PIXI.Graphics();
   private readonly soupProcedural = new PIXI.Container();
   private bowlShadowLayer!: PIXI.Graphics;
   private bowlOuterLayer!: PIXI.Graphics;
+  private idleOrderHintSec = 0;
+  private orderComboCount = 0;
+  private lastOrderCompleteAtMs = 0;
   private texturePreloadPromise: Promise<void> | null = null;
 
   constructor() {
     this.settingsOverlay = new SettingsPauseOverlay(Game.logicWidth, Game.logicHeight, {
       onReplay: () => {
+        resetBowlClearStreak();
         this.hideToolHelpPanel();
         this.fruitLayer.eventMode = 'static';
         this.startRound();
@@ -771,53 +842,70 @@ export class BowlScene implements Scene {
     this.updateSoupAnimation(dt);
 
     const now = Date.now();
+    const { hx, hy } = this.getFruitSoupHalfExtents();
+    const shuffleProgress =
+      this.shuffleDepthSwapSec > 0 ? 1 - this.shuffleDepthSwapSec / SHUFFLE_DEPTH_SWAP_SEC : 0;
+
+    // 1. 收集当前在碗内可交互的水果，送入 60fps 真 2D 刚体流体求解器（自由 360° 朝向 + 碰撞推挤 + 切向旋转力矩）
+    const activeFruits: FruitItem[] = [];
+    const physicsBodies: BowlPhysicsBody[] = [];
     for (const fruit of this.fruits) {
       if (fruit.phase !== 'bowl' || fruit.picked) {
         continue;
       }
-
       if (fruit.hiddenReserve) {
         const bob = Math.sin(now * FRUIT_BOB_SPEED + fruit.bobSeed);
-        fruit.rotation = Math.sin(now * FRUIT_ROTATION_SPEED + fruit.bobSeed) * 0.018;
         fruit.display.y = bob * 1.2;
         fruit.zIndex = Math.round(-10000 + fruit.y + fruit.depthJitter * 1000);
         continue;
       }
+      activeFruits.push(fruit);
+      physicsBodies.push({
+        x: fruit.x,
+        y: fruit.y,
+        velocityX: fruit.velocityX,
+        velocityY: fruit.velocityY,
+        rotation: fruit.rotation,
+        angularVel: fruit.angularVel,
+        bobSeed: fruit.bobSeed,
+        soupDepth: fruit.soupDepth,
+        soupDepthVel: fruit.soupDepthVel,
+        fruitId: fruit.fruitId,
+        isSurface: fruit.parent === this.surfaceFruitLayer,
+        radius: this.getFruitCollisionRadius(fruit),
+        elongated: isElongatedBowlFruit(fruit.fruitId),
+      });
+    }
 
-      if (driftPulse) {
-        fruit.velocityX += this.randomInRange(-3.4, 3.4);
-        fruit.velocityY += this.randomInRange(-2.4, 2.4);
-        fruit.velocityX = Math.max(-FRUIT_DRIFT_MAX_X, Math.min(FRUIT_DRIFT_MAX_X, fruit.velocityX));
-        fruit.velocityY = Math.max(-FRUIT_DRIFT_MAX_Y, Math.min(FRUIT_DRIFT_MAX_Y, fruit.velocityY));
-      }
+    stepBowlFluidRigidPhysics(physicsBodies, {
+      centerX: this.bowlCenter.x,
+      centerY: this.bowlCenter.y,
+      ellipseHx: hx,
+      ellipseHy: hy,
+      rimClearance: FRUIT_BOWL_RIM_CLEARANCE,
+      timeSec: this.soupRippleTime,
+      dtSec: dt,
+      isShuffling: this.shuffleDepthSwapSec > 0,
+      shuffleProgress,
+    });
 
-      fruit.x += fruit.velocityX * dt;
-      fruit.y += fruit.velocityY * dt;
-
-      if (this.shuffleDepthSwapSec > 0 && this.shuffleStirPlans.has(fruit)) {
-        const cx = this.bowlCenter.x;
-        const cy = this.bowlCenter.y;
-        const dx = fruit.x - cx;
-        const dy = fruit.y - cy;
-        const dist = Math.hypot(dx, dy) || 1;
-        const progress = 1 - this.shuffleDepthSwapSec / SHUFFLE_DEPTH_SWAP_SEC;
-        const swirlStrength = (1 - progress) * 62;
-        fruit.velocityX += (-dy / dist) * swirlStrength * dt;
-        fruit.velocityY += (dx / dist) * swirlStrength * dt;
-        fruit.velocityX = Math.max(-FRUIT_DRIFT_MAX_X * 1.35, Math.min(FRUIT_DRIFT_MAX_X * 1.35, fruit.velocityX));
-        fruit.velocityY = Math.max(-FRUIT_DRIFT_MAX_Y * 1.35, Math.min(FRUIT_DRIFT_MAX_Y * 1.35, fruit.velocityY));
-      }
-
-      const { hx, hy } = this.getFruitSoupHalfExtents();
-      this.keepFruitInsideBowlEllipse(fruit, hx, hy);
+    // 2. 写回刚体状态，并叠加液面呼吸起伏（~3.1s 自然周期 + 轻微浮沉透视缩放 + 直立倒计时校正）
+    for (let i = 0; i < activeFruits.length; i += 1) {
+      const fruit = activeFruits[i]!;
+      const body = physicsBodies[i]!;
+      fruit.x = body.x;
+      fruit.y = body.y;
+      fruit.velocityX = body.velocityX;
+      fruit.velocityY = body.velocityY;
+      fruit.rotation = body.rotation;
+      fruit.angularVel = body.angularVel;
+      fruit.soupDepthVel = body.soupDepthVel;
+      fruit.syncUprightAttachments();
+      fruit.waterlineCooldownSec = Math.max(0, fruit.waterlineCooldownSec - dt);
 
       const bob = Math.sin(now * FRUIT_BOB_SPEED + fruit.bobSeed);
-      const shuffleProgress =
-        this.shuffleDepthSwapSec > 0 ? 1 - this.shuffleDepthSwapSec / SHUFFLE_DEPTH_SWAP_SEC : 0;
-      fruit.rotation =
-        Math.sin(now * FRUIT_ROTATION_SPEED + fruit.bobSeed) *
-        (shuffleProgress > 0 ? 0.09 + (1 - shuffleProgress) * 0.08 : 0.036);
-      fruit.display.y = bob * 4.6;
+      fruit.display.y = bob * 3.2;
+
       if (
         this.tutorialActive &&
         this.tutorialStep === 'fruit' &&
@@ -832,15 +920,6 @@ export class BowlScene implements Scene {
         }
         fruit.zIndex = 1_000_000;
       } else if (fruit.fruitId === ICE_CUBE_ID) {
-        /**
-         * 冰块是阻挡道具：默认保留在 surface 层。
-         * Shuffle 后例外：先全部沉到 submerged，再按进度分批浮回 surface，让搅拌效果更明显。
-         * zIndex 与普通水果（≈ y*10）的范围**有意交叉**，让冰块像「在汤里浮沉」：
-         *   - 上档（wobble = +1）：y*10 + 3000，明显压在同位置水果之上
-         *   - 下档（wobble = -1）：y*10 - 1000，低于同位置水果，会被前景水果盖住一部分
-         *   - 平均：略高于同位置普通水果
-         * 不同冰块 bobSeed 错相位 → 任意时刻都有冰块浮在上面、有冰块陷在水果之间。
-         */
         if (this.shuffleIceResurfaceSec > 0) {
           this.updateShuffleIceDepth(fruit);
           fruit.zIndex = Math.round(fruit.y * 10 - 3200 + fruit.depthJitter * 300);
@@ -852,8 +931,10 @@ export class BowlScene implements Scene {
           this.surfaceFruitLayer.addChild(fruit);
           this.applyFruitSoupVisual(fruit);
         }
-        const iceWobble = Math.sin(now * 0.0006 + fruit.bobSeed * 1.7);
+        const iceWobble = Math.sin(now * 0.0008 + fruit.bobSeed * 1.7);
         fruit.zIndex = Math.round(fruit.y * 10 + 1000 + iceWobble * 2000);
+        const iceScale = fruit.baseBowlScale * (1 + bob * 0.02);
+        fruit.scale.set(iceScale);
       } else if (this.shuffleDepthSwapSec > 0) {
         /** 搅拌反馈：按 depth 排序，上浮压下沉，形成交叉换位感 */
         this.applyFruitSoupVisual(fruit);
@@ -873,19 +954,48 @@ export class BowlScene implements Scene {
     } else {
       this.applyFruitSoupDepthPhysics(dt);
     }
-    if (driftPulse) {
-      this.applyBowlFruitSeparation();
-    }
+    this.emitAmbientWaterlineArcs(dt, activeFruits);
     this.submergedFruitLayer.sortChildren();
     this.surfaceFruitLayer.sortChildren();
     this.flyingFruitLayer.sortChildren();
 
     this.advanceFrozenBufferTimers(dt);
     this.updateBufferPanicFrame(dt);
+    this.updateIdleOrderHint(dt);
 
     if (this.tutorialActive) {
       this.refreshTutorialHighlight();
       this.tutorialOverlay.update(dt);
+    }
+  }
+
+  private updateIdleOrderHint(dtSec: number): void {
+    if (
+      this.tutorialActive ||
+      this.toolHelpOverlay.visible ||
+      this.shuffleDepthSwapSec > 0 ||
+      this.orderTransitionBusy
+    ) {
+      this.idleOrderHintSec = 0;
+      return;
+    }
+    this.idleOrderHintSec += dtSec;
+    if (this.idleOrderHintSec < IDLE_ORDER_HINT_INTERVAL_SEC) {
+      return;
+    }
+    this.idleOrderHintSec = 0;
+    const candidates = this.fruits.filter(
+      (f) =>
+        f.phase === 'bowl' &&
+        !f.picked &&
+        !f.hiddenReserve &&
+        !f.frozen &&
+        f.parent === this.surfaceFruitLayer &&
+        this.resolvePlateForFruitId(f.fruitId) !== null,
+    );
+    if (candidates.length > 0) {
+      const target = candidates[Math.floor(Math.random() * candidates.length)]!;
+      target.pulseOrderHint();
     }
   }
 
@@ -951,6 +1061,10 @@ export class BowlScene implements Scene {
       this.fruitLayer.eventMode = 'none';
     });
     this.container.addChild(this.settingsBtnRoot);
+
+    this.coinBar.scale.set(0.88);
+    this.coinBar.position.set(106, Game.safeTop + 42);
+    this.container.addChild(this.coinBar);
 
     if (isWxDevtoolsSimulator()) {
       this.mountGmClearButton();
@@ -1133,6 +1247,7 @@ export class BowlScene implements Scene {
     this.submergedFruitLayer.mask = this.bowlContentMask;
     this.soupOverlayLayer.mask = this.bowlContentMask;
     this.soupDepthVeilLayer.mask = this.bowlContentMask;
+    this.bowlWaterlineFxLayer.mask = this.bowlContentMask;
     this.surfaceFruitLayer.mask = this.bowlContentMask;
     this.soupDetailLayer.mask = this.bowlContentMask;
     this.bowlVfxLayer.mask = this.bowlContentMask;
@@ -1150,6 +1265,8 @@ export class BowlScene implements Scene {
     this.bowlStack.addChild(this.rimSprite);
     this.bowlStack.addChild(this.soupSprite);
     this.bowlStack.addChild(this.soupFlowLayer);
+    this.soupInnerRimShadow.eventMode = 'none';
+    this.bowlStack.addChild(this.soupInnerRimShadow);
     this.bowlStack.addChild(this.soupProcedural);
     this.prepareSoupDisplacement();
     this.bowlStack.addChild(this.soupDisplacementSprite);
@@ -1160,6 +1277,7 @@ export class BowlScene implements Scene {
       this.submergedFruitLayer,
       this.soupOverlayLayer,
       this.soupDepthVeilLayer,
+      this.bowlWaterlineFxLayer,
       this.surfaceFruitLayer,
       this.soupDetailLayer,
       this.flyingFruitLayer,
@@ -1402,8 +1520,11 @@ export class BowlScene implements Scene {
     jobs.push(TextureCache.load(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY, BOWL_COMMON_MODAL_PANEL_ASSET));
     jobs.push(TextureCache.load(BOWL_COMMON_MODAL_BUTTON_TEXTURE_KEY, BOWL_COMMON_MODAL_BUTTON_ASSET));
     jobs.push(TextureCache.load(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY, BOWL_FAIL_REVIVE_PANEL_ASSET));
+    jobs.push(TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH));
     jobs.push(loadSettingsButtonTexture());
     await Promise.all(jobs);
+    this.coinBar.refreshIcon();
+    this.coinBar.refresh();
     await this.ensureTexturesForLevel(getBowlLevelIndex());
     this.mountGameplaySettingsButton();
     this.applyBowlArtTextures();
@@ -1429,11 +1550,10 @@ export class BowlScene implements Scene {
 
   private async ensureTexturesForLevel(levelIndex: number): Promise<void> {
     const jobs: Promise<unknown>[] = [];
-    const addLevel = (index: number): void => {
-      const def = getBowlLevelDef(index);
+    const addByDef = (def: BowlLevelDef, extraFruitIds: readonly FruitId[] = []): void => {
       const levelNumber = def.levelNumber;
-      const soupKey = def.soupKey ?? getBowlSoupKeyForLevel(levelNumber);
-      const rimKey = def.bowlKey ?? getBowlRimKeyForLevel(levelNumber);
+      const soupKey = resolveEffectiveBowlSoupKey(levelNumber, def.soupKey);
+      const rimKey = resolveEffectiveBowlRimKey(levelNumber, def.bowlKey);
       const themeKey = def.themeKey ?? getBowlThemeKeyForLevel(levelNumber);
       const theme = BOWL_THEMES[themeKey];
       jobs.push(TextureCache.load(`bowl_soup_${soupKey}`, BOWL_SOUP_ASSETS[soupKey]));
@@ -1447,14 +1567,14 @@ export class BowlScene implements Scene {
           const key = unlock.key as BowlSoupKey;
           jobs.push(TextureCache.load(`bowl_soup_${key}`, BOWL_SOUP_ASSETS[key]));
         } else {
-          const key = unlock.key;
+          const key = unlock.key as BowlRimKey;
           jobs.push(TextureCache.load(`bowl_rim_${key}`, BOWL_RIM_ASSETS[key]));
         }
       }
 
       const fruitIds = new Set<FruitId>([
         ...def.fruitIds,
-        ...getNewFruitsIntroducedInLevel(Math.min(index + 1, BOWL_LEVEL_COUNT - 1)),
+        ...extraFruitIds,
         ICE_CUBE_ID,
       ]);
       for (const fruitId of fruitIds) {
@@ -1467,9 +1587,23 @@ export class BowlScene implements Scene {
       }
     };
 
-    addLevel(levelIndex);
-    if (levelIndex + 1 < BOWL_LEVEL_COUNT) {
-      addLevel(levelIndex + 1);
+    const addLevel = (index: number): void => {
+      const def = getBowlLevelDef(index);
+      const nextNew = getNewFruitsIntroducedInLevel(Math.min(index + 1, BOWL_LEVEL_COUNT - 1));
+      addByDef(def, nextNew);
+    };
+
+    if (isMasterTourUnlocked()) {
+      const stage = getMasterTourStage();
+      addByDef(getMasterChallengeDef(stage));
+      addByDef(getMasterChallengeDef(stage + 1));
+    } else {
+      addLevel(levelIndex);
+      if (levelIndex + 1 < BOWL_LEVEL_COUNT) {
+        addLevel(levelIndex + 1);
+      } else {
+        addByDef(getMasterChallengeDef(1));
+      }
     }
     await Promise.all(jobs);
   }
@@ -1480,8 +1614,8 @@ export class BowlScene implements Scene {
 
   private applyBowlArtTextures(): void {
     const levelNumber = this.levelDef?.levelNumber ?? 1;
-    const soupKey = this.levelDef?.soupKey ?? getBowlSoupKeyForLevel(levelNumber);
-    const rimKey = this.levelDef?.bowlKey ?? getBowlRimKeyForLevel(levelNumber);
+    const soupKey = resolveEffectiveBowlSoupKey(levelNumber, this.levelDef?.soupKey);
+    const rimKey = resolveEffectiveBowlRimKey(levelNumber, this.levelDef?.bowlKey);
     this.currentSoupKey = soupKey;
     const soupTex =
       TextureCache.get(`bowl_soup_${soupKey}`) ??
@@ -1492,9 +1626,9 @@ export class BowlScene implements Scene {
     const margin = 1.02;
     const bowlW = this.bowlRadiusX * 2 * margin;
     const bowlH = this.bowlRadiusY * 2 * margin;
-    /** 碗沿横向占满；汤为碗沿缩放的固定比例，保证多露一圈边 */
-    const rimTargetW = Game.logicWidth * 1.08;
-    /** 相对碗沿缩放：碗跟着放大，但汤面略收一圈，留出真实碗沿。 */
+    /** 薄壁陶瓷碗横向留出左右微缝露出原木/马赛克桌面，保证完整精致碗沿全貌可见 */
+    const rimTargetW = Game.logicWidth * 0.96;
+    /** 相对碗沿缩放：满圆汤贴图按薄壁内径略压入 1.5% 碗唇下方，杜绝水波折射漏白边。 */
     const soupToRimScale = BOWL_SOUP_TO_RIM_SCALE;
 
     let rimScale = 0;
@@ -1502,7 +1636,7 @@ export class BowlScene implements Scene {
       this.rimSprite.texture = rimTex;
       const sx = bowlW / rimTex.width;
       const sy = bowlH / rimTex.height;
-      const sFit = Math.min(sx, sy) * 0.99;
+      const sFit = Math.min(sx, sy) * 0.96;
       const sWide = rimTargetW / Math.max(rimTex.width, rimTex.height);
       rimScale = Math.max(sFit, sWide);
       this.rimSprite.scale.set(rimScale);
@@ -1515,11 +1649,11 @@ export class BowlScene implements Scene {
       this.soupSprite.texture = soupTex;
       const sx = bowlW / soupTex.width;
       const sy = bowlH / soupTex.height;
-      const sFit = Math.min(sx, sy) * 0.98;
-      const soupWide = (Game.logicWidth * 0.96) / Math.max(soupTex.width, soupTex.height);
+      const sFit = Math.min(sx, sy) * 0.94;
+      const soupWide = (Game.logicWidth * 0.86) / Math.max(soupTex.width, soupTex.height);
       let sSoup = Math.max(sFit, soupWide);
       if (rimScale > 0) {
-        sSoup = Math.min(sSoup, rimScale * soupToRimScale);
+        sSoup = rimScale * soupToRimScale;
       }
       this.soupSprite.scale.set(sSoup);
       this.soupSprite.visible = true;
@@ -1527,16 +1661,57 @@ export class BowlScene implements Scene {
       this.bowlStack.visible = true;
       this.soupProcedural.visible = false;
       this.bowlOuterLayer.visible = false;
-      this.bowlShadowLayer.visible = false;
+      const rimHalfW = this.rimSprite.visible ? this.rimSprite.width / 2 : this.bowlRadiusX;
+      const rimHalfH = this.rimSprite.visible ? this.rimSprite.height / 2 : this.bowlRadiusY;
+      this.redrawBowlGroundingShadow(rimHalfW, rimHalfH);
+      this.redrawSoupInnerRimShadow(this.soupSprite.width / 2, this.soupSprite.height / 2);
     } else {
       this.soupSprite.visible = false;
       this.soupFlowLayer.visible = false;
+      this.soupInnerRimShadow.clear();
       this.bowlStack.visible = false;
       this.soupProcedural.visible = false;
       this.bowlOuterLayer.visible = false;
       this.bowlShadowLayer.visible = false;
     }
     this.redrawSoupOverlay();
+  }
+
+  /** 绘制干净柔和的三层陶瓷碗底桌面接影，直接贴合手绘木桌/瓷砖/亚麻台面 */
+  private redrawBowlGroundingShadow(rimRx: number, rimRy: number): void {
+    const g = this.bowlShadowLayer;
+    g.clear();
+    const cx = this.bowlCenter.x;
+    const cy = this.bowlCenter.y;
+
+    // 外层环境柔光散射影 + 中层半影 + 碗底贴桌接触暗影（去除生硬程序餐垫圆环）
+    g.beginFill(0x3a2e24, 0.08);
+    g.drawEllipse(cx + 2, cy + 24, rimRx * 1.015, rimRy * 1.015);
+    g.endFill();
+    g.beginFill(0x2d2219, 0.14);
+    g.drawEllipse(cx + 1, cy + 14, rimRx * 0.975, rimRy * 0.975);
+    g.endFill();
+    g.beginFill(0x1f1610, 0.21);
+    g.drawEllipse(cx, cy + 6, rimRx * 0.935, rimRy * 0.935);
+    g.endFill();
+
+    g.visible = true;
+  }
+
+  /** 汤面外缘与薄壁陶瓷内壁交界处的随汤色润湿弯月暗环与细高光，增强液体纵深感 */
+  private redrawSoupInnerRimShadow(soupRx: number, soupRy: number): void {
+    const g = this.soupInnerRimShadow;
+    g.clear();
+    if (soupRx <= 16 || soupRy <= 16) {
+      return;
+    }
+    const cx = this.bowlCenter.x;
+    const cy = this.bowlCenter.y;
+    const style = this.getSoupOverlayStyle();
+    g.lineStyle(9, style.rollShadowColor, 0.2);
+    g.drawEllipse(cx, cy + 2, soupRx * 0.982, soupRy * 0.982);
+    g.lineStyle(2.6, 0xffffff, 0.34);
+    g.drawEllipse(cx, cy - 1.5, soupRx * 0.96, soupRy * 0.96);
   }
 
   private mountSoupFlowFrames(texture: PIXI.Texture, baseScale: number): void {
@@ -1569,6 +1744,30 @@ export class BowlScene implements Scene {
   }
 
   private prepareSoupDisplacement(): void {
+    const style = this.getSoupOverlayStyle();
+    this.soupWaterFilter = createSafeBowlSoupWaterFilter({
+      waveStrength: 0.0044,
+      causticAlpha: 0.09,
+      causticColorHex: style.rollLightColor,
+      edgeTintColorHex: style.rollShadowColor,
+      edgeTintAlpha: 0.24,
+    });
+    this.submergedWaterFilter = createSafeBowlSoupWaterFilter({
+      waveStrength: 0.0026,
+      causticAlpha: 0,
+      causticColorHex: 0xffffff,
+      edgeTintColorHex: style.rollShadowColor,
+      edgeTintAlpha: 0,
+    });
+
+    if (this.soupWaterFilter) {
+      this.soupSprite.filters = [this.soupWaterFilter];
+      this.soupFlowLayer.filters = [this.soupWaterFilter];
+      this.submergedFruitLayer.filters = this.submergedWaterFilter ? [this.submergedWaterFilter] : null;
+      return;
+    }
+
+    // 兜底：若极少数设备 WebGL 自定义着色器编译失败，退回原生 DisplacementFilter
     const texture = this.createSoupDisplacementTexture(192);
     if (!texture) {
       return;
@@ -1584,18 +1783,10 @@ export class BowlScene implements Scene {
     this.soupDisplacementSprite.renderable = false;
 
     this.soupDisplacementFilter = new PIXI.DisplacementFilter(this.soupDisplacementSprite, 7);
-    this.submergedDisplacementFilter = new PIXI.DisplacementFilter(this.soupDisplacementSprite, 3.4);
-    this.submergedBlurFilter = new PIXI.BlurFilter(0.32, 2, 1);
-    this.submergedColorFilter = new PIXI.ColorMatrixFilter();
-    this.submergedColorFilter.brightness(0.96, false);
-    this.submergedColorFilter.saturate(-0.04, true);
+    this.submergedDisplacementFilter = new PIXI.DisplacementFilter(this.soupDisplacementSprite, 4.2);
     this.soupSprite.filters = [this.soupDisplacementFilter];
     this.soupFlowLayer.filters = [this.soupDisplacementFilter];
-    this.submergedFruitLayer.filters = [
-      this.submergedDisplacementFilter,
-      this.submergedBlurFilter,
-      this.submergedColorFilter,
-    ];
+    this.submergedFruitLayer.filters = [this.submergedDisplacementFilter];
   }
 
   private createSoupDisplacementTexture(size: number): PIXI.Texture | null {
@@ -1718,6 +1909,12 @@ export class BowlScene implements Scene {
     this.soupOverlayLayer.addChild(this.soupRippleLayer);
     this.soupOverlayLayer.addChild(this.soupTapRippleLayer);
     this.redrawSoupSurfaceDetails(hx, hy, overlay);
+    this.soupWaterFilter?.setStyleColors(
+      overlay.rollLightColor,
+      overlay.rollShadowColor,
+      this.currentSoupKey === 'milk' ? 0.065 : 0.095,
+      this.currentSoupKey === 'milk' ? 0.16 : 0.26,
+    );
   }
 
   private redrawSoupDepthVeil(
@@ -1980,7 +2177,7 @@ export class BowlScene implements Scene {
       case 'matcha':
         return { washColor: 0x9fc763, washAlpha: 0.13, highlightColor: 0xeeffd0, highlightAlpha: 0.13, rippleAlpha: 0.09, textureAlpha: 0.45, detailColor: 0xf6ffd8, bubbleColor: 0xffffe8, bubbleAlpha: 0.38, rollLightColor: 0xf8ffd6, rollShadowColor: 0x79a94b, edgeWaveAlpha: 0.25, depthVeilColor: 0xa8c96b, depthVeilAlpha: 0.08 };
       case 'mango_coconut':
-        return { washColor: 0xf0a92f, washAlpha: 0.13, highlightColor: 0xffe89a, highlightAlpha: 0.13, rippleAlpha: 0.09, textureAlpha: 0.45, detailColor: 0xffffc8, bubbleColor: 0xffffe4, bubbleAlpha: 0.39, rollLightColor: 0xffffc8, rollShadowColor: 0xd68b20, edgeWaveAlpha: 0.26, depthVeilColor: 0xf3aa35, depthVeilAlpha: 0.08 };
+        return { washColor: 0xf49d46, washAlpha: 0.13, highlightColor: 0xffebb8, highlightAlpha: 0.14, rippleAlpha: 0.095, textureAlpha: 0.45, detailColor: 0xffffd2, bubbleColor: 0xffffea, bubbleAlpha: 0.42, rollLightColor: 0xfff3d0, rollShadowColor: 0xd06a2c, edgeWaveAlpha: 0.27, depthVeilColor: 0xf09440, depthVeilAlpha: 0.085 };
       case 'taro_purple':
         return { washColor: 0x9b77c8, washAlpha: 0.13, highlightColor: 0xe3c8ff, highlightAlpha: 0.13, rippleAlpha: 0.09, textureAlpha: 0.45, detailColor: 0xf5e0ff, bubbleColor: 0xfff2ff, bubbleAlpha: 0.38, rollLightColor: 0xf7e3ff, rollShadowColor: 0x7c59aa, edgeWaveAlpha: 0.25, depthVeilColor: 0xa784d0, depthVeilAlpha: 0.08 };
       case 'cocoa':
@@ -1991,16 +2188,27 @@ export class BowlScene implements Scene {
         return { washColor: 0xd74262, washAlpha: 0.13, highlightColor: 0xffadc2, highlightAlpha: 0.14, rippleAlpha: 0.105, textureAlpha: 0.48, detailColor: 0xffd5e0, bubbleColor: 0xfff0f5, bubbleAlpha: 0.48, rollLightColor: 0xffc4d4, rollShadowColor: 0xb72e4c, edgeWaveAlpha: 0.3, depthVeilColor: 0xd94262, depthVeilAlpha: 0.09 };
       case 'milk':
       default:
-        return { washColor: 0xfff1d2, washAlpha: 0.13, highlightColor: 0xffffff, highlightAlpha: 0.15, rippleAlpha: 0.105, textureAlpha: 0.42, detailColor: 0xffffff, bubbleColor: 0xffffff, bubbleAlpha: 0.36, rollLightColor: 0xffffff, rollShadowColor: 0xe1c486, edgeWaveAlpha: 0.25, depthVeilColor: 0xffefd0, depthVeilAlpha: 0.08 };
+        return { washColor: 0x4cc0d2, washAlpha: 0.12, highlightColor: 0xeaffff, highlightAlpha: 0.16, rippleAlpha: 0.11, textureAlpha: 0.44, detailColor: 0xe8ffff, bubbleColor: 0xffffff, bubbleAlpha: 0.48, rollLightColor: 0xdcfbff, rollShadowColor: 0x26829a, edgeWaveAlpha: 0.28, depthVeilColor: 0x3ab0c4, depthVeilAlpha: 0.09 };
     }
   }
 
   private updateSoupAnimation(dt: number): void {
-    if (!this.soupOverlayLayer.visible || this.soupRippleLayer.children.length === 0) {
+    if (!this.soupOverlayLayer.visible) {
       return;
     }
     this.soupRippleTime += dt;
+    this.soupDisturbanceSec = Math.max(0, this.soupDisturbanceSec - dt);
     this.soupEdgeWaveBoostSec = Math.max(0, this.soupEdgeWaveBoostSec - dt);
+
+    const shuffleRatio =
+      this.shuffleDepthSwapSec > 0 ? this.shuffleDepthSwapSec / SHUFFLE_DEPTH_SWAP_SEC : 0;
+    const tapBoostRatio = this.soupDisturbanceSec > 0 ? this.soupDisturbanceSec / 0.46 : 0;
+    const waveBoost = Math.max(tapBoostRatio * 0.0032, shuffleRatio * 0.0085);
+
+    this.soupWaterFilter?.step(dt, 0.0044 + waveBoost);
+    this.submergedWaterFilter?.step(dt, 0.0024 + waveBoost * 0.6);
+    this.bowlWaterlineFxLayer.update(dt);
+
     const overlaySprite = this.soupSurfaceOverlaySprite as SoupSurfaceSprite;
     if (this.soupSurfaceOverlaySprite.parent) {
       const phase = this.soupRippleTime * 0.62;
@@ -2016,16 +2224,9 @@ export class BowlScene implements Scene {
       );
     }
     if (this.soupDisplacementFilter) {
-      this.soupDisturbanceSec = Math.max(0, this.soupDisturbanceSec - dt);
       const phase = this.soupRippleTime * 1.1;
-      const shuffleBoost =
-        this.shuffleDepthSwapSec > 0
-          ? (this.shuffleDepthSwapSec / SHUFFLE_DEPTH_SWAP_SEC) * 24
-          : 0;
-      const tapBoost = Math.max(
-        this.soupDisturbanceSec > 0 ? (this.soupDisturbanceSec / 0.46) * 7.2 : 0,
-        shuffleBoost,
-      );
+      const shuffleBoost = shuffleRatio * 24;
+      const tapBoost = Math.max(tapBoostRatio * 7.2, shuffleBoost);
       const shuffleSpin = this.shuffleDepthSwapSec > 0 ? 0.42 : 0.13;
       this.soupDisplacementSprite.x += (this.soupDisplacementSprite.flowVX ?? 10) * dt;
       this.soupDisplacementSprite.y += (this.soupDisplacementSprite.flowVY ?? 6) * dt;
@@ -2038,13 +2239,11 @@ export class BowlScene implements Scene {
         2.3 + tapBoost * 0.42 + Math.sin(phase + 0.7) * 0.62,
         1.7 + tapBoost * 0.3 + Math.cos(phase * 0.7) * 0.42,
       );
-      this.soupDepthVeil.alpha =
-        0.76 +
-        Math.sin(phase * 0.72) * 0.08 +
-        (this.shuffleDepthSwapSec > 0
-          ? (this.shuffleDepthSwapSec / SHUFFLE_DEPTH_SWAP_SEC) * 0.14
-          : 0);
     }
+    this.soupDepthVeil.alpha =
+      0.76 +
+      Math.sin(this.soupRippleTime * 0.82) * 0.08 +
+      shuffleRatio * 0.14;
     for (let i = 0; i < this.soupFlowSprites.length; i += 1) {
       const sp = this.soupFlowSprites[i] as FlowSprite;
       const phase = this.soupRippleTime * (0.72 + i * 0.16) + i * 1.53;
@@ -2056,30 +2255,8 @@ export class BowlScene implements Scene {
       sp.rotation += dt * (sp.flowSpeed ?? 0.03);
       sp.alpha = (sp.flowBaseAlpha ?? 0.12) * (0.66 + Math.sin(phase + 0.6) * 0.26);
     }
-    for (let i = 0; i < this.soupLightStreakItems.length; i += 1) {
-      const streak = this.soupLightStreakItems[i]!;
-      const phase = this.soupRippleTime * (0.55 + i * 0.08) + (streak.phase ?? 0);
-      streak.x = (streak.baseX ?? streak.x) + Math.sin(phase) * (streak.driftX ?? 0);
-      streak.y = (streak.baseY ?? streak.y) + Math.cos(phase * 0.8) * (streak.driftY ?? 0);
-      streak.rotation = (streak.baseRot ?? 0) + Math.sin(phase * 0.6) * (streak.spin ?? 0.01);
-      streak.alpha = 0.72 + Math.sin(phase + 0.4) * 0.16;
-    }
-    if (this.soupRollItems.length > 0) {
-      const { hx, hy } = this.getSoupVisualHalfExtents();
-      this.drawSoupEdgeWave(hx, hy, this.getSoupOverlayStyle());
-      for (let i = 0; i < this.soupRollItems.length; i += 1) {
-        const patch = this.soupRollItems[i]!;
-        const phase = this.soupRippleTime * (0.42 + i * 0.04) + (patch.phase ?? 0);
-        patch.x = (patch.baseX ?? patch.x) + Math.sin(phase) * (patch.driftX ?? 0);
-        patch.y = (patch.baseY ?? patch.y) + Math.cos(phase * 0.82) * (patch.driftY ?? 0);
-        patch.rotation = (patch.baseRot ?? 0) + Math.sin(phase * 0.64) * 0.08 + this.soupRippleTime * (patch.spin ?? 0);
-        patch.scale.set(
-          (patch.baseScaleX ?? 1) * (1 + Math.sin(phase) * 0.08),
-          (patch.baseScaleY ?? 1) * (1 + Math.cos(phase * 0.76) * 0.06),
-        );
-        patch.alpha = (patch.baseAlpha ?? 0.1) * (0.72 + Math.sin(phase + 0.4) * 0.22);
-      }
-    }
+    const { hx, hy } = this.getSoupVisualHalfExtents();
+    this.drawSoupEdgeWave(hx, hy, this.getSoupOverlayStyle());
     for (let i = 0; i < this.soupBubbleItems.length; i += 1) {
       const bubble = this.soupBubbleItems[i]!;
       const phase = this.soupRippleTime * (0.58 + i * 0.018) + (bubble.phase ?? 0);
@@ -2111,15 +2288,52 @@ export class BowlScene implements Scene {
       item.y += Math.cos(phase * 0.87) * (item.driftY ?? 0.3) * dt;
       item.alpha = 0.75 + Math.sin(phase + 0.3) * 0.16;
     }
-    for (let i = 0; i < this.soupRippleLayer.children.length; i += 1) {
-      const child = this.soupRippleLayer.children[i] as PIXI.Container;
-      const phase = this.soupRippleTime * (0.35 + i * 0.08) + i * 1.7;
-      const s = 1 + Math.sin(phase) * 0.025;
-      child.scale.set(s, 1 / s);
-      child.rotation += dt * (i % 2 === 0 ? 0.035 : -0.028);
-      child.alpha = 0.96 + Math.sin(phase + 0.8) * 0.18;
-    }
     this.updateTapSoupRipples(dt);
+  }
+
+  /** 为漂浮中与搅拌中的表层食材周期性生成手绘断续白色水线弧，以及缝隙小沸泡 */
+  private emitAmbientWaterlineArcs(dt: number, activeFruits: readonly FruitItem[]): void {
+    this.ambientWaterlineAccumSec += dt;
+    this.ambientSimmerAccumSec += dt;
+    const overlay = this.getSoupOverlayStyle();
+    const interval = this.shuffleDepthSwapSec > 0 ? 0.12 : 0.32;
+
+    if (this.ambientWaterlineAccumSec >= interval && activeFruits.length > 0) {
+      this.ambientWaterlineAccumSec = 0;
+      const surfaceCandidates = activeFruits.filter(
+        (f) => f.parent === this.surfaceFruitLayer && f.waterlineCooldownSec <= 0,
+      );
+      if (surfaceCandidates.length > 0) {
+        let picked = surfaceCandidates[Math.floor(Math.random() * surfaceCandidates.length)]!;
+        if (surfaceCandidates.length >= 3) {
+          const alt = surfaceCandidates[Math.floor(Math.random() * surfaceCandidates.length)]!;
+          const spdPicked = Math.hypot(picked.velocityX, picked.velocityY) + Math.abs(picked.angularVel) * 28;
+          const spdAlt = Math.hypot(alt.velocityX, alt.velocityY) + Math.abs(alt.angularVel) * 28;
+          if (spdAlt > spdPicked) {
+            picked = alt;
+          }
+        }
+        picked.waterlineCooldownSec = 1.45 + Math.random() * 1.25;
+        const r = this.getFruitCollisionRadius(picked) * 0.92;
+        this.bowlWaterlineFxLayer.spawnFruitWaterline(
+          picked.x,
+          picked.y,
+          r,
+          overlay.bubbleColor,
+          'ambient',
+        );
+      }
+    }
+
+    if (this.ambientSimmerAccumSec >= 0.42) {
+      this.ambientSimmerAccumSec = 0;
+      const { hx, hy } = this.getFruitSoupHalfExtents();
+      const angle = Math.random() * Math.PI * 2;
+      const dist = Math.sqrt(Math.random()) * 0.88;
+      const bx = this.bowlCenter.x + Math.cos(angle) * hx * dist;
+      const by = this.bowlCenter.y + Math.sin(angle) * hy * dist;
+      this.bowlWaterlineFxLayer.spawnSimmerBubbleBurst(bx, by, overlay.bubbleColor);
+    }
   }
 
   private spawnTapSoupRipples(x: number, y: number, kind: BowlTapFeedbackKind): void {
@@ -2335,6 +2549,24 @@ export class BowlScene implements Scene {
     this.toolHelpInventoryBtn.addChild(this.createInventoryUseButtonBg(), this.toolHelpInventoryText);
     this.toolHelpPanelRoot.addChild(this.toolHelpInventoryBtn);
 
+    this.toolHelpCoinBtn.eventMode = 'static';
+    this.toolHelpCoinBtn.cursor = 'pointer';
+    this.toolHelpCoinBtn.visible = false;
+    this.toolHelpCoinBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+      e.stopPropagation();
+      AudioManager.playButtonSound();
+      const toolIndex = this.pendingToolIndex;
+      if (toolIndex === null) {
+        return;
+      }
+      this.tryUseCoinTool(toolIndex);
+    });
+    const coinBtnBg = new PIXI.Graphics();
+    coinBtnBg.name = 'coinUseButtonBg';
+    this.toolHelpCoinText.anchor.set(0.5);
+    this.toolHelpCoinBtn.addChild(coinBtnBg, this.toolHelpCoinText);
+    this.toolHelpPanelRoot.addChild(this.toolHelpCoinBtn);
+
     this.toolHelpOverlay.visible = false;
     this.toolHelpOverlay.eventMode = 'static';
     this.toolHelpOverlay.addChild(this.toolHelpPanelRoot);
@@ -2393,20 +2625,31 @@ export class BowlScene implements Scene {
       this.toolHelpInventoryBtn.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
       this.toolHelpInventoryBtn.visible = true;
       this.toolHelpFreeBtn.visible = false;
+      this.toolHelpCoinBtn.visible = false;
     } else if (freeTex) {
       this.toolHelpFreeBtn.texture = freeTex;
       const maxBw = Game.logicWidth * 0.72;
-      const targetH = Game.logicHeight * 0.13;
+      const targetH = Game.logicHeight * 0.11;
       const bs = Math.min(1, maxBw / freeTex.width, targetH / freeTex.height);
       this.toolHelpFreeBtn.scale.set(bs);
-      const gap = 14;
+      const gap = 12;
       const btnHalfH = (freeTex.height * bs) / 2;
-      this.toolHelpFreeBtn.position.set(0, extraNoteBottom + gap + btnHalfH);
+      const freeBtnY = extraNoteBottom + gap + btnHalfH;
+      this.toolHelpFreeBtn.position.set(0, freeBtnY);
       this.toolHelpFreeBtn.visible = true;
       this.toolHelpInventoryBtn.visible = false;
+
+      const coinBtnW = Math.min(340, Game.logicWidth * 0.62);
+      const coinBtnH = 68;
+      this.redrawCoinUseButtonBg(coinBtnW, coinBtnH);
+      this.toolHelpCoinText.text = `${BOWL_TOOL_COIN_COST} 金币直接用（余 ${getCoinBalance()}）`;
+      this.toolHelpCoinBtn.position.set(0, freeBtnY + btnHalfH + 12 + coinBtnH / 2);
+      this.toolHelpCoinBtn.hitArea = new PIXI.Rectangle(-coinBtnW / 2, -coinBtnH / 2, coinBtnW, coinBtnH);
+      this.toolHelpCoinBtn.visible = true;
     } else {
       this.toolHelpFreeBtn.visible = false;
       this.toolHelpInventoryBtn.visible = false;
+      this.toolHelpCoinBtn.visible = false;
     }
 
     this.toolHelpOverlay.visible = true;
@@ -2448,6 +2691,54 @@ export class BowlScene implements Scene {
     bg.beginFill(0xeaf8ff, 0.75);
     bg.drawRoundedRect(-w / 2 + 12, -h / 2 + 10, w - 24, h * 0.42, h * 0.21);
     bg.endFill();
+  }
+
+  private redrawCoinUseButtonBg(w: number, h: number): void {
+    const bg = this.toolHelpCoinBtn.getChildByName('coinUseButtonBg') as PIXI.Graphics | null;
+    if (!bg) {
+      return;
+    }
+    const r = h / 2;
+    bg.clear();
+    bg.beginFill(0x7a4212, 0.28);
+    bg.drawRoundedRect(-w / 2 + 3, -h / 2 + 5, w, h, r);
+    bg.endFill();
+    bg.lineStyle(4, 0x9c5518, 1);
+    bg.beginFill(0xffcf5c, 1);
+    bg.drawRoundedRect(-w / 2, -h / 2, w, h, r);
+    bg.endFill();
+    bg.lineStyle(2, 0xffffff, 0.62);
+    bg.beginFill(0xfff1b0, 0.68);
+    bg.drawRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.4, h * 0.2);
+    bg.endFill();
+  }
+
+  private tryUseCoinTool(slotIndex: number): void {
+    if (!this.loaded || this.isBowlInteractionBlocked()) {
+      return;
+    }
+    const available = this.getToolAvailability(slotIndex);
+    if (!available.ok) {
+      this.toast(available.message);
+      return;
+    }
+    const paid = spendCoins(BOWL_TOOL_COIN_COST);
+    if (!paid.ok) {
+      this.toast(`金币不足，需要 ${BOWL_TOOL_COIN_COST} 金币`);
+      return;
+    }
+    const kind = toolKindForIndex(slotIndex);
+    analytics.track('tool_coin_use', {
+      tool_kind: kind,
+      level_id: this.levelDef?.levelNumber,
+      cost: BOWL_TOOL_COIN_COST,
+      balance_after: paid.state.coins,
+    });
+    this.coinBar.refresh();
+    this.coinBar.bump();
+    this.refreshThirdPlateLockDecorLabel();
+    this.hideToolHelpPanel();
+    this.useTool(slotIndex);
   }
 
   private useTool(slotIndex: number): void {
@@ -2657,6 +2948,81 @@ export class BowlScene implements Scene {
     }, LEVEL_PASS_RATE_HINT_MS);
   }
 
+  private renderMasterAffixHint(masterDef: MasterChallengeLevelDef): void {
+    if (this.levelPassRateHintTimer) {
+      clearTimeout(this.levelPassRateHintTimer);
+      this.levelPassRateHintTimer = null;
+    }
+    this.levelPassRateHintRoot.removeChildren();
+
+    const root = this.levelPassRateHintRoot;
+    root.visible = true;
+    root.alpha = 1;
+    root.position.set(206, Game.logicHeight * 0.41);
+
+    const cardW = 284;
+    const cardH = 98;
+    const bg = new PIXI.Graphics();
+    bg.beginFill(0x4d2b18, 0.94);
+    bg.lineStyle(4, 0xffd56a, 0.98);
+    bg.drawRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 18);
+    bg.endFill();
+    root.addChild(bg);
+
+    const icon = new PIXI.Text('👑', {
+      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
+      fontSize: 28,
+    });
+    icon.anchor.set(0.5);
+    icon.position.set(-cardW / 2 + 28, -4);
+    root.addChild(icon);
+
+    const title = new PIXI.Text(`大师巡回 · 第${masterDef.masterStage}战`, {
+      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
+      fontSize: 16,
+      fill: 0xffe494,
+      fontWeight: '900',
+      stroke: 0x2b1b12,
+      strokeThickness: 3,
+    });
+    title.anchor.set(0, 0.5);
+    title.position.set(-cardW / 2 + 52, -26);
+    root.addChild(title);
+
+    const main = new PIXI.Text(`词条：${masterDef.affixName}`, {
+      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
+      fontSize: 22,
+      fill: 0xffffff,
+      fontWeight: '900',
+      stroke: 0x2b1b12,
+      strokeThickness: 4,
+    });
+    main.anchor.set(0, 0.5);
+    main.position.set(-cardW / 2 + 52, 2);
+    root.addChild(main);
+
+    const desc = new PIXI.Text(`${masterDef.affixDesc} (+${masterDef.affixBonusCoins}币)`, {
+      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
+      fontSize: 13,
+      fill: 0xfff2c8,
+      fontWeight: '800',
+      stroke: 0x2b1b12,
+      strokeThickness: 2,
+    });
+    desc.anchor.set(0, 0.5);
+    if (desc.width > cardW - 24) {
+      desc.scale.set((cardW - 24) / desc.width);
+    }
+    desc.position.set(-cardW / 2 + 12, 31);
+    root.addChild(desc);
+
+    this.levelPassRateHintTimer = setTimeout(() => {
+      root.visible = false;
+      root.removeChildren();
+      this.levelPassRateHintTimer = null;
+    }, LEVEL_PASS_RATE_HINT_MS);
+  }
+
   private async runRewardedGameplayAction(scene: string, action: () => void): Promise<void> {
     if (this.rewardedAdBusy) {
       this.toast('广告加载中');
@@ -2732,7 +3098,9 @@ export class BowlScene implements Scene {
     anchor.removeChild(fruit);
     const lp = this.fruitLayer.toLocal(worldStart);
     fruit.position.copyFrom(lp);
-    fruit.scale.set(this.randomBowlFruitScale(fruit.fruitId));
+    fruit.setBowlBaseScale(this.randomBowlFruitScale(fruit.fruitId));
+    fruit.rotation = Math.random() * Math.PI * 2;
+    fruit.angularVel = this.randomInRange(-0.32, 0.32);
     this.mountFruitInBowlLayer(fruit, true);
     fruit.phase = 'bowl';
     fruit.bufferSlotIndex = null;
@@ -2951,6 +3319,7 @@ export class BowlScene implements Scene {
 
   private markFruitAsHiddenReserve(fruit: FruitItem): void {
     fruit.hiddenReserve = true;
+    fruit.visible = false;
     fruit.eventMode = 'none';
     fruit.cursor = 'default';
     fruit.scale.set(fruit.scale.x * 0.68);
@@ -3010,6 +3379,9 @@ export class BowlScene implements Scene {
     this.submergedFruitLayer.removeChildren();
     this.surfaceFruitLayer.removeChildren();
     this.flyingFruitLayer.removeChildren();
+    this.bowlWaterlineFxLayer.clearAll();
+    this.ambientWaterlineAccumSec = 0;
+    this.ambientSimmerAccumSec = 0;
     this.fruits = [];
     this.hiddenReserveFruits = [];
     this.pendingBufferSlotIndexes.clear();
@@ -3024,17 +3396,33 @@ export class BowlScene implements Scene {
     }
     this.exitBufferPanic();
 
-    this.levelDef = getBowlLevelDef(getBowlLevelIndex());
+    if (isMasterTourUnlocked()) {
+      this.activeMasterChallenge = getMasterChallengeDef(getMasterTourStage());
+      this.levelDef = this.activeMasterChallenge;
+    } else {
+      this.activeMasterChallenge = null;
+      this.levelDef = getBowlLevelDef(getBowlLevelIndex());
+    }
     this.applySceneThemeForLevel();
     this.applyBowlArtTextures();
     this.hasShownClearForRound = false;
+    this.idleOrderHintSec = 0;
+    this.orderComboCount = 0;
+    this.lastOrderCompleteAtMs = 0;
+    this.coinBar.refresh();
     // 关卡进入打点：每次 startRound 都算一次新的尝试（失败重试也会重新打）
     this.roundStartTs = Date.now();
     analytics.track(EVENT_NAMES.LEVEL_START, {
-      level_id: getBowlLevelIndex() + 1,
+      level_id: this.activeMasterChallenge
+        ? BOWL_LEVEL_COUNT + this.activeMasterChallenge.masterStage
+        : getBowlLevelIndex() + 1,
       level_name: this.levelDef.displayName,
     });
-    this.showLevelPassRateHint(getBowlLevelIndex() + 1);
+    if (this.activeMasterChallenge) {
+      this.renderMasterAffixHint(this.activeMasterChallenge);
+    } else {
+      this.showLevelPassRateHint(getBowlLevelIndex() + 1);
+    }
     this.levelFruitIds = this.levelDef.fruitIds.slice();
     this.orderFruitIds = this.levelFruitIds.filter((id) => !NON_ORDER_FRUIT_IDS.has(id));
     this.orderSize = this.levelDef.orderTarget;
@@ -3071,7 +3459,9 @@ export class BowlScene implements Scene {
       const fruit = new FruitItem(config, texture);
       const point = spawnPoints[index] ?? this.randomBowlPoint();
       fruit.position.set(point.x, point.y);
-      fruit.scale.set(this.randomBowlFruitScale(fruit.fruitId));
+      fruit.setBowlBaseScale(this.randomBowlFruitScale(fruit.fruitId));
+      fruit.rotation = Math.random() * Math.PI * 2;
+      fruit.angularVel = this.randomInRange(-0.18, 0.18);
       fruit.velocityX = this.randomInRange(-10, 10);
       fruit.velocityY = this.randomInRange(-7, 7);
       fruit.zIndex = index;
@@ -3174,7 +3564,7 @@ export class BowlScene implements Scene {
         title: '新机制：冻果',
         body:
           `被冻住的水果叫「冻果」。\n` +
-          `需要先放进暂存碟，等解冻后才能交付订单哦。`,
+          `放进暂存碟 10 秒融化，每完成 1 盘订单还能加速破冰哦！`,
         iconBuilder: () =>
           buildIntroIcon({
             texture: fruitTexture,
@@ -3621,6 +4011,7 @@ export class BowlScene implements Scene {
     const lock4 = initial < 4;
     this.thirdPlateLockDecor.visible = lock3;
     this.thirdPlateLockDecor.position.set(this.orderPlateCenterX[2]!, this.orderPlateRowY);
+    this.refreshThirdPlateLockDecorLabel();
     this.fourthPlateLockDecor.visible = lock4;
     this.fourthPlateLockDecor.position.set(this.orderPlateCenterX[3]!, this.orderPlateRowY);
     this.orderViews[2]!.container.visible = !lock3;
@@ -3662,10 +4053,48 @@ export class BowlScene implements Scene {
 
   private unlockNextOrderPlateReward(): void {
     if (this.unlockNextParallelPlateForRound()) {
+      this.refreshThirdPlateLockDecorLabel();
       this.toast('已解锁1路订单盘');
       return;
     }
     this.toast('订单盘已解锁');
+  }
+
+  /** 第 3 路订单盘锁面：金币充足时提示 15 币直接开，否则提示看广告解锁 */
+  private refreshThirdPlateLockDecorLabel(): void {
+    if (!this.thirdPlateLockDecor) {
+      return;
+    }
+    this.thirdPlateLockDecor.removeChildren();
+    if (getCoinBalance() >= BOWL_THIRD_PLATE_COIN_COST) {
+      const coinIcon = createCoinIcon(15);
+      coinIcon.position.set(-42, -10);
+      const costText = new PIXI.Text(`${BOWL_THIRD_PLATE_COIN_COST}币`, {
+        fontSize: 28,
+        fill: 0xffe999,
+        fontWeight: '900',
+        stroke: 0x4b2b12,
+        strokeThickness: 4,
+      });
+      costText.anchor.set(0, 0.5);
+      costText.position.set(-22, -10);
+      const subText = new PIXI.Text('解锁订单', {
+        fontSize: 20,
+        fill: 0xf7edcc,
+        fontWeight: '800',
+        stroke: 0x3b2416,
+        strokeThickness: 3,
+      });
+      subText.anchor.set(0.5);
+      subText.position.set(0, 20);
+      this.thirdPlateLockDecor.addChild(coinIcon, costText, subText);
+      return;
+    }
+    const lockText = this.createCenterText('解锁', 38, 0xf7edcc);
+    lockText.position.set(0, 0);
+    const lockPlay = this.createLockPlayTriangle(0xf7edcc);
+    lockPlay.position.set(-40, 0);
+    this.thirdPlateLockDecor.addChild(lockText, lockPlay);
   }
 
   private remountPlateDisc(pv: (typeof this.plateVisualHolders)[number]): void {
@@ -3744,7 +4173,9 @@ export class BowlScene implements Scene {
     anchor.removeChild(fruit);
     const lp = this.fruitLayer.toLocal(worldStart);
     fruit.position.copyFrom(lp);
-    fruit.scale.set(this.randomBowlFruitScale(fruit.fruitId));
+    fruit.setBowlBaseScale(this.randomBowlFruitScale(fruit.fruitId));
+    fruit.rotation = Math.random() * Math.PI * 2;
+    fruit.angularVel = this.randomInRange(-0.28, 0.28);
     this.mountFruitInBowlLayer(fruit, true);
     fruit.phase = 'bowl';
     fruit.bufferSlotIndex = null;
@@ -3775,6 +4206,7 @@ export class BowlScene implements Scene {
   }
 
   private showLoseGiveUpOverlay(): void {
+    resetBowlClearStreak();
     this.hideToolHelpPanel();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
@@ -3804,8 +4236,10 @@ export class BowlScene implements Scene {
 
   private refillPlateAfterComplete(plateIdx: PlateIdx): void {
     this.ordersRemaining = Math.max(0, this.ordersRemaining - 1);
+    recordDailyBowlOrders(1);
     AudioManager.playOrderCompleteSound();
     this.playOrderCompleteFeedback(plateIdx);
+    this.chipFrozenBufferOnOrderComplete();
     this.playOrderPlateCompleteTransition(plateIdx, () => {
       this.assignOrderToPlate(plateIdx);
       this.revealHiddenReserveForActiveOrders();
@@ -3818,6 +4252,23 @@ export class BowlScene implements Scene {
         this.tryConsumeOrderFromBuffer();
       }
     });
+  }
+
+  /** 行动驱动破冰：每完成 1 盘订单，暂存碟内所有冻果立即削减 5 秒冰封时间 */
+  private chipFrozenBufferOnOrderComplete(): void {
+    for (let i = 0; i < this.bufferSize; i += 1) {
+      const f = this.bufferSlots[i];
+      if (!f || !f.frozen || f.frostRemainingMs <= 0) {
+        continue;
+      }
+      f.frostRemainingMs = Math.max(0, f.frostRemainingMs - FROZEN_ORDER_CLEAR_REDUCE_MS);
+      f.playFrostCrackStep();
+      if (f.frostRemainingMs <= 0) {
+        f.setFrozen(false);
+      } else {
+        f.refreshFrostTimerLabel();
+      }
+    }
   }
 
   private playOrderPlateCompleteTransition(plateIdx: PlateIdx, onDone: () => void): void {
@@ -3939,14 +4390,66 @@ export class BowlScene implements Scene {
 
   private playFruitTapFeedback(fruit: FruitItem, kind: BowlTapFeedbackKind): void {
     fruit.playTapPop(kind === 'frozen' ? 'frozen' : kind === 'order' ? 'order' : 'buffer');
-    this.bowlVfxLayer.playTapRipple(fruit.x, fruit.y + 10, kind);
-    this.spawnTapSoupRipples(fruit.x, fruit.y + 10, kind);
+    this.bowlVfxLayer.playTapRipple(fruit.x, fruit.y + 6, kind);
+    this.bowlVfxLayer.playSpoonScoop(fruit.x, fruit.y, kind);
+    this.spawnTapSoupRipples(fruit.x, fruit.y + 6, kind);
+
+    // 触发 WebGL 液面光学水波折射 + 手绘破水弧 + 周边水果刚体空位回流脉冲
+    const { hx, hy } = this.getSoupVisualHalfExtents();
+    const normX = 0.5 + (fruit.x - this.bowlCenter.x) / Math.max(1, hx * 2);
+    const normY = 0.5 + (fruit.y - this.bowlCenter.y) / Math.max(1, hy * 2);
+    this.soupWaterFilter?.triggerRipple(normX, normY, kind === 'order' ? 0.015 : 0.011);
+    this.submergedWaterFilter?.triggerRipple(normX, normY, 0.008);
+    this.bowlWaterlineFxLayer.spawnFruitWaterline(
+      fruit.x,
+      fruit.y,
+      this.getFruitCollisionRadius(fruit),
+      kind === 'frozen' ? 0xdff8ff : 0xfff8ee,
+      'scoop',
+    );
+    this.applyScoopFluidRippleImpulse(fruit);
+
     this.soupDisturbanceSec = Math.max(this.soupDisturbanceSec, kind === 'order' ? 0.46 : 0.34);
     this.soupEdgeWaveBoostSec = Math.max(this.soupEdgeWaveBoostSec, kind === 'order' ? 0.58 : 0.44);
     if (kind === 'order') {
       Haptics.medium();
     } else {
       Haptics.light();
+    }
+  }
+
+  private applyScoopFluidRippleImpulse(pickedFruit: FruitItem): void {
+    const neighbors: FruitItem[] = [];
+    const bodies: BowlPhysicsBody[] = [];
+    for (const f of this.fruits) {
+      if (f === pickedFruit || f.phase !== 'bowl' || f.picked || f.hiddenReserve) {
+        continue;
+      }
+      neighbors.push(f);
+      bodies.push({
+        x: f.x,
+        y: f.y,
+        velocityX: f.velocityX,
+        velocityY: f.velocityY,
+        rotation: f.rotation,
+        angularVel: f.angularVel,
+        bobSeed: f.bobSeed,
+        soupDepth: f.soupDepth,
+        soupDepthVel: f.soupDepthVel,
+        fruitId: f.fruitId,
+        isSurface: f.parent === this.surfaceFruitLayer,
+        radius: this.getFruitCollisionRadius(f),
+        elongated: isElongatedBowlFruit(f.fruitId),
+      });
+    }
+    applyBowlScoopImpulse(bodies, pickedFruit.x, pickedFruit.y, 220);
+    for (let i = 0; i < neighbors.length; i += 1) {
+      const f = neighbors[i]!;
+      const b = bodies[i]!;
+      f.velocityX = b.velocityX;
+      f.velocityY = b.velocityY;
+      f.angularVel = b.angularVel;
+      f.soupDepthVel = b.soupDepthVel;
     }
   }
 
@@ -3974,6 +4477,28 @@ export class BowlScene implements Scene {
     const cx = this.orderPlateCenterX[plateIdx] ?? Game.logicWidth * 0.5;
     const cy = this.orderPlateRowY;
     this.uiVfxLayer.playOrderCompleteBurst(cx, cy);
+
+    const now = Date.now();
+    if (this.lastOrderCompleteAtMs > 0 && now - this.lastOrderCompleteAtMs <= BOWL_ORDER_COMBO_WINDOW_MS) {
+      this.orderComboCount += 1;
+    } else {
+      this.orderComboCount = 1;
+    }
+    this.lastOrderCompleteAtMs = now;
+
+    if (this.orderComboCount >= 2) {
+      recordDailyComboOrShopProgress(1);
+      const bonusCoins = this.orderComboCount % 3 === 0 ? 2 : 0;
+      if (bonusCoins > 0) {
+        addCoins(bonusCoins);
+        this.coinBar.refresh();
+        this.coinBar.bump();
+        this.refreshThirdPlateLockDecorLabel();
+      }
+      const bannerX = Math.max(130, Math.min(Game.logicWidth - 130, cx));
+      this.uiVfxLayer.playComboBanner(bannerX, cy - 64, this.orderComboCount, bonusCoins);
+    }
+
     Haptics.medium();
   }
 
@@ -4008,20 +4533,97 @@ export class BowlScene implements Scene {
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
     const idx = getBowlLevelIndex();
+    const masterRound = this.activeMasterChallenge;
     // 关卡通关打点：在解锁徽章 / 切下一关之前先把成功事件上报
     analytics.track(EVENT_NAMES.LEVEL_CLEAR, {
-      level_id: idx + 1,
+      level_id: masterRound ? BOWL_LEVEL_COUNT + masterRound.masterStage : idx + 1,
       level_name: this.levelDef.displayName,
       duration_ms: this.roundStartTs > 0 ? Date.now() - this.roundStartTs : 0,
     });
+
+    if (masterRound) {
+      const tourRes = advanceMasterTourStage();
+      const nextMasterDef = getMasterChallengeDef(tourRes.nextStage);
+      const streak = incrementBowlClearStreak();
+      const baseBreakdown = computeBowlClearCoinReward({
+        levelNumber: BOWL_LEVEL_COUNT,
+        paceTag: masterRound.paceTag,
+        isFirstClear: false,
+        clearStreak: streak,
+      });
+      const coinReward = {
+        ...baseBreakdown,
+        baseCoins: baseBreakdown.baseCoins + masterRound.affixBonusCoins,
+        totalCoins: baseBreakdown.totalCoins + masterRound.affixBonusCoins,
+      };
+      addCoins(coinReward.totalCoins);
+      this.coinBar.refresh();
+      this.coinBar.bump();
+
+      this.levelClearOverlay.show({
+        newFruitIds: [],
+        newSkinUnlocks: [],
+        coinReward,
+        passRate: null,
+        masterClearInfo: {
+          clearedStage: tourRes.clearedStage,
+          clearedAffixName: masterRound.affixName,
+          affixBonusCoins: masterRound.affixBonusCoins,
+          nextStage: tourRes.nextStage,
+          nextAffixName: nextMasterDef.affixName,
+          nextAffixDesc: nextMasterDef.affixDesc,
+        },
+        isLastLevel: false,
+        isAllClear: false,
+        onHome: () => {
+          this.levelClearOverlay.hide();
+          SceneManager.switchTo('home');
+        },
+        onNextLevel: () => {
+          this.levelClearOverlay.hide();
+          void this.ensureTexturesForLevel(getBowlLevelIndex())
+            .then(() => {
+              this.startRound();
+            })
+            .catch((err) => {
+              console.error('Failed to load next master challenge textures', err);
+            });
+        },
+        onShare: () => {
+          if (shareGame({
+            title: `大师巡回第${tourRes.clearedStage}战「${masterRound.affixName}」突破！`,
+            query: 'from=share&entry=bowl_master_tour',
+          })) {
+            this.toast('转发成功');
+          } else {
+            this.toast('转发请在微信小游戏中使用');
+          }
+        },
+      });
+      return;
+    }
+
     const isLast = idx >= BOWL_LEVEL_COUNT - 1;
     const introduced = isLast ? [] : getNewFruitsIntroducedInLevel(idx + 1);
     const skinUnlocks = isLast ? [] : getBowlSkinUnlocksInLevel(idx + 2);
     const passRate = LevelPassRateService.getLevel(idx + 1);
+    const isFirstClear = this.levelDef.levelNumber > getMaxUnlockedBowlBadgeLevelNumber();
+    const streak = incrementBowlClearStreak();
+    const coinReward = computeBowlClearCoinReward({
+      levelNumber: this.levelDef.levelNumber,
+      paceTag: this.levelDef.paceTag,
+      isFirstClear,
+      clearStreak: streak,
+    });
+    addCoins(coinReward.totalCoins);
+    this.coinBar.refresh();
+    this.coinBar.bump();
+
     const showLevelClear = (): void => {
       this.levelClearOverlay.show({
         newFruitIds: introduced,
         newSkinUnlocks: skinUnlocks,
+        coinReward,
         passRate,
         isLastLevel: isLast,
         isAllClear: isLast,
@@ -4115,11 +4717,13 @@ export class BowlScene implements Scene {
         });
       },
       onRetry: () => {
+        resetBowlClearStreak();
         this.reviveOverlay.hide();
         this.fruitLayer.eventMode = 'static';
         this.startRound();
       },
       onHome: () => {
+        resetBowlClearStreak();
         this.reviveOverlay.hide();
         this.fruitLayer.eventMode = 'static';
         SceneManager.switchTo('home');
@@ -4137,6 +4741,7 @@ export class BowlScene implements Scene {
     ) {
       return;
     }
+    this.idleOrderHintSec = 0;
     /** 新手引导期间，订单步阶段忽略所有水果点击；水果步仅放行当前高亮目标 */
     if (this.tutorialActive) {
       if (this.tutorialStep !== 'fruit') {
@@ -4198,6 +4803,8 @@ export class BowlScene implements Scene {
     const endLocal = parent.toLocal(endGlobal);
     const fromX = fruit.x;
     const fromY = fruit.y;
+    const startScale = fruit.scale.x || 1;
+    const startRot = ((fruit.rotation + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
     const duration = 0.28;
     let elapsed = 0;
 
@@ -4206,8 +4813,14 @@ export class BowlScene implements Scene {
       const progress = Math.min(elapsed / duration, 1);
       const eased = 1 - (1 - progress) * (1 - progress);
       fruit.x = fromX + (endLocal.x - fromX) * eased;
-      fruit.y = fromY + (endLocal.y - fromY) * eased - Math.sin(progress * Math.PI) * 28;
-      fruit.scale.set(Math.max(0.72, fruit.scale.x * 0.985));
+      fruit.y = fromY + (endLocal.y - fromY) * eased - Math.sin(progress * Math.PI) * 44;
+      // 破水拎起先放大再优雅落入暂存槽，并摆正角度
+      const liftPop = progress < 0.38
+        ? startScale * (1 + Math.sin((progress / 0.38) * Math.PI * 0.5) * 0.22)
+        : startScale * 1.22 + (0.88 - startScale * 1.22) * ((progress - 0.38) / 0.62);
+      fruit.scale.set(liftPop);
+      fruit.rotation = startRot * (1 - eased);
+      fruit.syncUprightAttachments();
 
       if (progress >= 1) {
         Game.ticker.remove(ticker);
@@ -4218,7 +4831,10 @@ export class BowlScene implements Scene {
         fruit.bufferSlotIndex = emptyIdx;
         parent.removeChild(fruit);
         fruit.position.set(0, 0);
+        fruit.rotation = 0;
+        fruit.angularVel = 0;
         fruit.scale.set(0.88);
+        fruit.syncUprightAttachments();
         this.resetFruitStandaloneVisual(fruit);
         anchor.addChild(fruit);
         this.bufferSlots[emptyIdx] = fruit;
@@ -4248,18 +4864,27 @@ export class BowlScene implements Scene {
     targetY: number,
     onDone: () => void,
   ): void {
-    const duration = 0.24;
+    const startScale = fruit.scale.x || 1;
+    const startRot = ((fruit.rotation + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    const duration = 0.26;
     let elapsed = 0;
     const ticker = () => {
       elapsed += Game.ticker.deltaMS / 1000;
       const progress = Math.min(elapsed / duration, 1);
       const eased = 1 - (1 - progress) * (1 - progress);
       fruit.x = fromX + (targetX - fromX) * eased;
-      fruit.y = fromY + (targetY - fromY) * eased - Math.sin(progress * Math.PI) * 36;
-      fruit.scale.set(Math.max(0.65, fruit.scale.x - 0.02));
+      fruit.y = fromY + (targetY - fromY) * eased - Math.sin(progress * Math.PI) * 58;
+      // 参考标杆动效：拎出水面先向镜头明显放大（1.25x），再轻盈收束落盘并摆正
+      const liftScale = progress < 0.36
+        ? startScale * (1 + Math.sin((progress / 0.36) * Math.PI * 0.5) * 0.25)
+        : startScale * 1.25 + (0.68 - startScale * 1.25) * ((progress - 0.36) / 0.64);
+      fruit.scale.set(liftScale);
+      fruit.rotation = startRot * (1 - eased);
+      fruit.syncUprightAttachments();
 
       if (progress >= 1) {
         Game.ticker.remove(ticker);
+        fruit.rotation = 0;
         onDone();
       }
     };
@@ -4380,10 +5005,12 @@ export class BowlScene implements Scene {
       view.container.visible = true;
       const o = this.parallelOrders[i as PlateIdx];
       if (o) {
-        this.paintOrderBubble(view, o.fruitId, `x${this.orderSize}`);
+        const almostDone = this.orderSize - o.progress === 1 && o.progress > 0;
+        const label = o.progress > 0 ? `${o.progress}/${this.orderSize}` : `x${this.orderSize}`;
+        this.paintOrderBubble(view, o.fruitId, label, almostDone);
         view.container.alpha = 1;
       } else {
-        this.paintOrderBubble(view, null, '—');
+        this.paintOrderBubble(view, null, '—', false);
         view.container.alpha = 0.55;
       }
     }
@@ -4463,9 +5090,9 @@ export class BowlScene implements Scene {
   private layoutHudHeaderPill(): void {
     const pillTop = Game.safeTop + 19;
     const pillH = 52;
-    const pillCenterX = Game.logicWidth / 2 - 118;
+    const pillCenterX = Game.logicWidth / 2 + 18;
     const pillCenterY = pillTop + pillH / 2;
-    const maxTextW = Game.logicWidth - 310;
+    const maxTextW = 248;
     this.hudCloche.visible = false;
     this.hudRemainderText.visible = false;
 
@@ -4475,7 +5102,7 @@ export class BowlScene implements Scene {
     }
     this.hudLevelText.position.set(pillCenterX, pillCenterY - 1);
 
-    const pillW = Math.max(320, Math.min(Game.logicWidth - 250, this.hudLevelText.width + 90));
+    const pillW = Math.max(246, Math.min(296, this.hudLevelText.width + 64));
     const pillLeft = Math.round(pillCenterX - pillW / 2);
     this.hudPillBg.clear();
     this.hudPillBg.beginFill(this.currentTheme.hudOuter, 0.22);
@@ -4519,20 +5146,33 @@ export class BowlScene implements Scene {
     this.hudCloche.addChild(g);
   }
 
-  private paintOrderBubble(view: OrderBubbleView, fruitId: FruitId | null, count: string): void {
-    const fill = this.currentTheme.orderBubble;
-    const stroke = this.currentTheme.orderBubbleStroke;
+  private paintOrderBubble(
+    view: OrderBubbleView,
+    fruitId: FruitId | null,
+    count: string,
+    almostDone = false,
+  ): void {
+    const fill = almostDone ? 0xfff8dc : this.currentTheme.orderBubble;
+    const stroke = almostDone ? 0xf09218 : this.currentTheme.orderBubbleStroke;
 
     view.iconBg.clear();
+    // 柔和气泡底影 + 高光奶油层，只差 1 颗时金边提醒
+    view.iconBg.beginFill(0x3a2414, 0.16);
+    view.iconBg.drawRoundedRect(2, 4, ORDER_BUBBLE_W, ORDER_BUBBLE_H, 18);
+    view.iconBg.endFill();
     view.iconBg.beginFill(fill);
-    view.iconBg.lineStyle(4, stroke, 1);
+    view.iconBg.lineStyle(almostDone ? 4.5 : 4, stroke, 1);
     view.iconBg.drawRoundedRect(0, 0, ORDER_BUBBLE_W, ORDER_BUBBLE_H, 18);
+    view.iconBg.endFill();
+    view.iconBg.lineStyle(0);
+    view.iconBg.beginFill(0xffffff, 0.58);
+    view.iconBg.drawRoundedRect(8, 5, ORDER_BUBBLE_W - 16, 15, 8);
     view.iconBg.endFill();
     view.iconBg.removeChildren();
 
     view.tailBg.clear();
     view.tailBg.beginFill(fill);
-    view.tailBg.lineStyle(4, stroke, 1);
+    view.tailBg.lineStyle(almostDone ? 4.5 : 4, stroke, 1);
     view.tailBg.moveTo(42, ORDER_BUBBLE_H);
     view.tailBg.lineTo(58, ORDER_BUBBLE_H + 13);
     view.tailBg.lineTo(70, ORDER_BUBBLE_H);
@@ -4568,6 +5208,10 @@ export class BowlScene implements Scene {
       view.iconPlaceholder.text = '—';
     }
 
+    view.countText.style.fill = almostDone ? 0xd4550c : 0x4b2e20;
+    view.countText.style.fontWeight = almostDone ? '900' : '800';
+    view.countText.style.fontSize = count.includes('/') ? 24 : 28;
+    view.countText.position.set(count.includes('/') ? 60 : 66, count.includes('/') ? 16 : 14);
     view.countText.text = count;
   }
 
@@ -4628,6 +5272,22 @@ export class BowlScene implements Scene {
           return;
         }
         AudioManager.playButtonSound();
+        // 第 3 路订单盘（plateIndex===2）支持 15 金币免广直接开；金币不足或第 4 路走激励广告
+        if (plateIndex === 2 && this.parallelPlateCount === 2 && getCoinBalance() >= BOWL_THIRD_PLATE_COIN_COST) {
+          const paid = spendCoins(BOWL_THIRD_PLATE_COIN_COST);
+          if (paid.ok && this.unlockNextParallelPlateForRound()) {
+            this.coinBar.refresh();
+            this.coinBar.bump();
+            this.refreshThirdPlateLockDecorLabel();
+            analytics.track('third_plate_coin_unlock', {
+              level_id: this.levelDef?.levelNumber,
+              cost: BOWL_THIRD_PLATE_COIN_COST,
+              balance_after: paid.state.coins,
+            });
+            this.toast(`已花${BOWL_THIRD_PLATE_COIN_COST}金币解锁订单盘`);
+            return;
+          }
+        }
         void this.runRewardedGameplayAction('unlock_next_order_plate', () => {
           this.unlockNextOrderPlateReward();
         });
@@ -4673,6 +5333,7 @@ export class BowlScene implements Scene {
       this.applyFruitSoupVisual(fruit);
       return;
     }
+    const wasSubmerged = fruit.parent === this.submergedFruitLayer;
     const parent = fruit.parent;
     if (parent) {
       const world = parent.toGlobal(new PIXI.Point(fruit.x, fruit.y));
@@ -4681,6 +5342,17 @@ export class BowlScene implements Scene {
     }
     target.addChild(fruit);
     this.applyFruitSoupVisual(fruit);
+    // 破水而出瞬间：在食材轮廓周圈荡起一道手绘白色水线弧
+    if (wasSubmerged && target === this.surfaceFruitLayer && !fruit.hiddenReserve && !fruit.picked) {
+      const overlay = this.getSoupOverlayStyle();
+      this.bowlWaterlineFxLayer.spawnFruitWaterline(
+        fruit.x,
+        fruit.y,
+        this.getFruitCollisionRadius(fruit) * 0.94,
+        overlay.bubbleColor,
+        'surface',
+      );
+    }
   }
 
   private mountFruitInBowlLayer(fruit: FruitItem, rerollDepth = false): void {
@@ -4908,12 +5580,27 @@ export class BowlScene implements Scene {
     }
     if (this.isFruitSoupDepthSimulated(fruit)) {
       const d = fruit.soupDepth;
-      const bob = Math.sin(Date.now() * FRUIT_BOB_SPEED + fruit.bobSeed) * 4.6;
-      /** 浮沉只改层级与阴影；浸没感由 soupOverlayLayer 半透明汤膜盖住，水果本身始终不透明 */
+      const bobWave = Math.sin(Date.now() * FRUIT_BOB_SPEED + fruit.bobSeed);
+      const bob = bobWave * 3.2;
+      const isSurface = fruit.parent === this.surfaceFruitLayer;
       fruit.alpha = 1;
+
+      // 连续汤汁染色浸没 + 水下透视微缩：越深越融入当前汤色，上浮即恢复明亮本体色
       if (typeof display.tint === 'number') {
-        display.tint = 0xffffff;
+        if (isSurface) {
+          display.tint = 0xffffff;
+        } else {
+          const surfaceBlend = Math.max(0, Math.min(0.68, (d - 0.08) * 0.85));
+          display.tint = this.lerpHexColor(this.getSubmergedFruitTint(), 0xffffff, surfaceBlend);
+        }
       }
+      const depthScaleMul = isSurface
+        ? 1 + bobWave * 0.024
+        : 0.90 + Math.max(0, Math.min(1, d)) * 0.08 + bobWave * 0.012;
+      if (fruit.baseBowlScale > 0) {
+        fruit.scale.set(fruit.baseBowlScale * depthScaleMul);
+      }
+
       const inShuffleAnim = shuffleProgress > 0 || this.shuffleDepthSwapSec > 0;
       const plan = shufflePlan ?? (inShuffleAnim ? this.shuffleStirPlans.get(fruit) ?? null : null);
       const progress =
@@ -4928,7 +5615,7 @@ export class BowlScene implements Scene {
       } else if (inShuffleAnim) {
         fruit.applySoupDepthTransition(d);
         fruit.display.y = bob + (1 - d) * 8;
-      } else if (fruit.parent === this.surfaceFruitLayer) {
+      } else if (isSurface) {
         fruit.setSoupDepthVisual('surface');
         fruit.display.y = bob + (1 - d) * 2;
       } else {
@@ -5062,6 +5749,7 @@ export class BowlScene implements Scene {
     }
     this.hiddenReserveFruits = this.hiddenReserveFruits.filter((item) => item !== fruit);
     fruit.hiddenReserve = false;
+    fruit.visible = true;
     fruit.eventMode = 'static';
     fruit.cursor = 'pointer';
 
@@ -5095,6 +5783,9 @@ export class BowlScene implements Scene {
       fruit.scale.set(fromScale + (toScale - fromScale) * eased);
       if (t >= 1) {
         Game.ticker.remove(ticker);
+        fruit.setBowlBaseScale(toScale);
+        fruit.rotation = Math.random() * Math.PI * 2;
+        fruit.angularVel = this.randomInRange(-0.24, 0.24);
         fruit.velocityX = this.randomInRange(-8, 8);
         fruit.velocityY = this.randomInRange(-5, 5);
         this.mountFruitInBowlLayer(fruit, true);
@@ -5103,21 +5794,39 @@ export class BowlScene implements Scene {
     Game.ticker.add(ticker);
   }
 
+  private lerpHexColor(fromHex: number, toHex: number, t: number): number {
+    const k = Math.max(0, Math.min(1, t));
+    const r0 = (fromHex >> 16) & 0xff;
+    const g0 = (fromHex >> 8) & 0xff;
+    const b0 = fromHex & 0xff;
+    const r1 = (toHex >> 16) & 0xff;
+    const g1 = (toHex >> 8) & 0xff;
+    const b1 = toHex & 0xff;
+    const r = Math.round(r0 + (r1 - r0) * k);
+    const g = Math.round(g0 + (g1 - g0) * k);
+    const b = Math.round(b0 + (b1 - b0) * k);
+    return (r << 16) | (g << 8) | b;
+  }
+
   private getSubmergedFruitTint(): number {
     switch (this.currentSoupKey) {
       case 'berry_tomato':
-        return 0xffd2c2;
+        return 0xd66452;
       case 'matcha':
-        return 0xe7f2c5;
+        return 0x9ec46a;
       case 'mango_coconut':
-        return 0xffe2ad;
+        return 0xf29f52;
       case 'taro_purple':
-        return 0xe4d0ef;
+        return 0xa887cc;
       case 'cocoa':
-        return 0xcaa17a;
+        return 0x8a5d3e;
+      case 'avocado_yogurt':
+        return 0xa2cc82;
+      case 'pomegranate_soda':
+        return 0xd95b7a;
       case 'milk':
       default:
-        return 0xfff2df;
+        return 0x5cc2d4;
     }
   }
 
@@ -5257,14 +5966,13 @@ export class BowlScene implements Scene {
   }
 
   /**
-   * 水果中心活动椭圆：汤贴图半轴减去「汤外缘到碗沿内侧」环带（与 soupToRimScale 对齐），
+   * 水果中心活动椭圆：贴合薄壁陶瓷碗内壁，仅留细小液面张力内缩，
    * 贴边时再按单颗贴图尺寸做少量内缩，避免穿碗沿。
    */
   private getFruitSoupHalfExtents(): { hx: number; hy: number } {
     const visual = this.getSoupVisualHalfExtents();
-    const rimBandScale = 1 / BOWL_SOUP_TO_RIM_SCALE - 1;
-    const rimBandX = Math.max(12, visual.hx * rimBandScale + 4);
-    const rimBandY = Math.max(10, visual.hy * rimBandScale + 4);
+    const rimBandX = Math.max(10, visual.hx * 0.055 + 4);
+    const rimBandY = Math.max(9, visual.hy * 0.055 + 4);
     return {
       hx: Math.max(48, visual.hx - rimBandX),
       hy: Math.max(44, visual.hy - rimBandY),

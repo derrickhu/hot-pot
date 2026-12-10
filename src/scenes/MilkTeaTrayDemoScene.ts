@@ -21,6 +21,7 @@ import {
   MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS,
   readMilkTeaShopProgress,
 } from '@/game/MilkTeaShopProgress';
+import { getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
 import { settleMilkTeaShopRound, type MilkTeaShopRoundRewardResult } from '@/game/MilkTeaShopRewards';
 import { getCoinBalance, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
@@ -879,27 +880,32 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private mountShopInfoReward(card: PIXI.Container, coins: number, cardH: number): void {
+    const synergy = getMilkTeaShopMenuSynergy();
+    const totalCoins = coins + synergy.totalBonusCoins;
     const row = new PIXI.Container();
     row.position.set(0, cardH * 0.22);
     card.addChild(row);
 
-    const coin = createCoinIcon(16);
-    coin.position.set(-52, 0);
-    row.addChild(coin);
-
-    const reward = new PIXI.Text(`本级奖励  +${coins}`, {
+    const rewardLabel = synergy.totalBonusCoins > 0
+      ? `单局收益 +${totalCoins} (图鉴加成+${synergy.totalBonusCoins})`
+      : `本级奖励  +${coins}`;
+    const reward = new PIXI.Text(rewardLabel, {
       fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 18,
+      fontSize: synergy.totalBonusCoins > 0 ? 15 : 18,
       fill: 0x7b4b23,
       fontWeight: '900',
       stroke: 0xffffff,
       strokeThickness: 3,
       lineJoin: 'round',
     });
-    reward.anchor.set(0, 0.5);
+    reward.anchor.set(0.5, 0.5);
     reward.resolution = 2;
-    reward.position.set(-28, 0);
+    reward.position.set(12, 0);
     row.addChild(reward);
+
+    const coin = createCoinIcon(15);
+    coin.position.set(-reward.width / 2 - 4, 0);
+    row.addChild(coin);
   }
 
   private hideShopInfoPopup(): void {
@@ -3083,12 +3089,18 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private mountClearResultContent(card: PIXI.Container, result: MilkTeaShopRoundRewardResult): void {
     const coinIcon = createCoinIcon(42);
-    coinIcon.position.set(-112, 16);
+    coinIcon.position.set(-112, 8);
     card.addChild(coinIcon);
     const coinText = this.createResultText(`金币 +${result.coins}`, 34, 0xd06a10);
     coinText.anchor.set(0, 0.5);
-    coinText.position.set(-62, 16);
+    coinText.position.set(-62, 8);
     card.addChild(coinText);
+
+    if (result.synergyBonusCoins > 0) {
+      const bonusNote = this.createResultText(`鲜果与冰饮图鉴口碑加成 +${result.synergyBonusCoins}`, 19, 0x9b5a22, 2);
+      bonusNote.position.set(0, 48);
+      card.addChild(bonusNote);
+    }
 
     const nextLevelDef = getMilkTeaShopLevelDef(result.state.shopLevel);
     if (nextLevelDef.clearsToNext > 0) {
@@ -3101,26 +3113,29 @@ export class MilkTeaTrayDemoScene implements Scene {
         { text: `${targetLevel}`, fontSize: 36, fill: 0xd06a10 },
         { text: '级', fontSize: 27, fill: 0x7a421d },
       ]);
-      hint.position.set(0, 92);
+      hint.position.set(0, 98);
       card.addChild(hint);
     } else {
       const hintText = this.createResultText('已达到最高等级', 30, 0x7a421d);
-      hintText.position.set(0, 92);
+      hintText.position.set(0, 98);
       card.addChild(hintText);
     }
   }
 
   private mountLevelUpResultContent(card: PIXI.Container, result: MilkTeaShopRoundRewardResult): void {
     const levelText = this.createResultText(`Lv.${result.previousLevel} → Lv.${result.state.shopLevel}`, 32, 0x8a4217);
-    levelText.position.set(0, -56);
+    levelText.position.set(0, -58);
     card.addChild(levelText);
 
     const coinIcon = createCoinIcon(34);
-    coinIcon.position.set(-96, 8);
+    coinIcon.position.set(-96, 2);
     card.addChild(coinIcon);
-    const coinText = this.createResultText(`金币 +${result.coins}`, 28, 0xd06a10);
+    const coinLabel = result.synergyBonusCoins > 0
+      ? `金币 +${result.coins} (图鉴+${result.synergyBonusCoins})`
+      : `金币 +${result.coins}`;
+    const coinText = this.createResultText(coinLabel, result.synergyBonusCoins > 0 ? 23 : 28, 0xd06a10);
     coinText.anchor.set(0, 0.5);
-    coinText.position.set(-52, 8);
+    coinText.position.set(-52, 2);
     card.addChild(coinText);
 
     const previousDef = getMilkTeaShopLevelDef(result.previousLevel);

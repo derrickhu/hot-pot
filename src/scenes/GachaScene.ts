@@ -4,7 +4,7 @@ import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
-import { pullGachaOnce, type GachaPullResult } from '@/game/GachaState';
+import { getGachaPullsUntilRare, pullGachaOnce, type GachaPullResult } from '@/game/GachaState';
 import { addCoins, getCoinBalance } from '@/game/Wallet';
 import {
   CoinBar,
@@ -155,8 +155,8 @@ export class GachaScene implements Scene {
     this.pullButtonCostText.anchor.set(0, 0.5);
     this.pullButtonCostText.resolution = 2;
 
-    this.pullHintText = new PIXI.Text('金币通过果切挑战获得', {
-      fontSize: 22,
+    this.pullHintText = new PIXI.Text('再抽 10 次必得超值大礼包 · 闯关/果茶店/果切均产金币', {
+      fontSize: 20,
       fill: 0x9c5a24,
       fontWeight: '900',
       stroke: 0xfff1d0,
@@ -949,7 +949,7 @@ export class GachaScene implements Scene {
   private showInsufficientCoinsToast(): void {
     const W = Game.logicWidth;
     const H = Game.logicHeight;
-    const toast = new PIXI.Text('金币不足，先去果切挑战赚金币', {
+    const toast = new PIXI.Text('金币不足，闯关/每日限定/果茶店/果切均可赚金币', {
       fontSize: 24,
       fill: 0xfff1d0,
       fontWeight: '900',
@@ -1321,6 +1321,11 @@ export class GachaScene implements Scene {
 
   private refreshBalance(): void {
     this.coinBar.refresh();
+    const remain = getGachaPullsUntilRare();
+    this.pullHintText.text =
+      remain <= 1
+        ? '下一抽必得超值大礼包！ · 闯关/果茶店/果切均产金币'
+        : `再抽 ${remain} 次必得超值大礼包 · 闯关/果茶店/果切均产金币`;
   }
 
   private updateAnimation(delta: number): void {

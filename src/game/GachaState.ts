@@ -1,4 +1,9 @@
-import { GACHA_PULL_COST, GACHA_REWARD_POOL, type GachaReward } from '@/config/economy';
+import {
+  GACHA_PITY_THRESHOLD,
+  GACHA_PULL_COST,
+  GACHA_REWARD_POOL,
+  type GachaReward,
+} from '@/config/economy';
 import { GACHA_STATE_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
 import { addFruitSliceTools, type FruitSliceInventoryToolKind } from '@/game/FruitSliceToolInventory';
@@ -7,6 +12,7 @@ import { spendCoins } from '@/game/Wallet';
 
 export interface GachaState {
   totalPulls: number;
+  pullsSinceRare: number;
   lastRewardId: string;
   lastRewardAt: number;
 }
@@ -15,31 +21,44 @@ export interface GachaPullResult {
   ok: boolean;
   reason?: 'notEnoughCoins';
   reward?: GachaReward;
+  pityTriggered?: boolean;
+  pullsUntilRare: number;
   balance: number;
   totalPulls: number;
 }
 
 const DEFAULT_STATE: GachaState = {
   totalPulls: 0,
+  pullsSinceRare: 0,
   lastRewardId: '',
   lastRewardAt: 0,
 };
 
+export function getGachaPullsUntilRare(): number {
+  const state = readGachaState();
+  return Math.max(1, GACHA_PITY_THRESHOLD - state.pullsSinceRare);
+}
+
 export function pullGachaOnce(): GachaPullResult {
+  const current = readGachaState();
   const spent = spendCoins(GACHA_PULL_COST);
   if (!spent.ok) {
     return {
       ok: false,
       reason: 'notEnoughCoins',
+      pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - current.pullsSinceRare),
       balance: spent.state.coins,
-      totalPulls: readGachaState().totalPulls,
+      totalPulls: current.totalPulls,
     };
   }
-  const reward = rollGachaReward();
+  const forceRare = current.pullsSinceRare + 1 >= GACHA_PITY_THRESHOLD;
+  const reward = rollGachaReward(forceRare);
   grantGachaReward(reward);
-  const state = readGachaState();
-  const next = {
-    totalPulls: state.totalPulls + 1,
+  const hitRare = Boolean(reward.isRare || reward.kind === 'bundle');
+  const nextPullsSinceRare = hitRare ? 0 : current.pullsSinceRare + 1;
+  const next: GachaState = {
+    totalPulls: current.totalPulls + 1,
+    pullsSinceRare: nextPullsSinceRare,
     lastRewardId: reward.id,
     lastRewardAt: Date.now(),
   };
@@ -47,29 +66,35 @@ export function pullGachaOnce(): GachaPullResult {
   return {
     ok: true,
     reward,
+    pityTriggered: forceRare && hitRare,
+    pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - nextPullsSinceRare),
     balance: spent.state.coins,
     totalPulls: next.totalPulls,
   };
 }
 
 export function readGachaState(): GachaState {
-  return normalizeState(PersistService.readJSON<Partial<GachaState>>(GACHA_STATE_KEY) || {});
+  return normalizeState(PersistService.readJSON<Partial<GachaState>>(GACHA_STATE_KEY) || DEFAULT_STATE);
 }
 
 function writeGachaState(next: GachaState): void {
   PersistService.writeJSON(GACHA_STATE_KEY, normalizeState(next));
 }
 
-function rollGachaReward(): GachaReward {
-  const totalWeight = GACHA_REWARD_POOL.reduce((sum, reward) => sum + Math.max(0, reward.weight), 0);
+function rollGachaReward(forceRare = false): GachaReward {
+  const candidates = forceRare
+    ? GACHA_REWARD_POOL.filter((reward) => reward.isRare || reward.kind === 'bundle')
+    : GACHA_REWARD_POOL;
+  const pool = candidates.length > 0 ? candidates : GACHA_REWARD_POOL;
+  const totalWeight = pool.reduce((sum, reward) => sum + Math.max(0, reward.weight), 0);
   let ticket = Math.random() * Math.max(1, totalWeight);
-  for (const reward of GACHA_REWARD_POOL) {
+  for (const reward of pool) {
     ticket -= Math.max(0, reward.weight);
     if (ticket <= 0) {
       return reward;
     }
   }
-  return GACHA_REWARD_POOL[GACHA_REWARD_POOL.length - 1]!;
+  return pool[pool.length - 1]!;
 }
 
 function grantGachaReward(reward: GachaReward): void {
@@ -109,6 +134,7 @@ function grantGachaReward(reward: GachaReward): void {
 function normalizeState(input: Partial<GachaState>): GachaState {
   return {
     totalPulls: normalizeCount(input.totalPulls),
+    pullsSinceRare: Math.min(GACHA_PITY_THRESHOLD - 1, normalizeCount(input.pullsSinceRare)),
     lastRewardId: typeof input.lastRewardId === 'string' ? input.lastRewardId : '',
     lastRewardAt: normalizeCount(input.lastRewardAt),
   };

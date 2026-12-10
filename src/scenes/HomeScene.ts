@@ -5,10 +5,25 @@ import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
 import { BOWL_LEVEL_COUNT } from '@/config/bowlLevels';
+import { getMasterChallengeDef, getMasterTourStage, isMasterTourUnlocked } from '@/config/masterChallenge';
 import { MILK_TEA_DEMO_ENTRY_ENABLED } from '@/config/featureFlags';
 import { getDailyLimitedLevelForDate } from '@/config/dailyLimitedLevels';
 import type { LevelMilestoneGiftDef } from '@/config/levelMilestoneGifts';
-import { getBowlLevelIndex, getMaxUnlockedBowlBadgeLevelNumber, markBowlProgressStarted } from '@/game/BowlProgress';
+import {
+  getBowlClearStreak,
+  getBowlLevelIndex,
+  getMaxUnlockedBowlBadgeLevelNumber,
+  getMaxUnlockedBowlLevelIndex,
+  markBowlProgressStarted,
+} from '@/game/BowlProgress';
+import { hasClaimableCatalogMilestone } from '@/game/CatalogRewardState';
+import { getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
+import {
+  hasAnyClaimableDailyActivity,
+  markDailyActivityAutoPoppedToday,
+  shouldAutoPopupDailyActivityToday,
+} from '@/game/DailyActivityState';
+import { PersistService } from '@/core/PersistService';
 import {
   claimLevelMilestoneGift,
   getActiveHomeLevelMilestoneGift,
@@ -25,6 +40,7 @@ import { HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID } from '@/config/homeMilestoneG
 import { showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
 import { preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
+import { DailyActivityOverlay } from '@/gameobjects/DailyActivityOverlay';
 import { GameClubWelfareOverlay } from '@/gameobjects/GameClubWelfareOverlay';
 import { SettingsPauseOverlay } from '@/gameobjects/SettingsPauseOverlay';
 import { openLeaderboard } from '@/scenes/LeaderboardScene';
@@ -58,14 +74,19 @@ const LEVEL_MILESTONE_GIFT_DISPLAY_H = 132;
 const HOME_MILESTONE_GIFT_SCREEN_X = 62;
 const HOME_MILESTONE_GIFT_SCREEN_Y_OFFSET = 308;
 
-/** 关卡药丸贴图目标逻辑宽度（与历史实现一致） */
+/** 主玩法入口适当放大，拉开与副玩法按钮的主次视觉层级 */
 function homePlayEntryTargetWidth(): number {
-  return homeModeEntryTargetWidth();
+  return Math.min(586, Game.logicWidth * 0.78);
 }
 
 function homeModeEntryTargetWidth(): number {
-  return Math.min(540, Game.logicWidth * 0.72);
+  return Math.min(508, Game.logicWidth * 0.678);
 }
+
+/** 副玩法渐进解锁门槛（老存档已有游玩记录时自动放行） */
+const UNLOCK_LEVEL_DAILY_LIMITED = 3;
+const UNLOCK_LEVEL_FRUIT_SLICE = 5;
+const UNLOCK_LEVEL_MILK_TEA_SHOP = 8;
 
 /** 四个玩法入口之间的垂直间距 */
 const HOME_MODE_ENTRY_GAP = 16;
@@ -133,8 +154,15 @@ export class HomeScene implements Scene {
   private activeLevelMilestoneGift: LevelMilestoneGiftDef | null = null;
   private readonly homeMilestoneGiftPanel: HomeMilestoneGiftPanel;
   private readonly milestoneGiftRewardOverlay: MilestoneGiftRewardOverlay;
+  private readonly dailyActivityRoot = new PIXI.Container();
+  private readonly dailyActivityGlow = new PIXI.Graphics();
+  private readonly dailyActivityBadgeDot = new PIXI.Container();
+  private readonly dailyActivityOverlay: DailyActivityOverlay;
   private giftPulsePhase = 0;
   private giftPulseTicker: ((delta: number) => void) | null = null;
+  private playHeroPulsePhase = 0;
+  private playHeroPulseTicker: ((delta: number) => void) | null = null;
+  private readonly catalogBadgeDot = new PIXI.Container();
   private giftAdBusy = false;
   /** 果切无尽：暖色药丸贴图（字与图标在贴图内；无贴图时程序叠字兜底） */
   private readonly fruitSliceEntryRoot = new PIXI.Container();
@@ -192,6 +220,24 @@ export class HomeScene implements Scene {
         this.refreshLevelMilestoneGiftEntry();
       },
     });
+    this.dailyActivityOverlay = new DailyActivityOverlay(Game.logicWidth, Game.logicHeight, {
+      onRewardClaimed: (coinsGranted) => {
+        this.homeCoinBar.refresh();
+        if (coinsGranted > 0) {
+          this.homeCoinBar.bump();
+        }
+        this.refreshDailyActivityEntry();
+      },
+      onJumpToMode: (target) => {
+        if (target === 'bowl') {
+          void this.enterBowlWithLoading();
+        } else if (target === 'dailyLimited') {
+          void this.enterDailyLimitedWithLoading();
+        } else {
+          void this.enterMilkTeaDemoWithLoading();
+        }
+      },
+    });
     this.build();
   }
 
@@ -218,10 +264,23 @@ export class HomeScene implements Scene {
     this.refreshModeEntryTags();
     this.homeCoinBar.refresh();
     this.refreshLevelMilestoneGiftEntry();
+    this.refreshDailyActivityEntry();
     this.refreshModeEntryTags();
+    this.refreshCatalogRedDot();
+    this.startPlayHeroPulse();
     this.layoutHomeMainColumn();
     this.scheduleHomeTimer(() => this.gameClubWelfareOverlay.layout(), 0);
     this.scheduleHomeTimer(() => this.gameClubWelfareOverlay.layout(), 160);
+    this.scheduleHomeTimer(() => {
+      if (
+        shouldAutoPopupDailyActivityToday()
+        && !this.homeMilestoneGiftPanel.root.visible
+        && !this.settingsOverlay.visible
+      ) {
+        markDailyActivityAutoPoppedToday();
+        this.openDailyActivityModal();
+      }
+    }, 260);
     // 主页空闲时预热好友榜子域沙箱，把 ~100-500ms 的冷启动藏在 home 阶段，
     // 等玩家点开排行榜并切到好友榜 tab 时少等一截。失败完全静默。
     warmupFriendRankContext();
@@ -250,27 +309,133 @@ export class HomeScene implements Scene {
   onExit(): void {
     this.gameClubWelfareOverlay.close();
     this.stopLevelMilestoneGiftPulse();
+    this.stopPlayHeroPulse();
     this.homeMilestoneGiftPanel.hide();
     this.milestoneGiftRewardOverlay.hide();
+    this.dailyActivityOverlay.close();
     this.clearAllHomeTimers();
   }
 
+  private startPlayHeroPulse(): void {
+    if (this.playHeroPulseTicker) {
+      return;
+    }
+    this.playHeroPulsePhase = 0;
+    const tick = (delta: number): void => {
+      this.playHeroPulsePhase += delta / 60;
+      const s = 1 + Math.sin(this.playHeroPulsePhase * 2.5) * 0.014;
+      this.playEntryRoot.scale.set(s);
+    };
+    this.playHeroPulseTicker = tick;
+    Game.ticker.add(tick);
+  }
+
+  private stopPlayHeroPulse(): void {
+    if (this.playHeroPulseTicker) {
+      Game.ticker.remove(this.playHeroPulseTicker);
+      this.playHeroPulseTicker = null;
+    }
+    this.playEntryRoot.scale.set(1);
+  }
+
+  private highestReachedBowlLevel(): number {
+    return Math.max(1, getMaxUnlockedBowlLevelIndex() + 1, getMaxUnlockedBowlBadgeLevelNumber());
+  }
+
+  private isDailyLimitedModeUnlocked(): boolean {
+    if (this.highestReachedBowlLevel() >= UNLOCK_LEVEL_DAILY_LIMITED) {
+      return true;
+    }
+    const reward = PersistService.readJSON<{ claimedRecipeDateByTheme?: Record<string, string> }>(
+      'hot_pot_daily_limited_reward_v1',
+    );
+    return Boolean(reward?.claimedRecipeDateByTheme && Object.keys(reward.claimedRecipeDateByTheme).length > 0);
+  }
+
+  private isFruitSliceModeUnlocked(): boolean {
+    return this.highestReachedBowlLevel() >= UNLOCK_LEVEL_FRUIT_SLICE || getFruitSliceBestScore() > 0;
+  }
+
+  private isMilkTeaModeUnlocked(): boolean {
+    const progress = readMilkTeaShopProgress();
+    return this.highestReachedBowlLevel() >= UNLOCK_LEVEL_MILK_TEA_SHOP || progress.totalClears > 0;
+  }
+
+  private bouncePlayHeroCta(): void {
+    let elapsed = 0;
+    const dur = 0.34;
+    const tick = (): void => {
+      elapsed += Game.ticker.deltaMS / 1000;
+      const t = Math.min(1, elapsed / dur);
+      const pop = 1 + Math.sin(t * Math.PI * 2) * 0.06 * (1 - t);
+      this.playEntryRoot.scale.set(pop);
+      if (t >= 1) {
+        Game.ticker.remove(tick);
+      }
+    };
+    Game.ticker.add(tick);
+  }
+
+  private refreshCatalogRedDot(): void {
+    const bookSlot = this.homeFooterSlots[0];
+    if (!bookSlot) {
+      return;
+    }
+    if (!this.catalogBadgeDot.parent) {
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0xff3b30, 1);
+      bg.lineStyle(3, 0xffffff, 1);
+      bg.drawCircle(0, 0, 14);
+      bg.endFill();
+      const ex = new PIXI.Text('!', {
+        fontSize: 18,
+        fill: 0xffffff,
+        fontWeight: '900',
+      });
+      ex.anchor.set(0.5);
+      this.catalogBadgeDot.addChild(bg, ex);
+      this.catalogBadgeDot.position.set(34, -44);
+      this.catalogBadgeDot.eventMode = 'none';
+      bookSlot.addChild(this.catalogBadgeDot);
+    }
+    this.catalogBadgeDot.visible = hasClaimableCatalogMilestone();
+  }
+
   private refreshPlayEntryTitle(): void {
-    this.playEntryTitle.text = this.isAllBowlLevelsCleared() ? '已通关' : `第${getBowlLevelIndex() + 1}关`;
+    this.playEntryTitle.text = isMasterTourUnlocked()
+      ? `大师${getMasterTourStage()}战`
+      : `第${getBowlLevelIndex() + 1}关`;
   }
 
   private refreshMilkTeaEntryTitle(): void {
     if (!MILK_TEA_DEMO_ENTRY_ENABLED || !this.milkTeaDemoEntryTitle || !this.milkTeaDemoEntrySubTitle) {
       return;
     }
+    const unlocked = this.isMilkTeaModeUnlocked();
+    this.milkTeaDemoEntryRoot.alpha = unlocked ? 1 : 0.82;
     const progress = readMilkTeaShopProgress();
+    const synergy = getMilkTeaShopMenuSynergy();
     this.milkTeaDemoEntryTitle.text = '果茶店';
-    this.milkTeaDemoEntrySubTitle.text = `Lv.${progress.shopLevel} 已通关 ${progress.totalClears} 局`;
+    this.milkTeaDemoEntrySubTitle.text = unlocked
+      ? `Lv.${progress.shopLevel} 已通关 ${progress.totalClears} 局`
+      : `通关第${UNLOCK_LEVEL_MILK_TEA_SHOP}关解锁`;
+    if (!unlocked) {
+      this.updateModeEntryTag(
+        this.milkTeaDemoEntryTag,
+        [{ text: `第${UNLOCK_LEVEL_MILK_TEA_SHOP}关解锁`, color: 0x7c5a3a }],
+        0xf5eee4,
+        0xb39c82,
+      );
+      return;
+    }
+    const synergySuffix = synergy.totalBonusCoins > 0
+      ? [{ text: ` · 图鉴+${synergy.totalBonusCoins}币`, color: 0xd95818 }]
+      : [{ text: ` · 已通${progress.totalClears}局`, color: 0xb8661d }];
     this.updateModeEntryTag(
       this.milkTeaDemoEntryTag,
       [
         { text: `Lv.${progress.shopLevel}`, color: 0x8a4217 },
-        { text: ` · 已通关 ${progress.totalClears} 局`, color: 0xb8661d },
+        ...synergySuffix,
       ],
       0xfff5df,
       0xc8782f,
@@ -278,36 +443,66 @@ export class HomeScene implements Scene {
   }
 
   private refreshModeEntryTags(): void {
-    if (this.isAllBowlLevelsCleared()) {
+    const streak = getBowlClearStreak();
+    const streakSuffix = streak >= 2 ? [{ text: ` · ${streak}连胜`, color: 0xe64818 }] : [];
+    if (isMasterTourUnlocked()) {
+      const masterDef = getMasterChallengeDef(getMasterTourStage());
       this.updateModeEntryTag(this.playEntryTag, [
-        { text: '已通关', color: 0xf08a18 },
-        { text: ' · 敬请期待', color: 0x2f681b },
-      ], 0xf7fff1, 0x4c9e2d);
+        { text: `大师第${masterDef.masterStage}战`, color: 0xd96b12 },
+        { text: ` · ${masterDef.affixName}`, color: 0x2f681b },
+        ...streakSuffix,
+      ], 0xfff8e6, 0xe09624);
     } else {
       this.updateModeEntryTag(this.playEntryTag, [
         { text: '第', color: 0x2f681b },
         { text: `${getBowlLevelIndex() + 1}`, color: 0xf08a18 },
         { text: '关', color: 0x2f681b },
+        ...streakSuffix,
       ], 0xf7fff1, 0x4c9e2d);
     }
-    this.updateModeEntryTag(
-      this.dailyLimitedEntryTag,
-      [
-        { text: '今日饮品：', color: 0x185a86 },
-        { text: getDailyLimitedLevelForDate().drinkName, color: 0xe95b2f },
-      ],
-      0xf1fbff,
-      0x278fd0,
-    );
-    this.updateModeEntryTag(
-      this.fruitSliceEntryTag,
-      [
-        { text: '当前最高分：', color: 0x8a3d10 },
-        { text: `${getFruitSliceBestScore()}`, color: 0xe83324 },
-      ],
-      0xfff5df,
-      0xf08a1b,
-    );
+
+    const dailyUnlocked = this.isDailyLimitedModeUnlocked();
+    this.dailyLimitedEntryRoot.alpha = dailyUnlocked ? 1 : 0.82;
+    if (dailyUnlocked) {
+      this.updateModeEntryTag(
+        this.dailyLimitedEntryTag,
+        [
+          { text: '今日饮品：', color: 0x185a86 },
+          { text: getDailyLimitedLevelForDate().drinkName, color: 0xe95b2f },
+        ],
+        0xf1fbff,
+        0x278fd0,
+      );
+    } else {
+      this.updateModeEntryTag(
+        this.dailyLimitedEntryTag,
+        [{ text: `第${UNLOCK_LEVEL_DAILY_LIMITED}关解锁`, color: 0x5c7285 }],
+        0xeef5fa,
+        0x8aa8bf,
+      );
+    }
+
+    const sliceUnlocked = this.isFruitSliceModeUnlocked();
+    this.fruitSliceEntryRoot.alpha = sliceUnlocked ? 1 : 0.82;
+    if (sliceUnlocked) {
+      this.updateModeEntryTag(
+        this.fruitSliceEntryTag,
+        [
+          { text: '当前最高分：', color: 0x8a3d10 },
+          { text: `${getFruitSliceBestScore()}`, color: 0xe83324 },
+        ],
+        0xfff5df,
+        0xf08a1b,
+      );
+    } else {
+      this.updateModeEntryTag(
+        this.fruitSliceEntryTag,
+        [{ text: `第${UNLOCK_LEVEL_FRUIT_SLICE}关解锁`, color: 0x806248 }],
+        0xf7efe4,
+        0xbda082,
+      );
+    }
+    this.refreshMilkTeaEntryTitle();
   }
 
   private isAllBowlLevelsCleared(): boolean {
@@ -435,6 +630,108 @@ export class HomeScene implements Scene {
       HOME_MILESTONE_GIFT_SCREEN_X,
       Math.round(Game.safeTop + HOME_MILESTONE_GIFT_SCREEN_Y_OFFSET),
     );
+  }
+
+  private buildDailyActivityEntry(): void {
+    this.dailyActivityRoot.eventMode = 'static';
+    this.dailyActivityRoot.cursor = 'pointer';
+    this.dailyActivityRoot.zIndex = 8;
+    this.dailyActivityRoot.hitArea = new PIXI.Rectangle(-54, -52, 108, 114);
+    this.dailyActivityRoot.addChild(this.dailyActivityGlow);
+
+    // 暖色日历礼盒徽章
+    const icon = new PIXI.Graphics();
+    icon.beginFill(0x522a14, 0.24);
+    icon.drawRoundedRect(-36, -30, 76, 68, 18);
+    icon.endFill();
+    icon.beginFill(0xfff7e2, 1);
+    icon.lineStyle(4, 0x8b441b, 1);
+    icon.drawRoundedRect(-38, -34, 76, 68, 18);
+    icon.endFill();
+    icon.beginFill(0xff7838, 1);
+    icon.lineStyle(3, 0x8b441b, 1);
+    icon.drawRoundedRect(-38, -34, 76, 24, 14);
+    icon.endFill();
+    // 日历双扣环
+    icon.lineStyle(0);
+    icon.beginFill(0xffdf78, 1);
+    icon.drawRoundedRect(-20, -41, 8, 14, 4);
+    icon.drawRoundedRect(12, -41, 8, 14, 4);
+    icon.endFill();
+    // 中心星币徽记
+    icon.beginFill(0xffb830, 1);
+    icon.lineStyle(2.5, 0xc76b12, 1);
+    icon.drawCircle(0, 8, 15);
+    icon.endFill();
+    icon.lineStyle(0);
+    icon.beginFill(0xfff5b8, 1);
+    this.drawTinyStar(icon, 0, 8, 5, 9, 4.5);
+    icon.endFill();
+    this.dailyActivityRoot.addChild(icon);
+
+    const hint = new PIXI.Text('签到任务', {
+      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
+      fontSize: 17,
+      fill: 0xfff4c2,
+      fontWeight: '900',
+      stroke: 0x7a2f14,
+      strokeThickness: 5,
+      lineJoin: 'round',
+    });
+    hint.anchor.set(0.5, 0);
+    hint.position.set(0, 36);
+    hint.resolution = 2;
+    this.dailyActivityRoot.addChild(hint);
+
+    const dotBg = new PIXI.Graphics();
+    dotBg.beginFill(0xff3b30, 1);
+    dotBg.lineStyle(3, 0xffffff, 1);
+    dotBg.drawCircle(0, 0, 14);
+    dotBg.endFill();
+    const dotEx = new PIXI.Text('!', {
+      fontSize: 18,
+      fill: 0xffffff,
+      fontWeight: '900',
+    });
+    dotEx.anchor.set(0.5);
+    this.dailyActivityBadgeDot.addChild(dotBg, dotEx);
+    this.dailyActivityBadgeDot.position.set(34, -30);
+    this.dailyActivityRoot.addChild(this.dailyActivityBadgeDot);
+
+    this.dailyActivityRoot.on('pointertap', (event) => {
+      event.stopPropagation();
+      AudioManager.playButtonSound();
+      this.openDailyActivityModal();
+    });
+    this.refreshDailyActivityEntry();
+  }
+
+  private layoutDailyActivityEntry(): void {
+    this.dailyActivityRoot.position.set(
+      Game.logicWidth - 66,
+      Math.round(Game.safeTop + HOME_MILESTONE_GIFT_SCREEN_Y_OFFSET),
+    );
+  }
+
+  private refreshDailyActivityEntry(): void {
+    const claimable = hasAnyClaimableDailyActivity();
+    this.dailyActivityBadgeDot.visible = claimable;
+    this.dailyActivityGlow.clear();
+    if (claimable) {
+      this.dailyActivityGlow.beginFill(0xffe566, 0.52);
+      this.dailyActivityGlow.drawCircle(0, 0, 58);
+      this.dailyActivityGlow.endFill();
+    }
+  }
+
+  private openDailyActivityModal(): void {
+    this.gameClubWelfareOverlay.close();
+    this.dailyActivityOverlay.open();
+    void preloadGachaRewardIconTextures()
+      .then(() => {
+        this.dailyActivityOverlay.refreshIcons();
+      })
+      .catch(() => {});
   }
 
   private refreshLevelMilestoneGiftEntry(): void {
@@ -653,6 +950,7 @@ export class HomeScene implements Scene {
     this.homeCoinBar.refreshIcon();
     this.refreshModeEntryTags();
     this.layoutHomeMainColumn();
+    this.refreshCatalogRedDot();
   }
 
   /** 字标：顶栏下缘与主按钮上缘之间居中，宽约屏 68% */
@@ -949,6 +1247,7 @@ export class HomeScene implements Scene {
     this.playEntryRoot.position.set(W / 2, playY);
     this.positionModeEntryTag(this.playEntryTag, homePlayEntryTargetWidth(), playHalf, 0);
     this.layoutLevelMilestoneGiftEntry();
+    this.layoutDailyActivityEntry();
     const dailyY = playY + playHalf + gap + dailyHalf;
     this.dailyLimitedEntryRoot.position.set(W / 2, dailyY);
     this.positionModeEntryTag(this.dailyLimitedEntryTag, homeModeEntryTargetWidth(), dailyHalf, -6);
@@ -1038,6 +1337,7 @@ export class HomeScene implements Scene {
       );
     }
     this.layoutHomeMainColumn();
+    this.refreshCatalogRedDot();
   }
 
   private build(): void {
@@ -1106,10 +1406,14 @@ export class HomeScene implements Scene {
       void this.enterBowlWithLoading();
     });
     this.buildLevelMilestoneGiftEntry();
+    this.buildDailyActivityEntry();
     this.levelMilestoneGiftRoot.zIndex = 8;
     this.container.addChild(this.playEntryRoot);
     this.container.addChild(this.levelMilestoneGiftRoot);
+    this.container.addChild(this.dailyActivityRoot);
 
+    this.dailyActivityOverlay.zIndex = 19950;
+    this.container.addChild(this.dailyActivityOverlay);
     this.homeMilestoneGiftPanel.root.zIndex = 19990;
     this.container.addChild(this.homeMilestoneGiftPanel.root);
     this.milestoneGiftRewardOverlay.root.zIndex = 20000;
@@ -1366,11 +1670,6 @@ export class HomeScene implements Scene {
     if (this.enteringBowl) {
       return;
     }
-    if (this.isAllBowlLevelsCleared()) {
-      const api = typeof wx !== 'undefined' ? wx : null;
-      api?.showToast?.({ title: '已通关，请期待后续关卡', icon: 'none' });
-      return;
-    }
     this.enteringBowl = true;
     this.gameClubWelfareOverlay.close();
     const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
@@ -1397,6 +1696,11 @@ export class HomeScene implements Scene {
   }
 
   private async enterFruitSliceWithLoading(): Promise<void> {
+    if (!this.isFruitSliceModeUnlocked()) {
+      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_FRUIT_SLICE}关即可解锁果切挑战！`);
+      this.bouncePlayHeroCta();
+      return;
+    }
     if (this.enteringFruitSlice) {
       return;
     }
@@ -1430,6 +1734,11 @@ export class HomeScene implements Scene {
   }
 
   private async enterDailyLimitedWithLoading(): Promise<void> {
+    if (!this.isDailyLimitedModeUnlocked()) {
+      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_DAILY_LIMITED}关即可解锁每日限定！`);
+      this.bouncePlayHeroCta();
+      return;
+    }
     if (this.enteringDailyLimited) {
       return;
     }
@@ -1466,6 +1775,11 @@ export class HomeScene implements Scene {
 
   private async enterMilkTeaDemoWithLoading(): Promise<void> {
     if (!MILK_TEA_DEMO_ENTRY_ENABLED) {
+      return;
+    }
+    if (!this.isMilkTeaModeUnlocked()) {
+      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_MILK_TEA_SHOP}关即可解锁果茶店！`);
+      this.bouncePlayHeroCta();
       return;
     }
     if (this.enteringMilkTeaDemo) {

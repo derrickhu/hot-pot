@@ -16,6 +16,7 @@ import { PersistService } from '@/core/PersistService';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
+import { recordDailySideModePlay } from '@/game/DailyActivityState';
 import { addCoins, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import { BOWL_COMMON_MODAL_PANEL_ASSET, BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY } from '@/gameobjects/BowlMechanicIntroOverlay';
@@ -752,7 +753,8 @@ export class DailyLimitedScene implements Scene {
     const stackCards: FruitId[] = [];
 
     for (const target of this.level.targets) {
-      for (let i = 0; i < target.cardCopies; i += 1) {
+      const effectiveCopies = Math.max(target.cardCopies, target.requiredCount + 6);
+      for (let i = 0; i < effectiveCopies; i += 1) {
         stackCards.push(target.fruitId);
       }
     }
@@ -1347,38 +1349,67 @@ export class DailyLimitedScene implements Scene {
   private createCardView(card: CardState, clickable: boolean): PIXI.Container {
     const root = new PIXI.Container();
     const shouldHintTarget = clickable && this.isTargetFruit(card.fruitId);
+    const cornerR = 11;
 
     const lift = new PIXI.Graphics();
-    lift.beginFill(shouldHintTarget ? 0x63d85f : 0x31551d, shouldHintTarget ? 0.42 : 0.18);
-    lift.drawRoundedRect(1.5, 2.5, CARD_W - 1, CARD_H - 1, 8);
+    if (clickable) {
+      lift.beginFill(shouldHintTarget ? 0x4bc848 : 0x26485c, shouldHintTarget ? 0.44 : 0.24);
+      lift.drawRoundedRect(1.5, 4, CARD_W - 1, CARD_H - 1, cornerR);
+    } else {
+      lift.beginFill(0x3a6b88, 0.14);
+      lift.drawRoundedRect(1, 2, CARD_W - 1, CARD_H - 1, cornerR);
+    }
     lift.endFill();
     root.addChild(lift);
 
     const cardBg = new PIXI.Graphics();
-    cardBg.beginFill(shouldHintTarget ? 0xdfff9f : 0xfff8df, 1);
-    cardBg.lineStyle(shouldHintTarget ? 4 : 2, shouldHintTarget ? 0x2f9a35 : 0x4f8c2e, 1);
-    cardBg.drawRoundedRect(0.5, 0.5, CARD_W - 2, CARD_H - 2, 8);
-    cardBg.endFill();
-    cardBg.lineStyle(1, shouldHintTarget ? 0xf2ffe6 : 0xffffff, 0.75);
-    cardBg.moveTo(8, 6);
-    cardBg.lineTo(CARD_W - 8, 6);
-    cardBg.lineStyle(1, shouldHintTarget ? 0x7bcf51 : 0xd9d49b, 0.6);
-    cardBg.moveTo(8, CARD_H - 7);
-    cardBg.lineTo(CARD_W - 8, CARD_H - 7);
+    if (clickable) {
+      // 顶层可点牌：通透高光奶白/果绿立体圆角块，与下层冰雾压暗牌拉开清晰层次
+      cardBg.beginFill(shouldHintTarget ? 0xe7ffb3 : 0xfffef4, 1);
+      cardBg.lineStyle(shouldHintTarget ? 3.5 : 2.5, shouldHintTarget ? 0x2f9a35 : 0x4b8768, 1);
+      cardBg.drawRoundedRect(0.5, 0.5, CARD_W - 2, CARD_H - 3, cornerR);
+      cardBg.endFill();
+      cardBg.lineStyle(0);
+      cardBg.beginFill(0xffffff, 0.78);
+      cardBg.drawRoundedRect(5, 4, CARD_W - 11, 14, 6);
+      cardBg.endFill();
+      cardBg.beginFill(shouldHintTarget ? 0xb4eb75 : 0xe8dfc8, 0.55);
+      cardBg.drawRoundedRect(5, CARD_H - 10, CARD_W - 11, 5, 3);
+      cardBg.endFill();
+    } else {
+      // 下层被压住的牌：清凉冰晶浅蓝半雾化质感，消除白绿细框堆叠的“表格条形码感”
+      cardBg.beginFill(0xd7eef7, 0.96);
+      cardBg.lineStyle(1.8, 0x86b5cc, 0.88);
+      cardBg.drawRoundedRect(0.5, 0.5, CARD_W - 2, CARD_H - 2, cornerR);
+      cardBg.endFill();
+      cardBg.lineStyle(0);
+      cardBg.beginFill(0xf2fbff, 0.48);
+      cardBg.drawRoundedRect(5, 3, CARD_W - 11, 8, 4);
+      cardBg.endFill();
+    }
     root.addChild(cardBg);
 
     let hintGlow: PIXI.Graphics | null = null;
     if (shouldHintTarget) {
       const glow = new PIXI.Graphics();
       glow.lineStyle(3, 0xa6ff64, 0.96);
-      glow.drawRoundedRect(2.5, 2.5, CARD_W - 6, CARD_H - 6, 8);
+      glow.drawRoundedRect(2.5, 2.5, CARD_W - 6, CARD_H - 6, cornerR - 2);
       root.addChild(glow);
       hintGlow = glow;
     }
 
-    const icon = this.createFruitIcon(card.fruitId, 55);
-    icon.position.set(CARD_W / 2, CARD_H / 2 + 1);
+    const icon = this.createFruitIcon(card.fruitId, clickable ? 55 : 50);
+    icon.position.set(CARD_W / 2, CARD_H / 2 + (clickable ? 0 : 1));
+    icon.alpha = clickable ? 1 : 0.46;
     root.addChild(icon);
+
+    if (!clickable) {
+      const frostVeil = new PIXI.Graphics();
+      frostVeil.beginFill(0xcbe8f6, 0.28);
+      frostVeil.drawRoundedRect(2, 2, CARD_W - 5, CARD_H - 5, cornerR - 2);
+      frostVeil.endFill();
+      root.addChild(frostVeil);
+    }
 
     if (clickable) {
       root.eventMode = 'static';
@@ -1748,6 +1779,9 @@ export class DailyLimitedScene implements Scene {
   private finishRound(success: boolean, reason: DailyLimitedEndReason = success ? 'complete' : 'buffer_full'): void {
     this.roundEnded = true;
     this.exitBufferPanic();
+    if (reason !== 'back_home') {
+      recordDailySideModePlay();
+    }
     if (success) {
       if (!this.clearRewardGranted) {
         this.clearRewardGranted = true;

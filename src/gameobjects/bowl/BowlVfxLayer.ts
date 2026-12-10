@@ -79,6 +79,143 @@ export class BowlVfxLayer extends PIXI.Container {
     });
   }
 
+  /** 破水捞起水花动效：干净的暖金点击圈 + 手绘感破水飞溅弧与水滴（移除出戏的矢量简笔画木勺） */
+  playSpoonScoop(x: number, y: number, kind: BowlTapFeedbackKind): void {
+    if (kind === 'invalid') {
+      return;
+    }
+    const root = new PIXI.Container();
+    root.position.set(x, y);
+    root.zIndex = 55;
+    this.addChild(root);
+
+    const ringColor = kind === 'order' ? 0xffe478 : kind === 'frozen' ? 0xbcecff : 0xfff4d6;
+    const dropColor = kind === 'frozen' ? 0xd9f5ff : 0xfff8eb;
+
+    const tapRing = new PIXI.Graphics();
+    const splashArcs = new PIXI.Graphics();
+    root.addChild(tapRing, splashArcs);
+
+    const droplets: BurstParticle[] = [];
+    const baseAngle = Math.random() * Math.PI * 2;
+    for (let i = 0; i < 6; i += 1) {
+      const a = baseAngle + (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.35;
+      const dist = 26 + Math.random() * 26;
+      const drop = new PIXI.Graphics();
+      drop.beginFill(dropColor, 0.92);
+      drop.drawEllipse(0, 0, 4.2 + Math.random() * 1.8, 2.6 + Math.random() * 1.2);
+      drop.endFill();
+      drop.rotation = a;
+      root.addChild(drop);
+      droplets.push({
+        node: drop,
+        dx: Math.cos(a) * dist,
+        dy: Math.sin(a) * dist,
+        spin: (Math.random() - 0.5) * 0.12,
+      });
+    }
+
+    this.animate(0.32, (t) => {
+      const ease = this.easeOutCubic(t);
+      const fade = 1 - t;
+
+      // 中心暖金点击瞬闪环（类似参考视频捞起食材瞬间的清爽触控圈）
+      tapRing.clear();
+      const rRing = 14 + ease * 28;
+      tapRing.lineStyle({ width: Math.max(1.2, 5.2 * fade), color: ringColor, alpha: 0.92 * fade, cap: PIXI.LINE_CAP.ROUND });
+      tapRing.drawCircle(0, 0, rRing);
+
+      // 三段断续手绘破水弧
+      splashArcs.clear();
+      const rArc = 24 + ease * 34;
+      splashArcs.lineStyle({ width: Math.max(1, 3.8 * fade), color: dropColor, alpha: 0.85 * fade, cap: PIXI.LINE_CAP.ROUND });
+      for (let s = 0; s < 3; s += 1) {
+        const a0 = baseAngle + s * 2.08 + ease * 0.15;
+        const a1 = a0 + 0.82 - ease * 0.25;
+        for (let step = 0; step <= 6; step += 1) {
+          const a = a0 + ((a1 - a0) * step) / 6;
+          const px = Math.cos(a) * rArc;
+          const py = Math.sin(a) * rArc;
+          if (step === 0) {
+            splashArcs.moveTo(px, py);
+          } else {
+            splashArcs.lineTo(px, py);
+          }
+        }
+      }
+
+      for (const p of droplets) {
+        p.node.x = p.dx * ease;
+        p.node.y = p.dy * ease - Math.sin(t * Math.PI) * 14;
+        p.node.alpha = fade;
+        p.node.scale.set(0.65 + (1 - t) * 0.55);
+      }
+    }, () => {
+      root.removeFromParent();
+      root.destroy({ children: true });
+    });
+  }
+
+  /** 连续完成订单时的多巴胺连击横幅 + 可选连击金币飘字 */
+  playComboBanner(x: number, y: number, combo: number, bonusCoins = 0): void {
+    const root = new PIXI.Container();
+    root.position.set(x, y);
+    root.zIndex = 85;
+    this.addChild(root);
+
+    const sparks = this.buildSparks(root, Math.min(16, 6 + combo * 2), 0xffe46b, 26, 76);
+
+    const badge = new PIXI.Container();
+    const titlePrefix = combo >= 5 ? '神勺连捞' : combo >= 3 ? '暴爽连击' : '清爽连击';
+    const label = new PIXI.Text(`${titlePrefix} x${combo}!`, {
+      fontSize: combo >= 4 ? 30 : 26,
+      fill: combo >= 4 ? 0xfff38a : 0xffffff,
+      fontWeight: '900',
+      stroke: combo >= 4 ? 0xb53814 : 0x1c6b7a,
+      strokeThickness: 6,
+      lineJoin: 'round',
+    });
+    label.anchor.set(0.5);
+
+    const padX = 20;
+    const pillW = Math.ceil(label.width) + padX * 2;
+    const pillH = 44;
+    const pill = new PIXI.Graphics();
+    pill.beginFill(combo >= 4 ? 0xff7b29 : 0x2ec4b6, 0.94);
+    pill.lineStyle(3.5, 0xffffff, 0.95);
+    pill.drawRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
+    pill.endFill();
+    badge.addChild(pill, label);
+
+    if (bonusCoins > 0) {
+      const coinText = new PIXI.Text(`连击赏金 +${bonusCoins}币`, {
+        fontSize: 21,
+        fill: 0xffe869,
+        fontWeight: '900',
+        stroke: 0x6e320c,
+        strokeThickness: 5,
+        lineJoin: 'round',
+      });
+      coinText.anchor.set(0.5);
+      coinText.position.set(0, -36);
+      badge.addChild(coinText);
+    }
+
+    root.addChild(badge);
+
+    this.animate(0.95, (t) => {
+      const pop = t < 0.2 ? 0.5 + (t / 0.2) * 0.68 : t < 0.34 ? 1.18 - ((t - 0.2) / 0.14) * 0.18 : 1;
+      const fade = t < 0.68 ? 1 : 1 - (t - 0.68) / 0.32;
+      badge.scale.set(pop);
+      badge.y = -this.easeOutCubic(t) * 28;
+      badge.alpha = fade;
+      this.updateSparks(sparks, Math.min(1, t * 1.25));
+    }, () => {
+      root.removeFromParent();
+      root.destroy({ children: true });
+    });
+  }
+
   playPlateHit(x: number, y: number, color = 0xfff0a6): void {
     const root = new PIXI.Container();
     root.position.set(x, y);

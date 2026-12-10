@@ -33,6 +33,10 @@ export const FRUIT_SLICE_TOOL_INVENTORY_KEY = `${GAME_KEY}_fruit_slice_tool_inve
 export const GAME_CLUB_REWARD_KEY = `${GAME_KEY}_game_club_reward_v1`;
 export const LEVEL_MILESTONE_GIFT_STATE_KEY = `${GAME_KEY}_level_milestone_gift_v1`;
 export const MILK_TEA_SHOP_PROGRESS_KEY = `${GAME_KEY}_milk_tea_shop_progress_v1`;
+export const BOWL_SKIN_EQUIP_KEY = `${GAME_KEY}_bowl_skin_equip_v1`;
+export const CATALOG_MILESTONE_KEY = `${GAME_KEY}_catalog_milestone_v1`;
+export const DAILY_ACTIVITY_STATE_KEY = `${GAME_KEY}_daily_activity_v1`;
+export const MASTER_TOUR_STATE_KEY = `${GAME_KEY}_master_tour_v1`;
 export const LEVEL_PASS_RATE_CACHE_KEY = `${GAME_KEY}_level_pass_rates_v1`;
 /**
  * 玩家自己授权拿到的微信昵称 + 头像 URL；仅用于排行榜显示。
@@ -56,6 +60,10 @@ export const CLOUD_SYNC_ALLOWLIST = [
   GAME_CLUB_REWARD_KEY,
   LEVEL_MILESTONE_GIFT_STATE_KEY,
   MILK_TEA_SHOP_PROGRESS_KEY,
+  BOWL_SKIN_EQUIP_KEY,
+  CATALOG_MILESTONE_KEY,
+  DAILY_ACTIVITY_STATE_KEY,
+  MASTER_TOUR_STATE_KEY,
 ] as const;
 
 export const CLOUD_SYNC_EXCLUDE_KEYS = [

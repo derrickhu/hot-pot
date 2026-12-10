@@ -24,6 +24,7 @@ import { Haptics } from '@/core/Haptics';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { BowlTutorialOverlay } from '@/gameobjects/BowlTutorialOverlay';
+import { recordDailySideModePlay } from '@/game/DailyActivityState';
 import { settleFruitSliceCoinReward, type FruitSliceCoinRewardResult } from '@/game/FruitSliceCoinRewards';
 import { getFruitSliceBestScore, recordFruitSliceRun } from '@/game/FruitSliceProgress';
 import { consumeFruitSliceTool, getFruitSliceToolCount } from '@/game/FruitSliceToolInventory';
@@ -2735,6 +2736,9 @@ export class FruitSliceEndlessScene implements Scene {
       this.reviveUsed = true;
       failReason = 'abandon_revive';
     }
+    if (this.score > 0) {
+      recordDailySideModePlay();
+    }
     this.lastCoinReward = settleFruitSliceCoinReward(this.score);
     const isNewBest = this.score > 0 ? recordFruitSliceRun(this.score) : false;
     this.bestScore = getFruitSliceBestScore();
@@ -3466,8 +3470,61 @@ export class FruitSliceEndlessScene implements Scene {
     this.endOverlay = null;
   }
 
+  /** 底部果切刀快速上挑挥砍 + 银白弯月刀光残影，强化「果切」核心爽感 */
+  private playPipeKnifeSlash(targetX: number, targetY: number, fruitColor: number): void {
+    const slashRoot = new PIXI.Container();
+    slashRoot.position.set(targetX, targetY);
+    this.effectLayer.addChild(slashRoot);
+
+    const bladeArc = new PIXI.Graphics();
+    const innerArc = new PIXI.Graphics();
+    slashRoot.addChild(bladeArc, innerArc);
+
+    const layout = this.pipeBlockLayout();
+    const baseKnifeX = this.pipeStackCenterX();
+    const baseKnifeY = layout.knifeY;
+    const dir = this.matchCountThisRound % 2 === 0 ? 1 : -1;
+
+    let elapsed = 0;
+    const duration = 0.24;
+    const tick = (): void => {
+      elapsed += Game.ticker.deltaMS / 1000;
+      const t = Math.min(1, elapsed / duration);
+      const fade = 1 - t;
+      const sweep = Math.sin(t * Math.PI);
+
+      // 驱动底部横刀做一次利落的上挑横斩再复位
+      if (!this.pipeKnifeSprite.destroyed) {
+        this.pipeKnifeSprite.x = baseKnifeX + dir * sweep * 32;
+        this.pipeKnifeSprite.y = baseKnifeY - sweep * Math.min(54, Math.max(18, baseKnifeY - targetY) * 0.35);
+        this.pipeKnifeSprite.rotation = dir * sweep * 0.24;
+      }
+
+      bladeArc.clear();
+      bladeArc.lineStyle(12 * fade, fruitColor, 0.65 * fade);
+      bladeArc.arc(0, 18, 92 + t * 28, Math.PI * 1.12, Math.PI * 1.88, false);
+
+      innerArc.clear();
+      innerArc.lineStyle(6 * fade, 0xffffff, 0.96 * fade);
+      innerArc.arc(0, 18, 94 + t * 28, Math.PI * 1.08, Math.PI * 1.92, false);
+
+      if (t >= 1) {
+        this.removeTransientTicker(tick);
+        if (!this.pipeKnifeSprite.destroyed) {
+          this.pipeKnifeSprite.position.set(baseKnifeX, baseKnifeY);
+          this.pipeKnifeSprite.rotation = 0;
+        }
+        slashRoot.parent?.removeChild(slashRoot);
+        slashRoot.destroy({ children: true });
+      }
+    };
+    this.addTransientTicker(tick);
+  }
+
   private spawnSliceBurst(fruitId: FruitId, x: number, y: number): void {
     const fruitColor = FRUIT_MAP[fruitId]?.color ?? 0xffcc66;
+    this.playPipeKnifeSlash(x, y, fruitColor);
+    Haptics.medium();
     this.spawnShockwave(x, y, 0xffffff, 26, 136, 0.58);
     this.spawnShockwave(x, y, fruitColor, 18, 112, 0.74);
     this.spawnFlashDisk(x, y, 0xfff8c4, 62, 0.34);

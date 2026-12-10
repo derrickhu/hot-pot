@@ -1,4 +1,4 @@
-# 碗内底部三按钮：加菜牌 / 移除 / 打乱（一张雪碧图）
+# 碗内底部三按钮：加菜碟 / 移除 / 打乱（一张雪碧图）
 
 与 `docs/水果素材生图提示词.md` **同一套 2D 手绘卡通风**：线稿清晰、颜色鲜艳饱和、有食欲、非写实、非 3D 渲染、非无描边矢量。
 
@@ -19,7 +19,7 @@
 
 | 列 | 文案 | 图标创意（水果风、可爱、易识别） |
 |----|------|-----------------------------------|
-| 0 | **加菜牌** | 浅色小碟 / 小木盘，上叠 **2～3 块** 鲜艳水果丁（草莓、橙片等），旁有 **小绿「+」** 或小星星点缀 |
+| 0 | **加菜碟** | 浅色小碟 / 小木盘，上叠 **2～3 块** 鲜艳水果丁（草莓、橙片等），旁有 **小绿「+」** 或小星星点缀 |
 | 1 | **移除** | **迷你卡通扫帚**（偏蓝/黄帚毛 + 木柄），或 **小果皮铲** 感，线条圆润，与水果素材同笔触感 |
 | 2 | **打乱** | **小木勺 / 小汤勺** + **两颗小水果块** 周围 **绿色旋转箭头**（示意搅拌打乱），勿写实金属 |
 
@@ -70,7 +70,7 @@ Single horizontal PNG sprite sheet, transparent background outside circles. EXAC
 
 Identical structure for each button (like a reference UI): top-left small RED circular badge with WHITE plus sign; center a cute hand-painted icon; bottom bold WHITE Chinese text with DARK-BROWN stroke.
 
-Column 1 (left): Chinese text "加菜牌". Icon: small light plate with 2-3 tiny colorful fruit chunks (strawberry wedge orange slice) and a tiny green plus accent.
+Column 1 (left): Chinese text "加菜碟". Icon: small light plate with 2-3 tiny colorful fruit chunks (strawberry wedge orange slice) and a tiny green plus accent.
 
 Column 2 (middle): Chinese text "移除". Icon: cute mini cartoon broom (blue/yellow bristles wooden handle) OR playful sweep tool, rounded shapes.
 

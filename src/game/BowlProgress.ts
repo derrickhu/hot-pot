@@ -6,6 +6,7 @@ interface BowlProgressState {
   levelIndex: number;
   maxUnlockedLevelIndex: number;
   maxUnlockedBadgeLevelNumber: number;
+  clearStreak: number;
 }
 
 function sanitizeIndex(value: unknown): number {
@@ -20,6 +21,7 @@ function readRawState(): BowlProgressState {
     levelIndex,
     maxUnlockedLevelIndex: Math.max(levelIndex, sanitizeIndex(stored?.maxUnlockedLevelIndex)),
     maxUnlockedBadgeLevelNumber: sanitizeIndex(stored?.maxUnlockedBadgeLevelNumber),
+    clearStreak: sanitizeIndex(stored?.clearStreak),
   };
 }
 
@@ -28,7 +30,7 @@ function readRawState(): BowlProgressState {
  * 旧版在最后一关通关后会把 levelIndex 重置为 0 或停在 29，扩关后需自动补到续章起点。
  */
 function reconcileLevelIndex(state: BowlProgressState): BowlProgressState {
-  const { levelIndex, maxUnlockedLevelIndex, maxUnlockedBadgeLevelNumber } = state;
+  const { levelIndex, maxUnlockedLevelIndex, maxUnlockedBadgeLevelNumber, clearStreak } = state;
   if (maxUnlockedBadgeLevelNumber >= BOWL_LEVEL_COUNT) {
     return state;
   }
@@ -40,6 +42,7 @@ function reconcileLevelIndex(state: BowlProgressState): BowlProgressState {
     levelIndex: minPlayIndex,
     maxUnlockedLevelIndex: Math.max(maxUnlockedLevelIndex, minPlayIndex),
     maxUnlockedBadgeLevelNumber,
+    clearStreak,
   };
 }
 
@@ -52,7 +55,9 @@ function applyReconciledState(state: BowlProgressState): void {
   bowlLevelIndex = next.levelIndex;
   maxUnlockedBowlLevelIndex = next.maxUnlockedLevelIndex;
   maxUnlockedBowlBadgeLevelNumber = next.maxUnlockedBadgeLevelNumber;
+  bowlClearStreak = next.clearStreak;
 }
+
 function hydrateFromStorage(persistIfReconciled = false): void {
   const raw = readRawState();
   applyReconciledState(raw);
@@ -70,12 +75,14 @@ function writeState(): void {
     levelIndex: bowlLevelIndex,
     maxUnlockedLevelIndex: maxUnlockedBowlLevelIndex,
     maxUnlockedBadgeLevelNumber: maxUnlockedBowlBadgeLevelNumber,
+    clearStreak: bowlClearStreak,
   });
 }
 
 let bowlLevelIndex = 0;
 let maxUnlockedBowlLevelIndex = 0;
 let maxUnlockedBowlBadgeLevelNumber = 0;
+let bowlClearStreak = 0;
 
 hydrateFromStorage(true);
 
@@ -111,12 +118,31 @@ export function getMaxUnlockedBowlBadgeLevelNumber(): number {
   return maxUnlockedBowlBadgeLevelNumber;
 }
 
+export function getBowlClearStreak(): number {
+  return bowlClearStreak;
+}
+
+export function incrementBowlClearStreak(): number {
+  bowlClearStreak += 1;
+  writeState();
+  return bowlClearStreak;
+}
+
+export function resetBowlClearStreak(): void {
+  if (bowlClearStreak === 0) {
+    return;
+  }
+  bowlClearStreak = 0;
+  writeState();
+}
+
 export function recordBowlBadgeUnlocked(levelNumber: number): void {
   maxUnlockedBowlBadgeLevelNumber = Math.max(maxUnlockedBowlBadgeLevelNumber, Math.max(0, Math.floor(levelNumber)));
   applyReconciledState({
     levelIndex: bowlLevelIndex,
     maxUnlockedLevelIndex: maxUnlockedBowlLevelIndex,
     maxUnlockedBadgeLevelNumber: maxUnlockedBowlBadgeLevelNumber,
+    clearStreak: bowlClearStreak,
   });
   writeState();
 }
@@ -125,6 +151,7 @@ export function resetBowlProgress(): void {
   bowlLevelIndex = 0;
   maxUnlockedBowlLevelIndex = 0;
   maxUnlockedBowlBadgeLevelNumber = 0;
+  bowlClearStreak = 0;
   writeState();
 }
 

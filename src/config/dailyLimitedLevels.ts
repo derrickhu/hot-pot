@@ -1,7 +1,7 @@
 import type { FruitId } from '@/config/fruits';
 
-export const DAILY_LIMITED_MAX_FRUIT_TYPES = 19;
-export const DAILY_LIMITED_MIN_STACK_CARDS = 180;
+export const DAILY_LIMITED_MAX_FRUIT_TYPES = 15;
+export const DAILY_LIMITED_MIN_STACK_CARDS = 138;
 
 /** 每日限定每局每种道具（洗牌 / 撤销 / 抬起）各自可用次数上限 */
 export const DAILY_LIMITED_TOOL_USES_PER_ROUND = 3;
@@ -1203,9 +1203,9 @@ function assertDailyLimitedLevelsValid(levels: readonly DailyThemeLevelDef[]): v
       if (target.requiredCount < 1) {
         throw new Error(`[dailyLimited] ${level.themeId} target requiredCount must be positive: ${target.fruitId}`);
       }
-      if (target.cardCopies < target.requiredCount || target.cardCopies > target.requiredCount + 3) {
+      if (target.cardCopies < target.requiredCount || target.cardCopies > target.requiredCount + 6) {
         throw new Error(
-          `[dailyLimited] ${level.themeId} ${target.fruitId} cardCopies must be between requiredCount and requiredCount + 3`,
+          `[dailyLimited] ${level.themeId} ${target.fruitId} cardCopies must be between requiredCount and requiredCount + 6`,
         );
       }
       targetCopiesTotal += target.cardCopies;

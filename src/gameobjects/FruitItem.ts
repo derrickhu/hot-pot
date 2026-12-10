@@ -32,6 +32,12 @@ export class FruitItem extends PIXI.Container {
   frostRemainingMs = 0;
   velocityX = 0;
   velocityY = 0;
+  /** 2D 刚体角速度（rad/s），碰撞与水波扰动时自由转动 */
+  angularVel = 0;
+  /** 碗内基础尺寸基准（由浮沉呼吸与水下透视乘算） */
+  baseBowlScale = 1;
+  /** 手绘水线弧生成冷却（秒） */
+  waterlineCooldownSec = 0.35 + Math.random() * 1.3;
   bobSeed = Math.random() * Math.PI * 2;
   baseY = 0;
   /** 叠放用，与 y 解耦的小偏置，避免同 y 时 z 序抖动 */
@@ -79,9 +85,13 @@ export class FruitItem extends PIXI.Container {
       this.display = graphic;
     }
 
+    // 柔和贴底的水下漫射影（去掉原先偏下硬边深棕椭圆，消除“贴纸浮在白纸上”的假感）
     this.contactShadow = new PIXI.Graphics();
-    this.contactShadow.beginFill(0x3d2616, 0.22);
-    this.contactShadow.drawEllipse(0, 18, 30, 10);
+    this.contactShadow.beginFill(0x2a1408, 0.09);
+    this.contactShadow.drawCircle(2, 5, 36);
+    this.contactShadow.endFill();
+    this.contactShadow.beginFill(0x2a1408, 0.12);
+    this.contactShadow.drawCircle(1, 3, 27);
     this.contactShadow.endFill();
     this.contactShadow.eventMode = 'none';
     this.addChild(this.contactShadow);
@@ -175,7 +185,19 @@ export class FruitItem extends PIXI.Container {
     this.frostTimerText.visible = true;
   }
 
-  /** 按连续深度 0~1 过渡阴影/高光（介于浸没与浮面之间） */
+  /** 保持冻果倒计时文字始终直立，不随水果 360° 漂浮旋转倒置 */
+  syncUprightAttachments(): void {
+    if (this.frostTimerText.visible) {
+      this.frostTimerText.rotation = -this.rotation;
+    }
+  }
+
+  setBowlBaseScale(scale: number): void {
+    this.baseBowlScale = Math.max(0.4, scale);
+    this.scale.set(this.baseBowlScale);
+  }
+
+  /** 按连续深度 0~1 过渡阴影与汤汁染色（取消生硬静态椭圆线框，改由动态水线弧表现） */
   applySoupDepthTransition(depth: number): void {
     const d = Math.max(0, Math.min(1, depth));
     if (d < 0.32) {
@@ -187,46 +209,28 @@ export class FruitItem extends PIXI.Container {
       return;
     }
     this.setSoupDepthVisual('submerged');
-    this.contactShadow.alpha = 0.08 + d * 0.14;
-    this.contactShadow.scale.set(0.82 + d * 0.12, 0.72 + d * 0.1);
+    this.contactShadow.alpha = 0.04 + d * 0.16;
+    this.contactShadow.scale.set(0.86 + d * 0.12);
   }
 
   setSoupDepthVisual(mode: 'surface' | 'submerged' | 'hidden' | 'standalone'): void {
+    this.wetHighlight.visible = false;
     if (mode === 'hidden') {
       this.contactShadow.alpha = 0;
-      this.wetHighlight.visible = false;
       return;
     }
     if (mode === 'submerged') {
-      this.contactShadow.alpha = 0.08;
-      this.contactShadow.scale.set(0.82, 0.72);
-      this.drawWetHighlight(0.08, 0.72);
+      this.contactShadow.alpha = 0.04;
+      this.contactShadow.scale.set(0.84);
       return;
     }
     if (mode === 'standalone') {
-      this.contactShadow.alpha = 0.16;
-      this.contactShadow.scale.set(0.9, 0.76);
-      this.wetHighlight.visible = false;
+      this.contactShadow.alpha = 0.14;
+      this.contactShadow.scale.set(0.92);
       return;
     }
-    this.contactShadow.alpha = 0.26;
-    this.contactShadow.scale.set(1, 0.88);
-    this.drawWetHighlight(0.1, 0.72);
-  }
-
-  private drawWetHighlight(alpha: number, scale = 1): void {
-    this.wetHighlight.visible = alpha > 0;
-    this.wetHighlight.clear();
-    if (alpha <= 0) {
-      return;
-    }
-    this.wetHighlight.lineStyle(3 * scale, 0xffffff, alpha);
-    this.wetHighlight.drawEllipse(-11, -13, 15 * scale, 5 * scale);
-    this.wetHighlight.lineStyle(1.8 * scale, 0xffffff, alpha * 0.66);
-    this.wetHighlight.drawEllipse(12, 8, 12 * scale, 4 * scale);
-    this.wetHighlight.beginFill(0xffffff, alpha * 0.28);
-    this.wetHighlight.drawEllipse(-18, -2, 3.2 * scale, 1.8 * scale);
-    this.wetHighlight.endFill();
+    this.contactShadow.alpha = 0.24;
+    this.contactShadow.scale.set(1.0);
   }
 
   playTapPop(kind: 'order' | 'buffer' | 'frozen' = 'order'): void {
@@ -249,6 +253,46 @@ export class FruitItem extends PIXI.Container {
     }, () => {
       display.scale.set(baseDisplayScaleX, baseDisplayScaleY);
       frost.scale.set(baseFrostScaleX, baseFrostScaleY);
+      this.highlightRing.clear();
+      this.highlightRing.visible = false;
+    });
+  }
+
+  /** 闲置目标轻提示：柔和暖金光晕呼吸一次，引导视线找到表层可交付水果 */
+  pulseOrderHint(): void {
+    if (this.picked || this.hiddenReserve || this.frozen) {
+      return;
+    }
+    this.highlightRing.visible = true;
+    this.animate(0.92, (t) => {
+      const wave = Math.sin(t * Math.PI);
+      this.highlightRing.clear();
+      this.highlightRing.beginFill(0xfff6b8, 0.18 * wave);
+      this.highlightRing.drawEllipse(0, 2, 42 + wave * 8, 32 + wave * 6);
+      this.highlightRing.endFill();
+      this.highlightRing.lineStyle(4.2, 0xffe46b, 0.82 * wave);
+      this.highlightRing.drawEllipse(0, 2, 40 + wave * 10, 30 + wave * 7);
+    }, () => {
+      this.highlightRing.clear();
+      this.highlightRing.visible = false;
+    });
+  }
+
+  /** 完成订单加速冻果破冰时的清脆反馈 */
+  playFrostCrackStep(): void {
+    const frost = this.frostOverlay;
+    const baseX = frost.scale.x;
+    const baseY = frost.scale.y;
+    this.highlightRing.visible = true;
+    this.animate(0.24, (t) => {
+      const fade = 1 - t;
+      const pop = 1 + Math.sin(t * Math.PI) * 0.16;
+      frost.scale.set(baseX * pop, baseY * pop);
+      this.highlightRing.clear();
+      this.highlightRing.lineStyle(4.5 * fade, 0x9be7ff, 0.9 * fade);
+      this.highlightRing.drawEllipse(0, 0, 36 + t * 18, 28 + t * 14);
+    }, () => {
+      frost.scale.set(baseX, baseY);
       this.highlightRing.clear();
       this.highlightRing.visible = false;
     });

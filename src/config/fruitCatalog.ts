@@ -1,7 +1,7 @@
 import { BOWL_LEVELS, BOWL_UNLOCKABLE_FRUIT_IDS } from '@/config/bowlLevels';
 import { FRUIT_CONFIGS, type FruitConfig, type FruitId } from '@/config/fruits';
 import { FRUIT_SLICE_WHOLE_PATH } from '@/config/fruitSliceWhole';
-import { getMaxUnlockedBowlLevelIndex } from '@/game/BowlProgress';
+import { getMaxUnlockedBowlBadgeLevelNumber, getMaxUnlockedBowlLevelIndex } from '@/game/BowlProgress';
 
 export interface CatalogSlot {
   id: FruitId;
@@ -32,7 +32,8 @@ function catalogAssetCandidates(fruit: FruitConfig): string[] {
 }
 
 export function getUnlockedFruitIds(): Set<FruitId> {
-  const maxLevel = Math.max(0, Math.min(getMaxUnlockedBowlLevelIndex(), BOWL_LEVELS.length - 1));
+  const reachedIndex = Math.max(getMaxUnlockedBowlLevelIndex(), getMaxUnlockedBowlBadgeLevelNumber());
+  const maxLevel = Math.max(0, Math.min(reachedIndex, BOWL_LEVELS.length - 1));
   const unlocked = new Set<FruitId>();
   for (let i = 0; i <= maxLevel; i += 1) {
     for (const id of BOWL_LEVELS[i]!.fruitIds) {

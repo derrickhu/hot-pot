@@ -7,15 +7,42 @@ import { SceneManager } from '@/core/SceneManager';
 import { getCatalogSlots, type CatalogSlot } from '@/config/fruitCatalog';
 import { DAILY_LIMITED_LEVELS } from '@/config/dailyLimitedLevels';
 import { BOWL_BADGES, type BowlBadgeDef } from '@/config/bowlBadges';
+import {
+  BOWL_RIM_ASSETS,
+  BOWL_RIM_UNLOCKS,
+  BOWL_SOUP_ASSETS,
+  BOWL_SOUP_UNLOCKS,
+  type BowlRimKey,
+  type BowlSoupKey,
+} from '@/config/bowlSkins';
 import { getMaxUnlockedBowlBadgeLevelNumber } from '@/game/BowlProgress';
+import {
+  getEquippedBowlRimKey,
+  getEquippedBowlSoupKey,
+  isBowlRimUnlocked,
+  isBowlSoupUnlocked,
+  toggleEquippedBowlRimKey,
+  toggleEquippedBowlSoupKey,
+} from '@/game/BowlSkinState';
+import {
+  CATALOG_MILESTONE_STEP,
+  claimNextCatalogMilestone,
+  getCatalogMilestoneSummary,
+} from '@/game/CatalogRewardState';
 import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
 import {
+  CoinBar,
+  COIN_ICON_TEXTURE_KEY,
+  COIN_ICON_TEXTURE_PATH,
+  createCoinIcon,
+} from '@/gameobjects/CoinBar';
+import {
+  loadBowlSubpackage,
   loadBowlCoreSubpackage,
   loadBowlBadgesSubpackage,
   loadCatalogAssetsSubpackage,
   loadDailyRecipesSubpackage,
 } from '@/utils/loadBowlSubpackage';
-import { showInterstitialAd } from '@/utils/interstitialAd';
 import { TextureCache } from '@/utils/TextureCache';
 
 type PixiEventsHost = {
@@ -23,7 +50,7 @@ type PixiEventsHost = {
   mapPositionToPoint?: (point: PIXI.IPointData, x: number, y: number) => void;
 };
 
-type CatalogTab = 'fruit' | 'badge' | 'drink';
+type CatalogTab = 'fruit' | 'badge' | 'skin' | 'drink';
 
 interface BadgeCatalogSlot {
   badge: BowlBadgeDef;
@@ -64,12 +91,13 @@ const PAINTED_BACK_X = 80;
 const PAINTED_BACK_Y = 112;
 const PAINTED_BACK_HIT_R = 64;
 
-/** 在底板上叠 Tab / 网格的相对 Y 偏移（相对 baseboardY） */
-const TAB_ROW_OFFSET_Y = 220;
-const GRID_TOP_OFFSET_Y = 305;
+/** 在底板上叠 Tab / 收集里程碑奖励条 / 网格的相对 Y 偏移（相对 baseboardY） */
+const TAB_ROW_OFFSET_Y = 216;
+const MILESTONE_BAR_OFFSET_Y = 266;
+const GRID_TOP_OFFSET_Y = 344;
 
-const TAB_DISPLAY_W = 172;
-const TAB_DISPLAY_H = 80;
+const TAB_DISPLAY_W = 158;
+const TAB_DISPLAY_H = 72;
 const TAB_GAP = 8;
 
 const GRID_PAD_X = 22;
@@ -107,6 +135,8 @@ export class CatalogScene implements Scene {
 
   private readonly chromeRoot = new PIXI.Container();
   private readonly tabsRoot = new PIXI.Container();
+  private readonly milestoneRoot = new PIXI.Container();
+  private readonly coinBar = new CoinBar();
   private readonly tabButtons: Record<CatalogTab, TabButton>;
 
   private readonly gridRoot = new PIXI.Container();
@@ -149,13 +179,23 @@ export class CatalogScene implements Scene {
     this.bindBackButton();
     this.container.addChild(this.headerHit);
 
+    this.coinBar.scale.set(0.84);
+    this.coinBar.position.set(134, this.baseboardY + 112);
+    this.container.addChild(this.coinBar);
+
     this.tabButtons = {
       fruit: this.createTabButton('水果图鉴', 'fruit'),
       badge: this.createTabButton('徽章图鉴', 'badge'),
+      skin: this.createTabButton('碗汤换装', 'skin'),
       drink: this.createTabButton('冰饮制作', 'drink'),
     };
-    this.tabsRoot.addChild(this.tabButtons.fruit.container, this.tabButtons.badge.container, this.tabButtons.drink.container);
-    this.chromeRoot.addChild(this.tabsRoot);
+    this.tabsRoot.addChild(
+      this.tabButtons.fruit.container,
+      this.tabButtons.badge.container,
+      this.tabButtons.skin.container,
+      this.tabButtons.drink.container,
+    );
+    this.chromeRoot.addChild(this.tabsRoot, this.milestoneRoot);
     this.container.addChild(this.chromeRoot);
 
     this.gridRoot.position.set(0, this.gridTop);
@@ -173,9 +213,9 @@ export class CatalogScene implements Scene {
   onEnter(): void {
     this.active = true;
     this.loadedTabs.delete('drink');
+    this.coinBar.refresh();
+    this.renderMilestoneBar();
     void this.preloadAndBuild(this.activeTab);
-    // 进入图鉴时尝试展示插屏广告；微信平台自带频次限制，业务侧无需节流
-    void showInterstitialAd({ scene: 'catalog_open' });
   }
 
   onExit(): void {
@@ -203,7 +243,10 @@ export class CatalogScene implements Scene {
       TextureCache.load('catalog_tab_active', CHROME_TEX_TAB_ACTIVE),
       TextureCache.load('catalog_tab_inactive', CHROME_TEX_TAB_INACTIVE),
       TextureCache.load('catalog_item_card', CHROME_TEX_ITEM_CARD),
+      TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
     ]);
+    this.coinBar.refreshIcon();
+    this.coinBar.refresh();
     this.applyChromeTextures();
   }
 
@@ -221,16 +264,19 @@ export class CatalogScene implements Scene {
     if (activeTex) {
       this.fitTabSprite(this.tabButtons.fruit.activeSprite, activeTex);
       this.fitTabSprite(this.tabButtons.badge.activeSprite, activeTex);
+      this.fitTabSprite(this.tabButtons.skin.activeSprite, activeTex);
       this.fitTabSprite(this.tabButtons.drink.activeSprite, activeTex);
     }
     if (inactiveTex) {
       this.fitTabSprite(this.tabButtons.fruit.inactiveSprite, inactiveTex);
       this.fitTabSprite(this.tabButtons.badge.inactiveSprite, inactiveTex);
+      this.fitTabSprite(this.tabButtons.skin.inactiveSprite, inactiveTex);
       this.fitTabSprite(this.tabButtons.drink.inactiveSprite, inactiveTex);
     }
 
     this.layoutTabs();
     this.refreshTabs();
+    this.renderMilestoneBar();
     this.chromeReady = true;
     if (this.activeTab && this.loadedTabs.has(this.activeTab)) {
       this.buildActiveGrid();
@@ -248,9 +294,10 @@ export class CatalogScene implements Scene {
     const W = Game.logicWidth;
     const tabY = this.baseboardY + TAB_ROW_OFFSET_Y;
     const step = TAB_DISPLAY_W + TAB_GAP;
-    this.tabButtons.fruit.container.position.set(W / 2 - step, tabY);
-    this.tabButtons.badge.container.position.set(W / 2, tabY);
-    this.tabButtons.drink.container.position.set(W / 2 + step, tabY);
+    this.tabButtons.fruit.container.position.set(W / 2 - step * 1.5, tabY);
+    this.tabButtons.badge.container.position.set(W / 2 - step * 0.5, tabY);
+    this.tabButtons.skin.container.position.set(W / 2 + step * 0.5, tabY);
+    this.tabButtons.drink.container.position.set(W / 2 + step * 1.5, tabY);
   }
 
   private bindBackButton(): void {
@@ -324,7 +371,119 @@ export class CatalogScene implements Scene {
   private refreshTabs(): void {
     this.tabButtons.fruit.refresh();
     this.tabButtons.badge.refresh();
+    this.tabButtons.skin.refresh();
     this.tabButtons.drink.refresh();
+  }
+
+  /** 图鉴收集里程碑奖励条：每累计解锁 8 项图鉴内容可领 +30 金币 */
+  private renderMilestoneBar(): void {
+    destroyContainerChildren(this.milestoneRoot);
+    const W = Game.logicWidth;
+    const barW = W - GRID_PAD_X * 2;
+    const barH = 60;
+    this.milestoneRoot.position.set(W / 2, this.baseboardY + MILESTONE_BAR_OFFSET_Y + barH / 2);
+
+    const summary = getCatalogMilestoneSummary();
+    const canClaim = summary.claimableCount > 0;
+
+    const bg = new PIXI.Graphics();
+    bg.beginFill(0x5c3618, 0.14);
+    bg.drawRoundedRect(-barW / 2 + 2, -barH / 2 + 4, barW, barH, 18);
+    bg.endFill();
+    bg.lineStyle(3, canClaim ? 0xe69824 : 0xc9a06b, 0.95);
+    bg.beginFill(canClaim ? 0xfff5d4 : 0xfbf0dc, 0.96);
+    bg.drawRoundedRect(-barW / 2, -barH / 2, barW, barH, 18);
+    bg.endFill();
+    this.milestoneRoot.addChild(bg);
+
+    const progressInTier = canClaim
+      ? CATALOG_MILESTONE_STEP
+      : summary.unlockedTotal % CATALOG_MILESTONE_STEP;
+    const ratio = Math.max(0, Math.min(1, progressInTier / CATALOG_MILESTONE_STEP));
+    const trackX = -barW / 2 + 18;
+    const trackW = barW - 224;
+    const trackY = 9;
+    const trackH = 12;
+
+    const title = new PIXI.Text(
+      `总收集 ${summary.unlockedTotal}/${summary.maxTotal} · 每集齐${CATALOG_MILESTONE_STEP}项领金币`,
+      {
+        fontSize: 18,
+        fill: 0x6a3c18,
+        fontWeight: '800',
+      },
+    );
+    title.anchor.set(0, 0.5);
+    title.position.set(trackX, -11);
+    this.milestoneRoot.addChild(title);
+
+    const track = new PIXI.Graphics();
+    track.beginFill(0xe5d3b5, 1);
+    track.drawRoundedRect(trackX, trackY - trackH / 2, trackW, trackH, trackH / 2);
+    track.endFill();
+    if (ratio > 0) {
+      track.beginFill(canClaim ? 0xff9f24 : 0x68c758, 1);
+      track.drawRoundedRect(trackX, trackY - trackH / 2, Math.max(16, trackW * ratio), trackH, trackH / 2);
+      track.endFill();
+    }
+    this.milestoneRoot.addChild(track);
+
+    const btnW = 178;
+    const btnH = 44;
+    const btn = new PIXI.Container();
+    btn.position.set(barW / 2 - btnW / 2 - 12, 0);
+    const btnBg = new PIXI.Graphics();
+    btnBg.lineStyle(2.5, canClaim ? 0x9c4c10 : 0xb59b7c, 1);
+    btnBg.beginFill(canClaim ? 0xffb834 : 0xe9dcc6, 1);
+    btnBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
+    btnBg.endFill();
+    btn.addChild(btnBg);
+
+    if (canClaim) {
+      btn.eventMode = 'static';
+      btn.cursor = 'pointer';
+      btn.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
+      const coin = createCoinIcon(13);
+      coin.position.set(-btnW / 2 + 24, 0);
+      const label = new PIXI.Text(
+        summary.claimableCount > 1
+          ? `领取+${summary.rewardCoinsPerTier}(x${summary.claimableCount})`
+          : `领取 +${summary.rewardCoinsPerTier}币`,
+        {
+          fontSize: 19,
+          fill: 0xffffff,
+          fontWeight: '900',
+          stroke: 0x7c380c,
+          strokeThickness: 4,
+          lineJoin: 'round',
+        },
+      );
+      label.anchor.set(0, 0.5);
+      label.position.set(-btnW / 2 + 42, 0);
+      btn.addChild(coin, label);
+      btn.on('pointertap', () => {
+        AudioManager.playBadgeUnlockSound();
+        const res = claimNextCatalogMilestone();
+        if (res.ok) {
+          this.coinBar.refresh();
+          this.coinBar.bump();
+          this.renderMilestoneBar();
+          const api = typeof wx !== 'undefined' ? wx : null;
+          api?.showToast?.({ title: `获得收集奖励 +${res.coinsGranted} 金币！`, icon: 'none' });
+        }
+      });
+    } else {
+      const remain = Math.max(1, CATALOG_MILESTONE_STEP - progressInTier);
+      const label = new PIXI.Text(`再集 ${remain} 项领+${summary.rewardCoinsPerTier}`, {
+        fontSize: 17,
+        fill: 0x8a6d52,
+        fontWeight: '800',
+      });
+      label.anchor.set(0.5);
+      btn.addChild(label);
+    }
+
+    this.milestoneRoot.addChild(btn);
   }
 
   private getPixiEvents(): PixiEventsHost | null {
@@ -435,6 +594,12 @@ export class CatalogScene implements Scene {
           await Promise.all(
             BOWL_BADGES.map((badge) => this.loadContentTexture(this.badgeTextureKey(badge), badge.asset)),
           );
+        } else if (tab === 'skin') {
+          await loadBowlSubpackage();
+          await Promise.all([
+            ...BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
+            ...BOWL_SOUP_UNLOCKS.map((u) => this.loadContentTexture(`catalog_soup_${u.key}`, BOWL_SOUP_ASSETS[u.key])),
+          ]);
         } else {
           await loadDailyRecipesSubpackage();
         }
@@ -552,6 +717,8 @@ export class CatalogScene implements Scene {
       this.buildFruitGrid(getCatalogSlots());
     } else if (this.activeTab === 'badge') {
       this.buildBadgeGrid(this.getBadgeSlots());
+    } else if (this.activeTab === 'skin') {
+      this.buildSkinWardrobeGrid();
     } else {
       this.buildDrinkRecipeGrid(this.getDrinkRecipeSlots().filter((slot) => slot.unlocked));
     }
@@ -668,6 +835,155 @@ export class CatalogScene implements Scene {
       this.registerGridCell(cell, y, rowH);
       this.gridRoot.addChild(cell);
     });
+    this.updateGridVisibility();
+  }
+
+  /** 碗沿与汤底自由换装橱柜：点击已解锁的碗或汤即可随心混搭进主线关卡 */
+  private buildSkinWardrobeGrid(): void {
+    destroyContainerChildren(this.gridRoot);
+    this.resetGridCells();
+
+    const equippedRim = getEquippedBowlRimKey();
+    const equippedSoup = getEquippedBowlSoupKey();
+    const entries: Array<{
+      kind: 'rim' | 'soup';
+      key: BowlRimKey | BowlSoupKey;
+      label: string;
+      levelNumber: number;
+      textureKey: string;
+      unlocked: boolean;
+      equipped: boolean;
+    }> = [
+      ...BOWL_RIM_UNLOCKS.map((u) => ({
+        kind: 'rim' as const,
+        key: u.key,
+        label: u.label,
+        levelNumber: u.levelNumber,
+        textureKey: `catalog_rim_${u.key}`,
+        unlocked: isBowlRimUnlocked(u.key),
+        equipped: equippedRim === u.key,
+      })),
+      ...BOWL_SOUP_UNLOCKS.map((u) => ({
+        kind: 'soup' as const,
+        key: u.key,
+        label: u.label,
+        levelNumber: u.levelNumber,
+        textureKey: `catalog_soup_${u.key}`,
+        unlocked: isBowlSoupUnlocked(u.key),
+        equipped: equippedSoup === u.key,
+      })),
+    ];
+
+    const W = Game.logicWidth;
+    const cellW = (W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
+    const tex = TextureCache.get('catalog_item_card');
+    const aspect = tex && tex.height > 0 ? tex.height / tex.width : 1;
+    const cardH = cellW * aspect;
+    const rowH = cardH + ROW_GAP_Y;
+    const rowCount = Math.ceil(entries.length / GRID_COLS);
+    this.maxScrollY = Math.max(
+      0,
+      rowCount * rowH + ROW_GAP_Y - (Game.logicHeight - this.gridTop - 24),
+    );
+    this.setScrollY(Math.min(this.scrollY, this.maxScrollY));
+
+    entries.forEach((entry, i) => {
+      const col = i % GRID_COLS;
+      const row = Math.floor(i / GRID_COLS);
+      const x = GRID_PAD_X + col * (cellW + GRID_GAP);
+      const y = ROW_GAP_Y + row * rowH;
+
+      const cell = new PIXI.Container();
+      cell.position.set(x + cellW / 2, y);
+      const { innerTop, innerH, innerW } = this.mountCardBackground(cell, cellW);
+      const iconAreaH = innerH * 0.6;
+      const iconCenterY = innerTop + iconAreaH / 2 + 4;
+      const iconMaxSide = Math.min(innerW * 0.82, iconAreaH * 0.94);
+
+      // 左上角类别小标（新碗 / 汤底）
+      const typePill = new PIXI.Graphics();
+      typePill.beginFill(entry.kind === 'rim' ? 0x5ca4d6 : 0xeb9234, 0.92);
+      typePill.drawRoundedRect(-innerW / 2 + 2, innerTop + 2, 52, 22, 11);
+      typePill.endFill();
+      const typeText = new PIXI.Text(entry.kind === 'rim' ? '甜碗' : '汤底', {
+        fontSize: 13,
+        fill: 0xffffff,
+        fontWeight: '800',
+      });
+      typeText.anchor.set(0.5);
+      typeText.position.set(-innerW / 2 + 28, innerTop + 13);
+      cell.addChild(typePill, typeText);
+
+      if (!entry.unlocked) {
+        cell.alpha = 0.78;
+        const q = new PIXI.Text('?', {
+          fontSize: Math.round(iconAreaH * 0.56),
+          fill: 0xb29074,
+          fontWeight: '900',
+        });
+        q.anchor.set(0.5);
+        q.position.set(0, iconCenterY);
+        cell.addChild(q);
+
+        const lb = this.createCellLabel(`第${entry.levelNumber}关解锁`, false, 17);
+        lb.position.set(0, innerTop + innerH * 0.7);
+        cell.addChild(lb);
+      } else {
+        const skinTex = TextureCache.get(entry.textureKey);
+        if (skinTex) {
+          const sp = new PIXI.Sprite(skinTex);
+          sp.anchor.set(0.5);
+          const s = iconMaxSide / Math.max(skinTex.width, skinTex.height);
+          sp.scale.set(s);
+          sp.position.set(0, iconCenterY);
+          cell.addChild(sp);
+        }
+
+        const lb = this.createCellLabel(entry.label, true, 16);
+        lb.position.set(0, innerTop + innerH * 0.64);
+        cell.addChild(lb);
+
+        const statusBg = new PIXI.Graphics();
+        statusBg.beginFill(entry.equipped ? 0x3db854 : 0xe9d8bc, 1);
+        statusBg.lineStyle(2, entry.equipped ? 0x1f7a32 : 0xc29e6d, 1);
+        statusBg.drawRoundedRect(-54, innerTop + innerH * 0.82, 108, 26, 13);
+        statusBg.endFill();
+        const statusLabel = new PIXI.Text(entry.equipped ? '✓ 已装备' : '点击换装', {
+          fontSize: 14,
+          fill: entry.equipped ? 0xffffff : 0x704824,
+          fontWeight: '800',
+        });
+        statusLabel.anchor.set(0.5);
+        statusLabel.position.set(0, innerTop + innerH * 0.82 + 13);
+        cell.addChild(statusBg, statusLabel);
+
+        cell.eventMode = 'static';
+        cell.cursor = 'pointer';
+        cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, cardH);
+        cell.on('pointertap', () => {
+          AudioManager.playButtonSound();
+          const api = typeof wx !== 'undefined' ? wx : null;
+          if (entry.kind === 'rim') {
+            const next = toggleEquippedBowlRimKey(entry.key as BowlRimKey);
+            api?.showToast?.({
+              title: next ? `已装备「${entry.label}」` : '甜碗已恢复跟随关卡自动切换',
+              icon: 'none',
+            });
+          } else {
+            const next = toggleEquippedBowlSoupKey(entry.key as BowlSoupKey);
+            api?.showToast?.({
+              title: next ? `已装备「${entry.label}」` : '汤底已恢复跟随关卡自动切换',
+              icon: 'none',
+            });
+          }
+          this.buildSkinWardrobeGrid();
+        });
+      }
+
+      this.registerGridCell(cell, y, rowH);
+      this.gridRoot.addChild(cell);
+    });
+
     this.updateGridVisibility();
   }
 
