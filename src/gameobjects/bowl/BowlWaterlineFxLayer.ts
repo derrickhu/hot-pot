@@ -237,8 +237,9 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         continue;
       }
 
-      // 2. 表层 & 中层浮果：100% 对标目标图午餐肉/豆腐，紧贴水果外墨线（1.07x 零浮空断层）绘制 2 道饱满厚润奶油白水滴破水弧 + 外层小尾波 + 空/实心微泡！
+      // 2. 表层 & 中层浮果：100% 对标目标图午餐肉/豆腐，紧贴水果外墨线（1.07x 零浮空断层）绘制 2 道饱满厚润奶油白水滴破水弧 + 外层小尾波 + 空/实心微泡，且粗细随大果/小果半径自适应缩放！
       const isMid = Boolean(f.isMid);
+      const sizeScale = Math.max(0.76, Math.min(1.24, r / 58));
       const baseAlpha = (isMid ? 0.74 : 0.96) * (0.92 + breathe * 0.08);
       const rx = r * (1.07 + breathe * 0.026);
       const ry = r * (1.05 + breathe * 0.026);
@@ -278,7 +279,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         {
           angle: primaryBase + sway,
           span: 0.84 + Math.sin(phase * 0.6) * 0.08,
-          width: (isMid ? 8.2 : 12.6) * (0.92 + breathe * 0.1),
+          width: (isMid ? 8.2 : 12.4) * sizeScale * (0.92 + breathe * 0.1),
           dir: f.bobSeed % 2 > 1 ? 1 : -1,
           alphaMul: 1.0,
           rMul: 1.01,
@@ -286,7 +287,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         {
           angle: primaryBase + Math.PI * 0.82 - sway * 0.85,
           span: 0.68 + Math.cos(phase * 0.7) * 0.07,
-          width: (isMid ? 6.4 : 9.8) * (0.92 - breathe * 0.08),
+          width: (isMid ? 6.4 : 9.6) * sizeScale * (0.92 - breathe * 0.08),
           dir: f.bobSeed % 2 > 1 ? -1 : 1,
           alphaMul: 0.9,
           rMul: 1.03,
@@ -294,7 +295,7 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         {
           angle: primaryBase - Math.PI * 0.74 + sway * 0.6,
           span: 0.52,
-          width: isMid ? 5.2 : 7.8,
+          width: (isMid ? 5.2 : 7.6) * sizeScale,
           dir: 1,
           alphaMul: 0.78,
           rMul: 1.04,
