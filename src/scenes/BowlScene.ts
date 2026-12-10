@@ -95,6 +95,10 @@ import {
 } from '@/gameobjects/bowl/BowlSoupWaterFilter';
 import { BowlWaterlineFxLayer } from '@/gameobjects/bowl/BowlWaterlineFxLayer';
 import {
+  BowlLiquidFlowController,
+  type BowlLiquidFlowPalette,
+} from '@/gameobjects/bowl/BowlLiquidFlowLayer';
+import {
   applyBowlScoopImpulse,
   isElongatedBowlFruit,
   stepBowlFluidRigidPhysics,
@@ -562,6 +566,7 @@ export class BowlScene implements Scene {
   private soupWaterFilter: BowlSoupWaterFilter | null = null;
   private submergedWaterFilter: BowlSoupWaterFilter | null = null;
   private readonly bowlWaterlineFxLayer = new BowlWaterlineFxLayer();
+  private readonly liquidFlow = new BowlLiquidFlowController();
   private readonly bowlContentMask = new PIXI.Graphics();
   private soupRippleTime = 0;
   private soupDisturbanceSec = 0;
@@ -1283,8 +1288,9 @@ export class BowlScene implements Scene {
     this.soupFlowLayer.eventMode = 'none';
     this.soupFlowLayer.visible = false;
 
-    // 自底向上：100%实心浓汤底 → 流动液面层 → 碗内壁暗影 → 极薄粗墨线碗沿（确保粗墨内唇清晰压住汤边不漏缝）
+    // 自底向上：晶透逆光汤底 → 实时对流平流液流层 → 碗内壁柔暗影 → 极薄粗墨线碗沿
     this.bowlStack.addChild(this.soupSprite);
+    this.bowlStack.addChild(this.liquidFlow.deepFlowLayer);
     this.bowlStack.addChild(this.soupFlowLayer);
     this.soupInnerRimShadow.eventMode = 'none';
     this.bowlStack.addChild(this.soupInnerRimShadow);
@@ -1295,11 +1301,13 @@ export class BowlScene implements Scene {
     this.bowlStack.visible = false;
     this.container.addChild(this.bowlStack);
 
+    // 碗内食材与水光分层：深层果 → 极轻汤釉 → 半浸中层果 → 实时移动水波焦散网与液面张力高光 → 鲜亮表层果 → 手绘水花月牙弧
     this.fruitLayer.addChild(
       this.submergedFruitLayer,
       this.deepBrothGlazeLayer,
       this.midFruitLayer,
       this.soupOverlayLayer,
+      this.liquidFlow.surfaceCausticLayer,
       this.soupDepthVeilLayer,
       this.surfaceFruitLayer,
       this.bowlWaterlineFxLayer,
@@ -1736,34 +1744,12 @@ export class BowlScene implements Scene {
     g.drawEllipse(cx, cy + 2, soupRx * 0.985, soupRy * 0.985);
   }
 
-  private mountSoupFlowFrames(texture: PIXI.Texture, baseScale: number): void {
+  private mountSoupFlowFrames(_texture: PIXI.Texture, _baseScale: number): void {
+    // 禁用旧版“旋转副本贴图”：反向旋转静态汤图会把清透逆光梯度糊成死板旋转唱片；
+    // 液面流动改由 BowlLiquidFlowController 的双层无接缝平流柔波 + 跨向移动阳光焦散网全权驱动！
     this.soupFlowLayer.removeChildren();
     this.soupFlowSprites.length = 0;
-    // 反向慢旋叠加两层真实手绘漩涡浓汤贴图，让多色大理石纹奶油/蜜汁漩涡在汤面自然流淌起伏
-    const frameDefs = [
-      { alpha: 0.34, scale: 1.012, rotation: 0.14, speed: 0.14, flipX: 1, flipY: 1, tint: 0xffffff },
-      { alpha: 0.24, scale: 1.028, rotation: -0.48, speed: -0.11, flipX: -1, flipY: 1, tint: 0xffffff },
-      { alpha: 0.14, scale: 1.044, rotation: 0.88, speed: 0.08, flipX: 1, flipY: -1, tint: 0xffffff },
-    ] as const;
-    for (const def of frameDefs) {
-      const sp = new PIXI.Sprite(texture);
-      sp.anchor.set(0.5);
-      sp.position.set(this.bowlCenter.x, this.bowlCenter.y);
-      sp.scale.set(baseScale * def.scale * def.flipX, baseScale * def.scale * def.flipY);
-      sp.rotation = def.rotation;
-      sp.alpha = def.alpha;
-      sp.tint = def.tint;
-      sp.eventMode = 'none';
-      const flowSprite = sp as FlowSprite;
-      flowSprite.flowBaseAlpha = def.alpha;
-      flowSprite.flowBaseScale = baseScale * def.scale;
-      flowSprite.flowSpeed = def.speed;
-      flowSprite.flowFlipX = def.flipX;
-      flowSprite.flowFlipY = def.flipY;
-      this.soupFlowSprites.push(sp);
-      this.soupFlowLayer.addChild(sp);
-    }
-    this.soupFlowLayer.visible = true;
+    this.soupFlowLayer.visible = false;
   }
 
   private prepareSoupDisplacement(): void {
@@ -1897,28 +1883,23 @@ export class BowlScene implements Scene {
     this.bowlContentMask.drawEllipse(this.bowlCenter.x, this.bowlCenter.y, hx * 0.975, hy * 0.975);
     this.bowlContentMask.endFill();
 
-    // 第一层轻透汤釉（夹在深汤水果层与中层半浸水果层之间，alpha=0.16，保留鲜明纵深又不糊色）
+    // 配置实时清透活水引擎（深汤平流柔波 + 跨向移动阳光焦散网 + 液面张力高光弧）
+    this.liquidFlow.configure(
+      this.bowlCenter.x,
+      this.bowlCenter.y,
+      hx,
+      hy,
+      this.getLiquidFlowPalette(),
+    );
+
+    // 第一层极轻通透汤釉（夹在深汤底层与中层之间，alpha=0.10，让水下水果清透可见如真沉清汤）
     this.deepBrothGlaze.clear();
-    this.deepBrothGlaze.beginFill(overlay.washColor, 0.16);
+    this.deepBrothGlaze.beginFill(overlay.washColor, 0.10);
     this.deepBrothGlaze.drawEllipse(this.bowlCenter.x, this.bowlCenter.y, hx, hy);
     this.deepBrothGlaze.endFill();
 
-    if (soupTexture) {
-      this.soupSurfaceOverlaySprite.texture = soupTexture;
-      this.soupSurfaceOverlaySprite.anchor.set(0.5);
-      this.soupSurfaceOverlaySprite.position.set(this.bowlCenter.x, this.bowlCenter.y);
-      this.soupSurfaceOverlaySprite.width = hx * 2;
-      this.soupSurfaceOverlaySprite.height = hy * 2;
-      this.soupSurfaceOverlaySprite.alpha = overlay.textureAlpha;
-      this.soupSurfaceOverlaySprite.tint = 0xffffff;
-      this.soupSurfaceOverlaySprite.eventMode = 'none';
-      const overlaySprite = this.soupSurfaceOverlaySprite as SoupSurfaceSprite;
-      overlaySprite.flowBaseRotation = -0.12;
-      overlaySprite.flowBaseScaleX = this.soupSurfaceOverlaySprite.scale.x;
-      overlaySprite.flowBaseScaleY = this.soupSurfaceOverlaySprite.scale.y;
-      overlaySprite.flowSpeed = -0.05;
-      this.soupOverlayLayer.addChild(this.soupSurfaceOverlaySprite);
-    }
+    // 不再叠加旋转静态汤图（避免糊浊清透感），仅留一层极轻的呼吸色罩 + 活水游动焦散
+    void soupTexture;
 
     const wash = new PIXI.Graphics();
     wash.beginFill(overlay.washColor, overlay.washAlpha);
@@ -2096,6 +2077,84 @@ export class BowlScene implements Scene {
     };
   }
 
+  private getLiquidFlowPalette(): BowlLiquidFlowPalette {
+    switch (this.currentSoupKey) {
+      case 'berry_tomato':
+        return {
+          currentLightHex: 0xffd27a,
+          currentDeepHex: 0xb82414,
+          causticHex: 0xffe8a6,
+          meniscusHex: 0xfff7e6,
+          currentAlpha: 0.25,
+          causticAlpha: 0.28,
+        };
+      case 'matcha':
+        return {
+          currentLightHex: 0xe6ff8c,
+          currentDeepHex: 0x248c38,
+          causticHex: 0xf4ffbd,
+          meniscusHex: 0xf9fff0,
+          currentAlpha: 0.24,
+          causticAlpha: 0.27,
+        };
+      case 'mango_coconut':
+        return {
+          currentLightHex: 0xfff094,
+          currentDeepHex: 0xd4620a,
+          causticHex: 0xfff6be,
+          meniscusHex: 0xfffcf0,
+          currentAlpha: 0.24,
+          causticAlpha: 0.27,
+        };
+      case 'taro_purple':
+        return {
+          currentLightHex: 0xf0c2ff,
+          currentDeepHex: 0x62269e,
+          causticHex: 0xf8dcff,
+          meniscusHex: 0xfdf5ff,
+          currentAlpha: 0.24,
+          causticAlpha: 0.27,
+        };
+      case 'cocoa':
+        return {
+          currentLightHex: 0xffd682,
+          currentDeepHex: 0x8f3a10,
+          causticHex: 0xffebb8,
+          meniscusHex: 0xfff8ea,
+          currentAlpha: 0.25,
+          causticAlpha: 0.28,
+        };
+      case 'avocado_yogurt':
+        return {
+          currentLightHex: 0xc8ffce,
+          currentDeepHex: 0x1a8f52,
+          causticHex: 0xe8ffec,
+          meniscusHex: 0xf5fff8,
+          currentAlpha: 0.24,
+          causticAlpha: 0.27,
+        };
+      case 'pomegranate_soda':
+        return {
+          currentLightHex: 0xffb8b0,
+          currentDeepHex: 0xa81242,
+          causticHex: 0xffdae0,
+          meniscusHex: 0xfff4f6,
+          currentAlpha: 0.25,
+          causticAlpha: 0.28,
+        };
+      case 'milk':
+      default:
+        return {
+          currentLightHex: 0xb8fbff,
+          currentDeepHex: 0x107da6,
+          causticHex: 0xe2ffff,
+          meniscusHex: 0xf4ffff,
+          currentAlpha: 0.24,
+          causticAlpha: 0.29,
+        };
+    }
+  }
+
   private getSoupOverlayStyle(): {
     washColor: number;
     washAlpha: number;
@@ -2114,24 +2173,22 @@ export class BowlScene implements Scene {
   } {
     switch (this.currentSoupKey) {
       case 'berry_tomato':
-        // 多色日系手绘鲜莓蜜桃漩涡果茶：极轻通透罩层（washAlpha 0.04），让鲜果色彩对比炸裂
-        return { washColor: 0xe6453e, washAlpha: 0.04, highlightColor: 0xfff5e8, highlightAlpha: 0.15, rippleAlpha: 0.10, textureAlpha: 0.09, detailColor: 0xfff4ea, bubbleColor: 0xfff8f2, bubbleAlpha: 0.62, rollLightColor: 0xffd89e, rollShadowColor: 0x9c1820, edgeWaveAlpha: 0.22, depthVeilColor: 0xd93a36, depthVeilAlpha: 0.02 };
+        return { washColor: 0xef5828, washAlpha: 0.025, highlightColor: 0xfff6e6, highlightAlpha: 0.16, rippleAlpha: 0.10, textureAlpha: 0.0, detailColor: 0xfff5e8, bubbleColor: 0xfff8ee, bubbleAlpha: 0.66, rollLightColor: 0xffe09c, rollShadowColor: 0xa81c16, edgeWaveAlpha: 0.22, depthVeilColor: 0xe84820, depthVeilAlpha: 0.015 };
       case 'matcha':
-        // 宇治抹茶牛乳漩涡汤：清翠茶绿 + 奶油白水花对比，彻底告别暗泥绿雾
-        return { washColor: 0x4ca634, washAlpha: 0.04, highlightColor: 0xf7ffdf, highlightAlpha: 0.14, rippleAlpha: 0.09, textureAlpha: 0.09, detailColor: 0xf8ffe6, bubbleColor: 0xfffdf2, bubbleAlpha: 0.60, rollLightColor: 0xf5f8cc, rollShadowColor: 0x1d5922, edgeWaveAlpha: 0.20, depthVeilColor: 0x3d8c2a, depthVeilAlpha: 0.02 };
+        return { washColor: 0x64cc3e, washAlpha: 0.025, highlightColor: 0xf8ffe0, highlightAlpha: 0.15, rippleAlpha: 0.09, textureAlpha: 0.0, detailColor: 0xfaffea, bubbleColor: 0xfcfff2, bubbleAlpha: 0.64, rollLightColor: 0xeaff9e, rollShadowColor: 0x1e8a38, edgeWaveAlpha: 0.20, depthVeilColor: 0x52b832, depthVeilAlpha: 0.015 };
       case 'mango_coconut':
-        return { washColor: 0xf5941c, washAlpha: 0.04, highlightColor: 0xfff6d8, highlightAlpha: 0.15, rippleAlpha: 0.10, textureAlpha: 0.09, detailColor: 0xfff9e2, bubbleColor: 0xfffbf0, bubbleAlpha: 0.62, rollLightColor: 0xfff0be, rollShadowColor: 0xb84c0e, edgeWaveAlpha: 0.22, depthVeilColor: 0xe68414, depthVeilAlpha: 0.02 };
+        return { washColor: 0xf8a21c, washAlpha: 0.025, highlightColor: 0xfff8dc, highlightAlpha: 0.16, rippleAlpha: 0.10, textureAlpha: 0.0, detailColor: 0xfffae4, bubbleColor: 0xfffdf2, bubbleAlpha: 0.66, rollLightColor: 0xfff09e, rollShadowColor: 0xc8580a, edgeWaveAlpha: 0.22, depthVeilColor: 0xf09214, depthVeilAlpha: 0.015 };
       case 'taro_purple':
-        return { washColor: 0x8654b8, washAlpha: 0.04, highlightColor: 0xf8ecff, highlightAlpha: 0.14, rippleAlpha: 0.09, textureAlpha: 0.09, detailColor: 0xfbf2ff, bubbleColor: 0xfffaff, bubbleAlpha: 0.60, rollLightColor: 0xf7e6ff, rollShadowColor: 0x4b2875, edgeWaveAlpha: 0.20, depthVeilColor: 0x7645a8, depthVeilAlpha: 0.02 };
+        return { washColor: 0x9e58e0, washAlpha: 0.025, highlightColor: 0xfaf0ff, highlightAlpha: 0.15, rippleAlpha: 0.09, textureAlpha: 0.0, detailColor: 0xfcf4ff, bubbleColor: 0xfffaff, bubbleAlpha: 0.64, rollLightColor: 0xf0c8ff, rollShadowColor: 0x5c2296, edgeWaveAlpha: 0.20, depthVeilColor: 0x8e48cf, depthVeilAlpha: 0.015 };
       case 'cocoa':
-        return { washColor: 0xb5662a, washAlpha: 0.045, highlightColor: 0xfff1d8, highlightAlpha: 0.14, rippleAlpha: 0.09, textureAlpha: 0.09, detailColor: 0xfff4e0, bubbleColor: 0xfffaf0, bubbleAlpha: 0.60, rollLightColor: 0xffe8c2, rollShadowColor: 0x6b3212, edgeWaveAlpha: 0.20, depthVeilColor: 0x9e5420, depthVeilAlpha: 0.02 };
+        return { washColor: 0xe07c24, washAlpha: 0.028, highlightColor: 0xfff4de, highlightAlpha: 0.15, rippleAlpha: 0.09, textureAlpha: 0.0, detailColor: 0xfff6e4, bubbleColor: 0xfffbf0, bubbleAlpha: 0.64, rollLightColor: 0xffd888, rollShadowColor: 0x8a380e, edgeWaveAlpha: 0.20, depthVeilColor: 0xd06a1a, depthVeilAlpha: 0.015 };
       case 'avocado_yogurt':
-        return { washColor: 0x72bf4c, washAlpha: 0.04, highlightColor: 0xf9ffe8, highlightAlpha: 0.14, rippleAlpha: 0.09, textureAlpha: 0.09, detailColor: 0xfbfff0, bubbleColor: 0xfefff8, bubbleAlpha: 0.60, rollLightColor: 0xf4ffd6, rollShadowColor: 0x337538, edgeWaveAlpha: 0.20, depthVeilColor: 0x60a840, depthVeilAlpha: 0.02 };
+        return { washColor: 0x58d478, washAlpha: 0.025, highlightColor: 0xf4ffec, highlightAlpha: 0.15, rippleAlpha: 0.09, textureAlpha: 0.0, detailColor: 0xf8fff2, bubbleColor: 0xfafff6, bubbleAlpha: 0.64, rollLightColor: 0xcfffcc, rollShadowColor: 0x1a8a4c, edgeWaveAlpha: 0.20, depthVeilColor: 0x44c268, depthVeilAlpha: 0.015 };
       case 'pomegranate_soda':
-        return { washColor: 0xdf2e64, washAlpha: 0.04, highlightColor: 0xffeef4, highlightAlpha: 0.15, rippleAlpha: 0.10, textureAlpha: 0.09, detailColor: 0xfff2f6, bubbleColor: 0xfff8fa, bubbleAlpha: 0.64, rollLightColor: 0xffd0dc, rollShadowColor: 0x8c1242, edgeWaveAlpha: 0.22, depthVeilColor: 0xcf2458, depthVeilAlpha: 0.02 };
+        return { washColor: 0xf03c68, washAlpha: 0.025, highlightColor: 0xfff0f4, highlightAlpha: 0.16, rippleAlpha: 0.10, textureAlpha: 0.0, detailColor: 0xfff4f8, bubbleColor: 0xfff9fa, bubbleAlpha: 0.66, rollLightColor: 0xffc6ce, rollShadowColor: 0xa41240, edgeWaveAlpha: 0.22, depthVeilColor: 0xe0305c, depthVeilAlpha: 0.015 };
       case 'milk':
       default:
-        return { washColor: 0x1fb0c9, washAlpha: 0.04, highlightColor: 0xf2ffff, highlightAlpha: 0.16, rippleAlpha: 0.10, textureAlpha: 0.09, detailColor: 0xf2ffff, bubbleColor: 0xf7ffff, bubbleAlpha: 0.64, rollLightColor: 0xbef9ff, rollShadowColor: 0x0b6285, edgeWaveAlpha: 0.22, depthVeilColor: 0x189bb5, depthVeilAlpha: 0.02 };
+        return { washColor: 0x2ec4dc, washAlpha: 0.025, highlightColor: 0xf4ffff, highlightAlpha: 0.16, rippleAlpha: 0.10, textureAlpha: 0.0, detailColor: 0xf4ffff, bubbleColor: 0xf8ffff, bubbleAlpha: 0.66, rollLightColor: 0xc2fcff, rollShadowColor: 0x127ea6, edgeWaveAlpha: 0.22, depthVeilColor: 0x22b2cc, depthVeilAlpha: 0.015 };
     }
   }
 
@@ -2150,6 +2207,7 @@ export class BowlScene implements Scene {
 
     this.soupWaterFilter?.step(dt, 0.0064 + waveBoost);
     this.submergedWaterFilter?.step(dt, 0.003 + waveBoost * 0.6);
+    this.liquidFlow.update(dt, this.shuffleDepthSwapSec > 0);
     this.bowlWaterlineFxLayer.update(dt);
 
     const overlaySprite = this.soupSurfaceOverlaySprite as SoupSurfaceSprite;
@@ -2299,14 +2357,35 @@ export class BowlScene implements Scene {
       }
     }
 
-    if (this.ambientSimmerAccumSec >= 0.36) {
+    if (this.ambientSimmerAccumSec >= 0.26) {
       this.ambientSimmerAccumSec = 0;
       const { hx, hy } = this.getFruitSoupHalfExtents();
-      const angle = Math.random() * Math.PI * 2;
-      const dist = Math.sqrt(Math.random()) * 0.88;
-      const bx = this.bowlCenter.x + Math.cos(angle) * hx * dist;
-      const by = this.bowlCenter.y + Math.sin(angle) * hy * dist;
-      this.bowlWaterlineFxLayer.spawnSimmerBubbleBurst(bx, by, overlay.bubbleColor);
+      // 采样 6 个候选点，挑出离表层水果最远的空旷汤面，确保活水波纹圈总在可见清汤处清晰绽放！
+      let bestX = this.bowlCenter.x;
+      let bestY = this.bowlCenter.y;
+      let bestClearDistSq = -1;
+      for (let s = 0; s < 6; s += 1) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(0.12 + Math.random() * 0.78);
+        const cx = this.bowlCenter.x + Math.cos(angle) * hx * dist;
+        const cy = this.bowlCenter.y + Math.sin(angle) * hy * dist;
+        let minSq = Infinity;
+        for (let k = 0; k < surfaceAnchors.length; k += 1) {
+          const a = surfaceAnchors[k]!;
+          const dx = cx - a.x;
+          const dy = cy - a.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minSq) {
+            minSq = d2;
+          }
+        }
+        if (minSq > bestClearDistSq) {
+          bestClearDistSq = minSq;
+          bestX = cx;
+          bestY = cy;
+        }
+      }
+      this.bowlWaterlineFxLayer.spawnOpenSoupRipple(bestX, bestY, overlay.bubbleColor);
     }
   }
 
@@ -3117,6 +3196,7 @@ export class BowlScene implements Scene {
     this.shuffleDepthSwapSec = SHUFFLE_DEPTH_SWAP_SEC;
     this.shuffleIceResurfaceSec = SHUFFLE_ICE_RESURFACE_SEC;
     this.soupDisturbanceSec = Math.max(this.soupDisturbanceSec, SHUFFLE_SOUP_DISTURBANCE_SEC);
+    this.liquidFlow.triggerSurge(2.0);
     this.soupEdgeWaveBoostSec = Math.max(this.soupEdgeWaveBoostSec, SHUFFLE_SOUP_EDGE_BOOST_SEC);
     Haptics.medium();
     const { hx, hy } = this.getSoupVisualHalfExtents();
@@ -4385,6 +4465,7 @@ export class BowlScene implements Scene {
     this.applyScoopFluidRippleImpulse(fruit);
 
     this.soupDisturbanceSec = Math.max(this.soupDisturbanceSec, kind === 'order' ? 0.46 : 0.34);
+    this.liquidFlow.triggerSurge(kind === 'order' ? 1.15 : 0.85);
     this.soupEdgeWaveBoostSec = Math.max(this.soupEdgeWaveBoostSec, kind === 'order' ? 0.58 : 0.44);
     if (kind === 'order') {
       Haptics.medium();
@@ -5578,14 +5659,14 @@ export class BowlScene implements Scene {
       const isMid = fruit.parent === this.midFruitLayer;
       const overlayStyle = this.getSoupOverlayStyle();
 
-      // 保持水下水果 100% 本体透明度和明亮原色（仅由夹层半透浓汤自然柔化，绝不发黑糊成一团！）
-      fruit.alpha = 1;
+      // 清透汤水下层次：表层/中层 100% 鲜亮原色；深层底层水果以 0.72 半透柔和融入逆光清汤，
+      // 配合表面流动的焦散光网，一眼看出“水清见底、通透有层次”！
+      fruit.alpha = isSurface || isMid ? 1 : 0.72;
       if (typeof display.tint === 'number') {
         if (isSurface || isMid) {
           display.tint = 0xffffff;
         } else {
-          // 仅最深底层轻微叠 12% 鲜果汁汤色，保证一眼认清又具立体深汤感
-          display.tint = this.lerpHexColor(overlayStyle.washColor, 0xffffff, 0.88);
+          display.tint = this.lerpHexColor(overlayStyle.washColor, 0xffffff, 0.64);
         }
       }
 

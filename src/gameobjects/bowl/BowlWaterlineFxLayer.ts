@@ -194,17 +194,17 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
         ? Math.atan2(repelY, repelX)
         : Math.PI * 0.5 + Math.sin(f.bobSeed * 3.1) * 0.65;
 
-      const phase = timeSec * 1.95 + f.bobSeed * 2.3;
+      const phase = timeSec * 2.45 + f.bobSeed * 2.3;
       const breathe = Math.sin(phase);
-      const breathe2 = Math.cos(phase * 0.78 + 1.1);
-      const radiusMul = 0.94 + openness * 0.07 + breathe * 0.028;
+      const breathe2 = Math.cos(phase * 0.84 + 1.1);
+      const radiusMul = 0.95 + openness * 0.07 + breathe * 0.036;
       const rx = r * radiusMul;
       const ry = r * radiusMul * 0.95;
 
-      const baseAlpha = (f.isMid ? 0.46 : 0.62) * (0.45 + openness * 0.55) * (0.86 + breathe * 0.14);
-      const primaryWidth = (4.6 + openness * 3.4) * (0.9 + breathe * 0.12);
-      const primarySpan = 0.58 + openness * 0.36 + breathe2 * 0.06;
-      const sway = breathe2 * 0.09;
+      const baseAlpha = (f.isMid ? 0.44 : 0.60) * (0.44 + openness * 0.56) * (0.84 + breathe * 0.16);
+      const primaryWidth = (3.6 + openness * 2.8) * (0.88 + breathe * 0.14);
+      const primarySpan = 0.56 + openness * 0.34 + breathe2 * 0.07;
+      const sway = breathe2 * 0.12;
 
       const isAngleClearOfNeighbors = (testAngle: number, distX: number, distY: number): boolean => {
         const px = f.x + Math.cos(testAngle) * distX;
@@ -391,6 +391,47 @@ export class BowlWaterlineFxLayer extends PIXI.Container {
       beads,
     };
 
+    this.active.push(item);
+    this.redrawItem(item, 0);
+  }
+
+  /**
+   * 汤面空旷处持续冒起并扩开的“清透微沸水波圈 + 小气泡”（复刻参考视频里活水不断荡开的感觉）
+   */
+  spawnOpenSoupRipple(x: number, y: number, color = 0xfff8ee): void {
+    while (this.active.length >= MAX_ACTIVE_WATERLINES) {
+      this.releaseAt(0);
+    }
+    const baseAngle = Math.random() * Math.PI * 2;
+    const segments: TaperedCrescentSegment[] = [
+      { startAngle: baseAngle, span: 1.35, maxWidth: 4.0, radiusJitter: 1.0 },
+      { startAngle: baseAngle + 2.1, span: 1.15, maxWidth: 3.4, radiusJitter: 1.04 },
+      { startAngle: baseAngle + 4.3, span: 0.95, maxWidth: 3.0, radiusJitter: 0.96 },
+      { startAngle: baseAngle + 0.9, span: 1.05, maxWidth: 2.6, radiusJitter: 0.62 },
+    ];
+    const beads: WaterlineBead[] = [
+      { angle: baseAngle + 1.7, radiusMul: 0.92, size: 2.6 },
+      { angle: baseAngle + 3.8, radiusMul: 0.72, size: 1.8 },
+    ];
+    const r = 11 + Math.random() * 8;
+    const gfx = this.acquireGraphics();
+    gfx.position.set(x, y);
+    const item: ActiveWaterlineEffect = {
+      gfx,
+      x,
+      y,
+      baseRx: r * 0.55,
+      baseRy: r * 0.50,
+      expandRx: r * 2.15,
+      expandRy: r * 1.98,
+      rotation: 0,
+      elapsed: 0,
+      duration: 1.05 + Math.random() * 0.4,
+      baseAlpha: 0.62,
+      color,
+      segments,
+      beads,
+    };
     this.active.push(item);
     this.redrawItem(item, 0);
   }
