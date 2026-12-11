@@ -11,6 +11,7 @@ export interface DailyOrderPlateSlotData {
 export interface DailyOrderPlateDeps {
   readonly plateSheetTexture: PIXI.Texture | null;
   readonly coasterTexture: PIXI.Texture | null;
+  readonly badgesSheetTexture: PIXI.Texture | null;
   readonly createFruitIcon: (fruitId: FruitId, size: number) => PIXI.Container;
 }
 
@@ -28,9 +29,10 @@ const FONT = STORYBOOK_FONT_FAMILY;
 let cachedSparkleTex: PIXI.Texture | null = null;
 let cachedSunburstTex: PIXI.Texture | null = null;
 let cachedSheenTex: PIXI.Texture | null = null;
+let cachedCardSheenTex: PIXI.Texture | null = null;
 
-/** 柔和 4 角手绘星芒微纹理（全盘合批复用，零锯齿、零每帧重绘） */
-function getSparkleTexture(): PIXI.Texture {
+/** 柔和 4 角手绘星芒微纹理（全盘与目标牌共享合批复用，零锯齿、零每帧重绘） */
+export function getSparkleTexture(): PIXI.Texture {
   if (cachedSparkleTex) {
     return cachedSparkleTex;
   }
@@ -137,6 +139,41 @@ function getSheenTexture(): PIXI.Texture {
   });
   cachedSheenTex = new PIXI.Texture(bt);
   return cachedSheenTex;
+}
+
+/** 目标水果牌专用斜向瓷釉高光扫光纹理（像素内建柔和圆角羽化，零 Stencil Mask 开销） */
+export function getCardSheenTexture(): PIXI.Texture {
+  if (cachedCardSheenTex) {
+    return cachedCardSheenTex;
+  }
+  const size = 64;
+  const rgba = new Uint8Array(size * size * 4);
+  const half = (size - 1) * 0.5;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
+      // 柔和圆角矩形边界羽化
+      const edge = Math.max(Math.abs(dx), Math.abs(dy));
+      const boxFade = edge >= 0.96 ? 0 : Math.min(1, (0.96 - edge) / 0.24);
+      // 45° 斜向瓷面主高光 + 一道细辅光
+      const d = (dx + dy) * 0.7071;
+      const mainBand = Math.exp(-d * d * 24);
+      const subBand = 0.42 * Math.exp(-(d - 0.34) * (d - 0.34) * 58);
+      const alpha = Math.min(1, (mainBand + subBand) * boxFade * 0.85);
+      const o = (y * size + x) * 4;
+      rgba[o] = 255;
+      rgba[o + 1] = 252;
+      rgba[o + 2] = 228;
+      rgba[o + 3] = Math.round(alpha * 255);
+    }
+  }
+  const bt = PIXI.BaseTexture.fromBuffer(rgba, size, size, {
+    scaleMode: PIXI.SCALE_MODES.LINEAR,
+    mipmap: PIXI.MIPMAP_MODES.OFF,
+  });
+  cachedCardSheenTex = new PIXI.Texture(bt);
+  return cachedCardSheenTex;
 }
 
 function destroyChildrenSafe(container: PIXI.Container): void {
@@ -426,12 +463,20 @@ export class DailyOrderPlateView {
       s.sprite.rotation = Math.sin(elapsedSec * 0.9 + s.phase) * 0.35;
     }
 
-    // 4. 进度弧尖端光珠脉冲
+    // 4. 进度弧尖端光珠脉冲 + 右上角手绘金星轻轻呼吸晃动
     if (this.arcTipSparkle.visible) {
       const tipPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 5.2 + this.phaseOffset);
       this.arcTipSparkle.scale.set(0.65 + tipPulse * 0.36);
       this.arcTipSparkle.alpha = 0.72 + tipPulse * 0.28;
       this.arcTipSparkle.rotation += dtSec * 1.6;
+    }
+    if (!this.isFull) {
+      this.rimEmblem.rotation = Math.sin(t * 2.2) * 0.09;
+      const starPulse = 1 + Math.sin(t * 2.6) * 0.045;
+      this.rimEmblem.scale.set(starPulse);
+    } else {
+      this.rimEmblem.rotation = 0;
+      this.rimEmblem.scale.set(1);
     }
 
     // 5. 空盘（0 颗）盘中鲜果轻柔呼吸，吸引视线识别目标；有入盘弹跳时优先走挤压回弹
@@ -618,10 +663,26 @@ export class DailyOrderPlateView {
 
   private rebuildRimEmblem(): void {
     destroyChildrenSafe(this.rimEmblem);
-    const r = this.slotCount >= 3 ? 14 : 16;
+    const size = this.slotCount >= 3 ? 34 : 38;
+    const sheet = this.deps.badgesSheetTexture;
+    if (sheet && sheet.width >= 4 && sheet.height >= 4) {
+      const halfW = Math.floor(sheet.width / 2);
+      const rect = this.isFull
+        ? new PIXI.Rectangle(halfW, 0, sheet.width - halfW, sheet.height)
+        : new PIXI.Rectangle(0, 0, halfW, sheet.height);
+      const tex = new PIXI.Texture(sheet.baseTexture, rect);
 
+      const shadow = createSoftWarmAuraSprite(Math.round(size * 1.15), 0x451d08, 0.34);
+      shadow.position.set(1, 4);
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.scale.set(size / Math.max(rect.width, rect.height));
+      this.rimEmblem.addChild(shadow, sp);
+      return;
+    }
+
+    const r = this.slotCount >= 3 ? 14 : 16;
     const badge = new PIXI.Graphics();
-    // 柔和落盘小投影
     badge.beginFill(0x3f1b08, 0.28);
     badge.drawCircle(1, 3, r);
     badge.endFill();
@@ -647,7 +708,6 @@ export class DailyOrderPlateView {
       return;
     }
 
-    // 暖金圆星徽（与棋盘目标牌右上角 ★ 徽记形成直观视觉连线）
     badge.beginFill(0xf27a18, 1);
     badge.lineStyle(2.8, 0xfff9e0, 1);
     badge.drawCircle(0, 0, r);

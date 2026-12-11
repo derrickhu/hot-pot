@@ -34,7 +34,6 @@ import {
   findClutchPairIndexes,
   generateDailyLimitedDeal,
   getDailyModifierForDay,
-  getPairReadyFruitSet,
   insertFruitClustered,
   shuffleWithSeed,
   type DailyDeadlockAssessment,
@@ -48,7 +47,7 @@ import {
 import { addCoins, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import { DailyJournalCalendarOverlay } from '@/gameobjects/DailyJournalCalendarOverlay';
-import { DailyOrderPlateView } from '@/gameobjects/DailyOrderPlateView';
+import { DailyOrderPlateView, getCardSheenTexture, getSparkleTexture } from '@/gameobjects/DailyOrderPlateView';
 import {
   loadBowlCoreSubpackage,
   loadBowlSubpackage,
@@ -137,6 +136,8 @@ const DAILY_PLATES_TEXTURE_KEY = 'bowl_plates';
 const DAILY_PLATES_TEXTURE_PATH = 'subpackages/bowl_game/assets/images/bowl_plates.png';
 const DAILY_PLATE_COASTER_TEXTURE_KEY = 'daily_limited_plate_coaster_v1';
 const DAILY_PLATE_COASTER_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_plate_coaster_v1.png';
+const DAILY_TARGET_BADGES_TEXTURE_KEY = 'daily_limited_target_badges_v1';
+const DAILY_TARGET_BADGES_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_target_badges_v1.png';
 const DAILY_MEADOW_BG_TEXTURE_KEY = 'daily_limited_meadow_bg_v2';
 const DAILY_MEADOW_BG_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_meadow_bg_v2.jpg';
 const DAILY_PICNIC_CLOTH_TEXTURE_KEY = 'daily_limited_picnic_cloth_v1';
@@ -298,7 +299,6 @@ export class DailyLimitedScene implements Scene {
   private orderPlatesSignature = '';
   private orderPlateAmbientTicker: (() => void) | null = null;
   private targetFruitSet: ReadonlySet<FruitId> = new Set();
-  private pairReadyFruitSet: ReadonlySet<FruitId> = new Set();
   private readonly topStackIdBySlot: Array<string | null> = new Array(DAILY_STACK_SLOTS).fill(null);
   private readonly nextBelowStackIdBySlot: Array<string | null> = new Array(DAILY_STACK_SLOTS).fill(null);
   private readonly topDepthBySlot: number[] = new Array(DAILY_STACK_SLOTS).fill(-1);
@@ -345,8 +345,15 @@ export class DailyLimitedScene implements Scene {
   private maxBufferSizeThisRound = 0;
   private toolUsesThisRound: Record<DailyToolKind, number> = { shuffle: 0, undo: 0, lift: 0 };
 
-  // 目标卡呼吸光圈（严格不动卡片本体坐标与缩放，杜绝堆叠露出条高低不齐）
-  private readonly targetHintRoots = new Set<{ glow: PIXI.Graphics; phase: number }>();
+  // 目标卡活态日光流光、星芒与手绘金星呼吸动效（严格不动卡片本体坐标与缩放，杜绝堆叠露出条高低不齐）
+  private readonly targetHintRoots = new Set<{
+    aura: PIXI.Sprite;
+    sheen: PIXI.Sprite;
+    starBadge: PIXI.Container;
+    sparkles: readonly PIXI.Sprite[];
+    sheenSpan: number;
+    phase: number;
+  }>();
   private targetHintMasterTicker: (() => void) | null = null;
   private readonly transientTickers = new Set<() => void>();
   private readonly loadedTextureKeys = new Set<string>();
@@ -560,6 +567,7 @@ export class DailyLimitedScene implements Scene {
       this.loadSceneTexture(DAILY_PICNIC_CLOTH_TEXTURE_KEY, DAILY_PICNIC_CLOTH_PATH),
       this.loadSceneTexture(DAILY_WOOD_TRAY_TEXTURE_KEY, DAILY_WOOD_TRAY_PATH),
       this.loadSceneTexture(DAILY_PLATE_COASTER_TEXTURE_KEY, DAILY_PLATE_COASTER_PATH),
+      this.loadSceneTexture(DAILY_TARGET_BADGES_TEXTURE_KEY, DAILY_TARGET_BADGES_PATH),
       TextureCache.load(DAILY_PLATES_TEXTURE_KEY, DAILY_PLATES_TEXTURE_PATH),
       this.loadSceneTexture(DAILY_BACK_BUTTON_TEXTURE_KEY, DAILY_BACK_BUTTON_PATH),
       this.loadSceneTexture(DAILY_TOOL_BUTTONS_TEXTURE_KEY, DAILY_TOOL_BUTTONS_PATH),
@@ -1248,7 +1256,6 @@ export class DailyLimitedScene implements Scene {
     if (this.targetFruitSet.size !== this.level.targets.length) {
       this.targetFruitSet = new Set(this.level.targets.map((target) => target.fruitId));
     }
-    this.pairReadyFruitSet = getPairReadyFruitSet(this.buffer);
 
     if (this.topStackIdBySlot.length !== DAILY_STACK_SLOTS) {
       this.topStackIdBySlot.length = DAILY_STACK_SLOTS;
@@ -1333,7 +1340,8 @@ export class DailyLimitedScene implements Scene {
 
     const plateSheetTex = TextureCache.get(DAILY_PLATES_TEXTURE_KEY);
     const coasterTex = TextureCache.get(DAILY_PLATE_COASTER_TEXTURE_KEY);
-    const layoutSig = `${this.level.themeId}|${plateSize}|${gap}|${cy}|${plateSheetTex ? 1 : 0}|${coasterTex ? 1 : 0}|`
+    const badgesTex = TextureCache.get(DAILY_TARGET_BADGES_TEXTURE_KEY);
+    const layoutSig = `${this.level.themeId}|${plateSize}|${gap}|${cy}|${plateSheetTex ? 1 : 0}|${coasterTex ? 1 : 0}|${badgesTex ? 1 : 0}|`
       + bowlSlots.map((s) => `${s.fruitId}|${s.capacity}`).join(',');
     if (this.orderPlatesSignature !== layoutSig) {
       destroyContainerChildren(this.orderPlateLayer);
@@ -1354,6 +1362,7 @@ export class DailyLimitedScene implements Scene {
         view = new DailyOrderPlateView(cx, cy, plateSize, i, bowlSlots.length, slot, {
           plateSheetTexture: plateSheetTex,
           coasterTexture: coasterTex,
+          badgesSheetTexture: badgesTex,
           createFruitIcon: (fid, sz) => this.createFruitIcon(fid, sz),
         });
         this.orderPlateLayer.addChild(view.root);
@@ -1410,6 +1419,7 @@ export class DailyLimitedScene implements Scene {
     const startX = this.stackStartX();
     const visibleIds = new Set<string>();
 
+    const badgeReady = TextureCache.get(DAILY_TARGET_BADGES_TEXTURE_KEY) ? 1 : 0;
     for (let slot = 0; slot < DAILY_STACK_SLOTS; slot += 1) {
       const col = slot % DAILY_CARD_COLS;
       const band = Math.floor(slot / DAILY_CARD_COLS);
@@ -1422,10 +1432,9 @@ export class DailyLimitedScene implements Scene {
         const y = this.stackCardY(boardTop, card);
         const clickable = topCardId === card.id;
         const isTarget = clickable && this.isTargetFruit(card.fruitId);
-        const isPairReady = clickable && !isTarget && this.pairReadyFruitSet.has(card.fruitId);
-        // 去掉次层偷看提示：所有被遮挡牌保持完全盲盒牌背，还原真实策略挑战感
+        // 去掉次层偷看与凑3提示：所有被遮挡牌保持盲盒牌背、非目标牌保持纯白原貌，保留策略挑战感
         const key = clickable
-          ? `${card.fruitId}|1|${isTarget ? 1 : 0}|${isPairReady ? 1 : 0}|${card.depthIndex}`
+          ? `${card.fruitId}|1|${isTarget ? 1 : 0}|${isTarget ? badgeReady : 0}|${card.depthIndex}`
           : `back|0|${card.depthIndex}`;
         visibleIds.add(card.id);
         const existing = this.mountedStackCardViews.get(card.id);
@@ -1437,7 +1446,7 @@ export class DailyLimitedScene implements Scene {
         if (existing && !existing.view.destroyed) {
           existing.view.destroy({ children: true });
         }
-        const view = this.createCardView(card, clickable, isTarget, isPairReady, false, false);
+        const view = this.createCardView(card, clickable, isTarget, false);
         view.position.set(x, y);
         view.zIndex = band * 100 + card.depthIndex;
         this.cardLayer.addChild(view);
@@ -1462,6 +1471,7 @@ export class DailyLimitedScene implements Scene {
     const startX = Math.round((Game.logicWidth - totalW) / 2);
 
     const visibleIds = new Set<string>();
+    const badgeReady = TextureCache.get(DAILY_TARGET_BADGES_TEXTURE_KEY) ? 1 : 0;
     for (const card of this.cards) {
       if (card.zone !== 'lift' || card.removed) {
         continue;
@@ -1470,8 +1480,7 @@ export class DailyLimitedScene implements Scene {
       const yPos = flatAreaY + card.depthIndex * (cardH + flatRowGap);
       const isFrozen = Boolean(card.frozen);
       const isTarget = !isFrozen && this.isTargetFruit(card.fruitId);
-      const isPairReady = !isFrozen && !isTarget && this.pairReadyFruitSet.has(card.fruitId);
-      const key = `${card.fruitId}|1|${isTarget ? 1 : 0}|${isPairReady ? 1 : 0}|${isFrozen ? 1 : 0}`;
+      const key = `${card.fruitId}|1|${isTarget ? 1 : 0}|${isTarget ? badgeReady : 0}|${isFrozen ? 1 : 0}`;
       visibleIds.add(card.id);
       const existing = this.mountedLiftCardViews.get(card.id);
       if (existing && existing.key === key && !existing.view.destroyed) {
@@ -1481,7 +1490,7 @@ export class DailyLimitedScene implements Scene {
       if (existing && !existing.view.destroyed) {
         existing.view.destroy({ children: true });
       }
-      const view = this.createCardView(card, true, isTarget, isPairReady, false, isFrozen);
+      const view = this.createCardView(card, true, isTarget, isFrozen);
       view.position.set(x, yPos);
       this.liftLayer.addChild(view);
       this.mountedLiftCardViews.set(card.id, { view, key });
@@ -1540,8 +1549,6 @@ export class DailyLimitedScene implements Scene {
     card: CardState,
     clickable: boolean,
     isTarget: boolean,
-    isPairReady: boolean,
-    _isNextBelowTop = false,
     isFrozen = false,
   ): PIXI.Container {
     const { cardW, cardH } = this.layout;
@@ -1565,24 +1572,18 @@ export class DailyLimitedScene implements Scene {
       const lipColor = isFrozen
         ? 0x62bae3
         : isTarget
-          ? 0xf07a14
-          : isPairReady
-            ? 0x26b584
-            : 0x8ad150;
+          ? 0xe8861e
+          : 0x8ad150;
       const borderColor = isFrozen
         ? 0x266a94
         : isTarget
-          ? 0xa33f06
-          : isPairReady
-            ? 0x156e4d
-            : 0x452612;
+          ? 0x8f3e0c
+          : 0x452612;
       const faceColor = isFrozen
         ? 0xe8f8ff
         : isTarget
-          ? 0xfff3a3
-          : isPairReady
-            ? 0xe8fff5
-            : 0xfffff4;
+          ? 0xfff8cf
+          : 0xfffff4;
 
       // 利落 5.5px 3D 底边，留足大面积亮白牌面给高饱和完整水果！
       cardBg.beginFill(lipColor, 1);
@@ -1591,7 +1592,7 @@ export class DailyLimitedScene implements Scene {
       cardBg.endFill();
 
       cardBg.beginFill(faceColor, 1);
-      cardBg.lineStyle(isTarget || isPairReady || isFrozen ? 2.6 : 2.1, borderColor, 1);
+      cardBg.lineStyle(isTarget || isFrozen ? 2.5 : 2.1, borderColor, 1);
       cardBg.drawRoundedRect(-hw + 1, -hh, cardW - 2, cardH - 6, cornerR);
       cardBg.endFill();
 
@@ -1614,19 +1615,13 @@ export class DailyLimitedScene implements Scene {
     }
     body.addChild(cardBg);
 
-    let hintGlow: PIXI.Graphics | null = null;
+    // 目标水果柔和日光内晕（藏在水果下方，散发出温暖的日光透亮感，彻底告别生硬平面矩形框！）
+    let targetAura: PIXI.Sprite | null = null;
     if (isTarget) {
-      const glow = new PIXI.Graphics();
-      glow.lineStyle(3, 0xffb81c, 0.96);
-      glow.drawRoundedRect(-hw + 3.5, -hh + 2.5, cardW - 7, cardH - 11, cornerR - 2.5);
-      body.addChild(glow);
-      hintGlow = glow;
-    } else if (isPairReady) {
-      const glow = new PIXI.Graphics();
-      glow.lineStyle(2.6, 0x2ad18e, 0.94);
-      glow.drawRoundedRect(-hw + 3.5, -hh + 2.5, cardW - 7, cardH - 11, cornerR - 2.5);
-      body.addChild(glow);
-      hintGlow = glow;
+      targetAura = createSoftWarmAuraSprite(Math.round(cardW * 0.98), 0xffd54f, 0.52);
+      targetAura.position.set(0, -3);
+      targetAura.blendMode = PIXI.BLEND_MODES.ADD;
+      body.addChild(targetAura);
     }
 
     if (clickable) {
@@ -1668,39 +1663,65 @@ export class DailyLimitedScene implements Scene {
       body.addChild(snowBadge, snowTxt);
     }
 
-    // 目标水果右上角暖金星章 / 凑3救命左上角翠绿角标
-    if (isTarget) {
-      const starBadge = new PIXI.Graphics();
-      starBadge.beginFill(0xf27a24, 1);
-      starBadge.lineStyle(2, 0xfff8e2, 1);
-      starBadge.drawCircle(hw - 10, -hh + 10, 10);
-      starBadge.endFill();
-      const starTxt = new PIXI.Text('★', {
-        fontFamily: FONT,
-        fontSize: 13,
-        fill: 0xfff7b8,
-        fontWeight: '900',
+    // 目标水果高定手绘提醒：斜向瓷釉流光扫光 + 眨眼四角星芒 + 右上角手绘立体蜜金星徽！
+    if (isTarget && targetAura) {
+      const sheen = new PIXI.Sprite(getCardSheenTexture());
+      sheen.anchor.set(0.5);
+      sheen.width = cardW - 8;
+      sheen.height = cardH - 12;
+      sheen.position.set(0, -3);
+      sheen.blendMode = PIXI.BLEND_MODES.ADD;
+      sheen.alpha = 0;
+      body.addChild(sheen);
+
+      const sparkleTex = getSparkleTexture();
+      const sp1 = new PIXI.Sprite(sparkleTex);
+      sp1.anchor.set(0.5);
+      sp1.position.set(-hw + 12, hh - 17);
+      sp1.blendMode = PIXI.BLEND_MODES.ADD;
+      sp1.tint = 0xfff3a0;
+
+      const sp2 = new PIXI.Sprite(sparkleTex);
+      sp2.anchor.set(0.5);
+      sp2.position.set(-hw + 13, -hh + 13);
+      sp2.blendMode = PIXI.BLEND_MODES.ADD;
+      sp2.tint = 0xffdf78;
+      body.addChild(sp1, sp2);
+
+      const starBadge = new PIXI.Container();
+      // 严守单卡右边界以内，确保相邻两列都是目标牌时金星尖角绝不被右列遮挡裁切
+      starBadge.position.set(hw - 12, -hh + 10);
+      const badgesSheet = TextureCache.get(DAILY_TARGET_BADGES_TEXTURE_KEY);
+      if (badgesSheet && badgesSheet.width >= 4 && badgesSheet.height >= 4) {
+        const halfW = Math.floor(badgesSheet.width / 2);
+        const starTex = new PIXI.Texture(
+          badgesSheet.baseTexture,
+          new PIXI.Rectangle(0, 0, halfW, badgesSheet.height),
+        );
+        const starShadow = createSoftWarmAuraSprite(25, 0x5c2708, 0.36);
+        starShadow.position.set(0.5, 2.5);
+        const starSp = new PIXI.Sprite(starTex);
+        starSp.anchor.set(0.5);
+        starSp.scale.set(24 / Math.max(halfW, badgesSheet.height));
+        starBadge.addChild(starShadow, starSp);
+      } else {
+        const fallback = new PIXI.Graphics();
+        fallback.beginFill(0xffc938, 1);
+        fallback.lineStyle(2, 0x5c2708, 1);
+        fallback.drawCircle(0, 0, 9);
+        fallback.endFill();
+        starBadge.addChild(fallback);
+      }
+      body.addChild(starBadge);
+
+      this.attachTargetCardHint({
+        aura: targetAura,
+        sheen,
+        starBadge,
+        sparkles: [sp1, sp2],
+        sheenSpan: Math.round(cardW * 0.24),
+        phase: this.targetHintRoots.size * 0.85,
       });
-      starTxt.anchor.set(0.5);
-      starTxt.resolution = 2;
-      starTxt.position.set(hw - 10, -hh + 9.5);
-      body.addChild(starBadge, starTxt);
-    } else if (isPairReady) {
-      const pill = new PIXI.Graphics();
-      pill.beginFill(0x3ba842, 1);
-      pill.lineStyle(2, 0xfffef8, 1);
-      pill.drawRoundedRect(-hw + 3, -hh + 2, 34, 18, 9);
-      pill.endFill();
-      const pillTxt = new PIXI.Text('凑3', {
-        fontFamily: FONT,
-        fontSize: 11,
-        fill: 0xfffef8,
-        fontWeight: '900',
-      });
-      pillTxt.anchor.set(0.5);
-      pillTxt.resolution = 2;
-      pillTxt.position.set(-hw + 20, -hh + 11);
-      body.addChild(pill, pillTxt);
     }
 
     if (clickable) {
@@ -1731,9 +1752,6 @@ export class DailyLimitedScene implements Scene {
       });
     }
 
-    if (hintGlow) {
-      this.attachTargetCardHint(hintGlow);
-    }
     return root;
   }
 
@@ -1756,8 +1774,14 @@ export class DailyLimitedScene implements Scene {
     this.addTransientTicker(tick);
   }
 
-  private attachTargetCardHint(glow: PIXI.Graphics): void {
-    const entry = { glow, phase: this.targetHintRoots.size * 0.55 };
+  private attachTargetCardHint(entry: {
+    aura: PIXI.Sprite;
+    sheen: PIXI.Sprite;
+    starBadge: PIXI.Container;
+    sparkles: readonly PIXI.Sprite[];
+    sheenSpan: number;
+    phase: number;
+  }): void {
     this.targetHintRoots.add(entry);
     if (this.targetHintMasterTicker) {
       return;
@@ -1772,16 +1796,41 @@ export class DailyLimitedScene implements Scene {
         this.targetHintRoots.clear();
         return;
       }
-      const baseTime = (performance.now() - startedAt) / 240;
-      let toRemove: typeof entry[] | null = null;
+      const elapsedSec = (performance.now() - startedAt) / 1000;
+      let toRemove: Array<typeof entry> | null = null;
       for (const item of this.targetHintRoots) {
-        const g = item.glow;
-        if (g.destroyed || !g.parent) {
+        if (item.aura.destroyed || !item.aura.parent || item.starBadge.destroyed) {
           (toRemove ??= []).push(item);
           continue;
         }
-        const wave = (Math.sin(baseTime + item.phase) + 1) * 0.5;
-        g.alpha = 0.45 + wave * 0.55;
+        const t = elapsedSec + item.phase;
+        const breathe = (Math.sin(t * 2.8) + 1) * 0.5;
+        item.aura.alpha = 0.34 + breathe * 0.32;
+
+        // 温柔摇曳呼吸的手绘立体金星
+        item.starBadge.rotation = Math.sin(t * 2.4) * 0.11;
+        item.starBadge.scale.set(0.96 + breathe * 0.11);
+
+        // 周期性斜向瓷釉高光扫光（2.6s 节拍，0.65s 丝滑掠过牌面）
+        const cycle = (t % 2.6) / 2.6;
+        if (cycle < 0.28) {
+          const p = cycle / 0.28;
+          item.sheen.alpha = Math.sin(p * Math.PI) * 0.68;
+          const offset = (p - 0.5) * item.sheenSpan;
+          item.sheen.position.set(offset, -3 + offset * 0.65);
+        } else {
+          item.sheen.alpha = 0;
+        }
+
+        // 两颗错相眨眼的四角星芒
+        for (let i = 0; i < item.sparkles.length; i += 1) {
+          const sp = item.sparkles[i]!;
+          if (sp.destroyed) continue;
+          const tw = 0.5 + 0.5 * Math.sin(t * 3.6 + i * 2.3);
+          sp.alpha = 0.18 + tw * 0.82;
+          sp.scale.set(0.32 + tw * 0.30);
+          sp.rotation = Math.sin(t * 1.4 + i) * 0.35;
+        }
       }
       if (toRemove) {
         for (const item of toRemove) {
@@ -1886,7 +1935,6 @@ export class DailyLimitedScene implements Scene {
 
     const dynamic = this.bufferDynamicLayer;
     const validSlotIndexes = new Set<number>();
-    const pairReadySet = getPairReadyFruitSet(this.buffer);
 
     for (let i = 0; i < totalSlots; i += 1) {
       const x = startX + i * (slotSize + gap);
@@ -1895,13 +1943,12 @@ export class DailyLimitedScene implements Scene {
       const isMatching = this.animatingBufferMatchIndexes.includes(i);
       const isIncoming = (this.bufferIncomingHidden.get(i) ?? 0) > 0;
       const showFruit = !!fruitId && !isMatching && !isIncoming;
-      const isPairSlot = showFruit && !!fruitId && pairReadySet.has(fruitId);
 
       let key: string;
       if (locked) {
         key = `lock|${this.unlockBufferAdBusy ? 1 : 0}`;
       } else if (showFruit && fruitId) {
-        key = `fruit|${fruitId}|${isPairSlot ? 1 : 0}`;
+        key = `fruit|${fruitId}`;
       } else {
         key = 'empty';
       }
@@ -1923,13 +1970,13 @@ export class DailyLimitedScene implements Scene {
         view.position.set(x + slotSize / 2, y + slotSize / 2);
         const hs = slotSize / 2 - 2;
         const tile = new PIXI.Graphics();
-        // 与主棋盘 1:1 同源的乳白瓷砖 + 清爽果绿薄底边，完整鲜果在深胡桃木凹槽中格外清透！
-        tile.beginFill(isPairSlot ? 0xf07a14 : 0x8ad150, 1);
-        tile.lineStyle(2.1, isPairSlot ? 0x993c06 : 0x452612, 1);
+        // 与主棋盘 1:1 同源的乳白瓷砖 + 清爽果绿薄底边（不剧透凑3，保留策略观察乐趣）
+        tile.beginFill(0x8ad150, 1);
+        tile.lineStyle(2.1, 0x452612, 1);
         tile.drawRoundedRect(-hs, -hs + 1, hs * 2, hs * 2 - 1, 10);
         tile.endFill();
-        tile.beginFill(isPairSlot ? 0xfff3a3 : 0xfffff4, 1);
-        tile.lineStyle(2.1, isPairSlot ? 0xd96e14 : 0x452612, 1);
+        tile.beginFill(0xfffff4, 1);
+        tile.lineStyle(2.1, 0x452612, 1);
         tile.drawRoundedRect(-hs, -hs, hs * 2, hs * 2 - 5, 10);
         tile.endFill();
         view.addChild(tile);
@@ -1990,7 +2037,7 @@ export class DailyLimitedScene implements Scene {
         ? `⚠ 局面紧张！仅剩1格且无凑3，可用「${recNames}」破局`
         : '⚠ 仅剩 1 格且暂无直接凑 3，请谨慎选择';
     } else if (remain <= 0) {
-      msg = '暂存已满！快点目标果 ★ 或绿标「凑3」绝杀！';
+      msg = '暂存已满！快点目标果或凑齐 3 个同类绝杀！';
     } else {
       msg = '仅剩 1 格空位，优先点目标果或凑 3 消除哦~';
     }
@@ -2545,7 +2592,7 @@ export class DailyLimitedScene implements Scene {
     );
     const matchIndexes = this.findBufferMatchIndexes();
 
-    // 若触发凑齐2连变化，同步刷新两块牌层的「凑3」高亮标识
+    // 同步刷新牌层与暂存槽
     this.refreshGameStateCaches();
     this.renderCards();
     this.renderLiftCards();
