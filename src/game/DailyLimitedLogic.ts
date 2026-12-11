@@ -9,7 +9,7 @@ export const DAILY_CARD_COLS = 8;
 export const DAILY_STACK_BANDS = 2;
 export const DAILY_STACK_SLOTS = DAILY_CARD_COLS * DAILY_STACK_BANDS;
 export const DAILY_STACK_BLOCK_COLS = 4;
-export const DAILY_STACK_BLOCK_GAP_X = 16;
+export const DAILY_STACK_BLOCK_GAP_X = 14;
 export const DAILY_FLAT_COLS = DAILY_CARD_COLS;
 export const DAILY_FLAT_ROWS = 3;
 export const DAILY_FLAT_CARD_COUNT = DAILY_FLAT_COLS * DAILY_FLAT_ROWS; // 24 = 8 exact triples
@@ -107,11 +107,15 @@ export interface DailyLimitedLayout {
   readonly cardW: number;
   readonly cardH: number;
   readonly cardGap: number;
+  /** 深层堆叠牌紧密阶梯步距（像真实麻将/木牌厚边，不占多余版面） */
   readonly stackStepY: number;
+  /** 次层微露专用露头步距（紧压顶牌下方那一张露出清晰半幅果面，参考羊了个羊层次感） */
+  readonly stackPeekStepY: number;
   readonly stackBandGap: number;
   readonly boardTop: number;
   readonly boardHeight: number;
   readonly boardPadTop: number;
+  readonly dividerY: number;
   readonly flatRowGap: number;
   readonly flatPanelTop: number;
   readonly flatPanelHeight: number;
@@ -120,8 +124,13 @@ export interface DailyLimitedLayout {
   readonly bufferGap: number;
   readonly bufferCenterY: number;
   readonly bufferTopY: number;
+  readonly troughCenterY: number;
+  readonly troughWidth: number;
+  readonly troughHeight: number;
   readonly toolsY: number;
   readonly toolButtonSize: number;
+  readonly toolButtonW: number;
+  readonly toolButtonH: number;
 }
 
 export type DailyDeadlockSeverity = 'none' | 'warning_tight' | 'critical_deadlock';
@@ -372,7 +381,8 @@ export function assessDailyDeadlock(params: {
 }
 
 /**
- * 响应式双屏排版（19.5:9 全面屏与 16:9 紧凑屏均严格零重叠、零死区）
+ * 响应式双屏构图（参考《砖了个砖》一体主棋盘 + 《羊了个羊》非线性次层露头与木栅栏槽）：
+ * 19.5:9 全面屏与 16:9 紧凑屏均保持大牌面、宽露头、清爽翡翠草坪呼吸感、严格零重叠。
  */
 export function computeDailyLimitedLayout(
   _W: number,
@@ -382,44 +392,58 @@ export function computeDailyLimitedLayout(
   maxStackDepth = 8,
 ): DailyLimitedLayout {
   const compact = H < 1460;
-  const hudY = Math.round(safeTop + (compact ? 34 : 42));
+  const hudY = Math.round(safeTop + (compact ? 34 : 40));
 
-  const plateSize = bowlCount <= 4 ? (compact ? 102 : 112) : (compact ? 92 : 104);
+  const plateSize = bowlCount <= 4 ? (compact ? 98 : 112) : (compact ? 90 : 104);
   const plateGap = bowlCount <= 4 ? 22 : 16;
-  const plateCenterY = Math.round(hudY + (compact ? 100 : 120));
+  const plateCenterY = Math.round(hudY + (compact ? 98 : 114));
 
-  const progressY = Math.round(plateCenterY + plateSize / 2 + (compact ? 22 : 28));
+  const progressY = Math.round(plateCenterY + plateSize / 2 + (compact ? 22 : 30));
 
-  const cardW = compact ? 70 : 72;
-  const cardH = compact ? 68 : 76;
-  const cardGap = 8;
-  const stackStepY = compact ? 11 : 15;
-  const stackBandGap = compact ? 20 : 30;
-  const boardPadTop = compact ? 26 : 34;
-  const boardPadBottom = compact ? 24 : 32;
+  const cardW = compact ? 74 : 76;
+  const cardH = compact ? 74 : 84;
+  const cardGap = 7;
+  const stackStepY = compact ? 6 : 8;
+  const stackPeekStepY = compact ? 22 : 28;
+  const stackBandGap = compact ? 15 : 22;
+  const boardPadTop = compact ? 18 : 22;
+  const boardPadBottom = compact ? 18 : 22;
 
-  const bandHeight = Math.max(1, maxStackDepth) * stackStepY + cardH;
-  const boardTop = Math.round(progressY + (compact ? 22 : 26));
-  const boardHeight = Math.round(boardPadTop + bandHeight * 2 + stackBandGap + boardPadBottom);
+  const deepCount = Math.max(0, maxStackDepth - 1);
+  const bandHeight = deepCount * stackStepY + (maxStackDepth > 0 ? stackPeekStepY : 0) + cardH;
+  const boardTop = Math.round(progressY + (compact ? 22 : 28));
+  const stacksBottomY = boardTop + boardPadTop + bandHeight * 2 + stackBandGap;
 
-  const flatRowGap = compact ? 6 : 10;
-  const flatPadY = compact ? 14 : 18;
-  const flatPanelTop = Math.round(boardTop + boardHeight + (compact ? 14 : 20));
-  const flatPanelHeight = DAILY_FLAT_ROWS * cardH + (DAILY_FLAT_ROWS - 1) * flatRowGap + flatPadY * 2;
-  const flatAreaY = flatPanelTop + flatPadY;
+  const dividerGap = compact ? 32 : 40;
+  const dividerY = Math.round(stacksBottomY + dividerGap / 2);
+  const flatRowGap = compact ? 7 : 9;
+  const flatAreaY = Math.round(stacksBottomY + dividerGap);
+  const flatContentH = DAILY_FLAT_ROWS * cardH + (DAILY_FLAT_ROWS - 1) * flatRowGap;
+  const flatPanelTop = flatAreaY - 10;
+  const flatPanelHeight = flatContentH + 20;
+
+  // 统一整合式暖橡木主盘（参考《砖了个砖》一体主盘视觉重心，告别多层碎盒子堆叠）
+  const boardHeight = Math.round(flatAreaY + flatContentH + boardPadBottom - boardTop);
+  const boardBottom = boardTop + boardHeight;
 
   const bufferSlotSize = 76;
-  const bufferGap = 8;
-  const toolButtonSize = compact ? 124 : 136;
+  const bufferGap = 6;
+  const toolButtonW = compact ? 142 : 156;
+  const toolButtonH = compact ? 124 : 138;
+  const toolButtonSize = toolButtonH;
   const toolsY = Math.round(H - (compact ? 84 : 104));
 
-  const flatBottom = flatPanelTop + flatPanelHeight;
-  const toolsTop = toolsY - toolButtonSize / 2 - 14;
-  const idealBufferCenter = Math.round((flatBottom + toolsTop) / 2);
-  const minBufferCenter = flatBottom + bufferSlotSize / 2 + 24;
-  const maxBufferCenter = toolsTop - bufferSlotSize / 2 - 20;
+  const troughWidth = 724;
+  const troughHeight = compact ? 164 : 182;
+
+  const toolsTop = toolsY - toolButtonH / 2 - 14;
+  const idealBufferCenter = Math.round((boardBottom + toolsTop) / 2);
+  const minBufferCenter = boardBottom + Math.round(troughHeight * 0.42) + 26;
+  const maxBufferCenter = toolsTop - Math.round(troughHeight * 0.56) - 18;
   const bufferCenterY = Math.max(minBufferCenter, Math.min(maxBufferCenter, idealBufferCenter));
   const bufferTopY = Math.round(bufferCenterY - bufferSlotSize / 2);
+  // 栅栏木槽本体下沉 12px，让 8 颗亮白水果牌稳稳居中于深栗木槽膛内、前排圆木桩完整露在底沿
+  const troughCenterY = Math.round(bufferCenterY + 12);
 
   return {
     compact,
@@ -432,10 +456,12 @@ export function computeDailyLimitedLayout(
     cardH,
     cardGap,
     stackStepY,
+    stackPeekStepY,
     stackBandGap,
     boardTop,
     boardHeight,
     boardPadTop,
+    dividerY,
     flatRowGap,
     flatPanelTop,
     flatPanelHeight,
@@ -444,7 +470,12 @@ export function computeDailyLimitedLayout(
     bufferGap,
     bufferCenterY,
     bufferTopY,
+    troughCenterY,
+    troughWidth,
+    troughHeight,
     toolsY,
     toolButtonSize,
+    toolButtonW,
+    toolButtonH,
   };
 }

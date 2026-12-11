@@ -96,6 +96,7 @@ interface ClickHistoryEntry {
 
 interface ToolButtonView {
   root: PIXI.Container;
+  iconSprite?: PIXI.Sprite;
   badgeBg: PIXI.Graphics;
   badgeText: PIXI.Text;
   kind: DailyToolKind;
@@ -143,8 +144,12 @@ const DAILY_BACK_BUTTON_TEXTURE_KEY = 'daily_limited_back_button';
 const DAILY_BACK_BUTTON_PATH = 'assets/images/gameplay_back_button.png';
 const DAILY_PLATES_TEXTURE_KEY = 'bowl_plates';
 const DAILY_PLATES_TEXTURE_PATH = 'subpackages/bowl_game/assets/images/bowl_plates.png';
-const DAILY_TOOL_BUTTONS_TEXTURE_KEY = 'daily_limited_tool_buttons_v2';
-const DAILY_TOOL_BUTTONS_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_tool_buttons_v2.png';
+const DAILY_MEADOW_BG_TEXTURE_KEY = 'daily_limited_meadow_bg_v2';
+const DAILY_MEADOW_BG_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_meadow_bg_v2.jpg';
+const DAILY_BUFFER_TROUGH_TEXTURE_KEY = 'daily_limited_buffer_trough_v2';
+const DAILY_BUFFER_TROUGH_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_buffer_trough_v2.png';
+const DAILY_TOOL_BUTTONS_TEXTURE_KEY = 'daily_limited_tool_buttons_v3';
+const DAILY_TOOL_BUTTONS_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_tool_buttons_v3.png';
 const DAILY_TOOL_PANELS_TEXTURE_KEY = 'daily_limited_tool_panels_sheet';
 const DAILY_TOOL_PANELS_PATH = 'subpackages/daily_limited/assets/images/daily_limited/tool_panels_sheet_v1.png';
 const DAILY_CLEAR_BANNER_TEXTURE_KEY = 'daily_limited_clear_banner';
@@ -251,13 +256,14 @@ export class DailyLimitedScene implements Scene {
   });
   private readonly progressTrack = new PIXI.Graphics();
   private readonly progressFill = new PIXI.Graphics();
+  private readonly progressGiftBadge = new PIXI.Container();
   private readonly progressLabel = new PIXI.Text('0/15', {
     fontFamily: FONT,
-    fontSize: 18,
-    fill: 0x5c3416,
+    fontSize: 19,
+    fill: 0xfffef8,
     fontWeight: '900',
-    stroke: 0xfffaf0,
-    strokeThickness: 3,
+    stroke: 0x3b2010,
+    strokeThickness: 4,
     lineJoin: 'round',
   });
   private readonly calendarBtn = new PIXI.Container();
@@ -283,6 +289,7 @@ export class DailyLimitedScene implements Scene {
   private pairReadyFruitSet: ReadonlySet<FruitId> = new Set();
   private readonly topStackIdBySlot: Array<string | null> = new Array(DAILY_STACK_SLOTS).fill(null);
   private readonly nextBelowStackIdBySlot: Array<string | null> = new Array(DAILY_STACK_SLOTS).fill(null);
+  private readonly topDepthBySlot: number[] = new Array(DAILY_STACK_SLOTS).fill(-1);
   private readonly bufferIncomingHidden = new Map<number, number>();
   private readonly bowlIncomingHidden = new Map<number, number>();
 
@@ -536,7 +543,8 @@ export class DailyLimitedScene implements Scene {
       preloadStorybookUiKit(),
     ]);
     await Promise.all([
-      this.loadSceneTexture(`daily_theme_${this.currentTheme.key}`, this.currentTheme.backdropAsset),
+      this.loadSceneTexture(DAILY_MEADOW_BG_TEXTURE_KEY, DAILY_MEADOW_BG_PATH),
+      this.loadSceneTexture(DAILY_BUFFER_TROUGH_TEXTURE_KEY, DAILY_BUFFER_TROUGH_PATH),
       TextureCache.load(DAILY_PLATES_TEXTURE_KEY, DAILY_PLATES_TEXTURE_PATH),
       this.loadSceneTexture(DAILY_BACK_BUTTON_TEXTURE_KEY, DAILY_BACK_BUTTON_PATH),
       this.loadSceneTexture(DAILY_TOOL_BUTTONS_TEXTURE_KEY, DAILY_TOOL_BUTTONS_PATH),
@@ -563,7 +571,6 @@ export class DailyLimitedScene implements Scene {
   private async loadThemeAssets(level: DailyThemeLevelDef): Promise<void> {
     this.currentTheme = pickDailyTheme(level.themeId);
     await Promise.all([
-      this.loadSceneTexture(`daily_theme_${this.currentTheme.key}`, this.currentTheme.backdropAsset),
       this.loadSceneTexture(level.recipeCard.textureKey, level.recipeCard.path),
       ...getDailyLimitedPlayableFruitIds(level).map((fruitId) =>
         this.loadSceneTexture(textureKey(fruitId), FRUIT_MAP[fruitId].asset),
@@ -669,8 +676,8 @@ export class DailyLimitedScene implements Scene {
     this.hudLayer.addChild(this.hudTitleText);
     this.renderTopHudPill();
 
-    // 进度条 + 右侧「手账」日历钮 +「?」规则圆钮
-    this.progressLayer.addChild(this.progressTrack, this.progressFill, this.progressLabel);
+    // 进度条 + 终点闪亮礼盒徽章 + 右侧「手账」日历钮 +「?」规则圆钮
+    this.progressLayer.addChild(this.progressTrack, this.progressFill, this.progressGiftBadge, this.progressLabel);
     this.buildCalendarButton();
     this.buildRuleHelpButton();
     this.progressLayer.addChild(this.calendarBtn, this.ruleHelpBtn);
@@ -803,23 +810,24 @@ export class DailyLimitedScene implements Scene {
     const H = Game.logicHeight;
     destroyContainerChildren(this.bgLayer);
 
-    const tex = TextureCache.get(`daily_theme_${this.currentTheme.key}`);
+    const tex = TextureCache.get(DAILY_MEADOW_BG_TEXTURE_KEY);
     if (tex) {
       const sp = new PIXI.Sprite(tex);
       const scale = Math.max(W / tex.width, H / tex.height);
       sp.scale.set(scale);
-      sp.position.set(Math.round((W - tex.width * scale) / 2), Math.round((H - tex.height * scale) / 2));
+      // 顶对齐 y=0，让顶部手绘木台边与奶白花边雨棚稳稳承托 HUD，不裁掉顶部细节
+      sp.position.set(Math.round((W - tex.width * scale) / 2), 0);
       this.bgLayer.addChild(sp);
       return;
     }
 
-    // 贴图未就绪时的温润手绘水彩桌布兜底
+    // 贴图未就绪时的清爽翡翠果园草坪兜底
     const g = new PIXI.Graphics();
-    g.beginFill(this.currentTheme.bgTop);
-    g.drawRect(0, 0, W, H * 0.5);
+    g.beginFill(0x63cc84);
+    g.drawRect(0, 0, W, H * 0.55);
     g.endFill();
-    g.beginFill(this.currentTheme.bgBottom);
-    g.drawRect(0, H * 0.45, W, H * 0.55);
+    g.beginFill(0x45b470);
+    g.drawRect(0, H * 0.5, W, H * 0.5);
     g.endFill();
     this.bgLayer.addChild(g);
   }
@@ -851,8 +859,8 @@ export class DailyLimitedScene implements Scene {
     const prefix = this.playingCatchupDay ? `${monthNum}月${this.level.dayOfMonth}日` : '每日限定';
     const label = `· ${prefix} · ${this.level.drinkName} ·`;
     this.hudTitleText.text = label;
-    this.hudTitleText.style.fill = this.currentTheme.hudText;
-    this.hudTitleText.style.stroke = this.currentTheme.hudOuter;
+    this.hudTitleText.style.fill = 0xfffef6;
+    this.hudTitleText.style.stroke = 0x24140a;
     this.hudTitleText.scale.set(1);
 
     // 精准位于金币条（右侧 ~248）与微信胶囊（左侧 ~583）之间
@@ -860,7 +868,7 @@ export class DailyLimitedScene implements Scene {
     const pillRight = 562;
     const maxPillW = pillRight - pillLeft;
     const pillCx = Math.round((pillLeft + pillRight) / 2);
-    const desiredW = Math.min(maxPillW, Math.max(210, Math.ceil(this.hudTitleText.width + 38)));
+    const desiredW = Math.min(maxPillW, Math.max(216, Math.ceil(this.hudTitleText.width + 40)));
     const pillH = 48;
 
     if (this.hudTitleText.width > desiredW - 26) {
@@ -868,24 +876,25 @@ export class DailyLimitedScene implements Scene {
     }
     this.hudTitleText.position.set(pillCx, y - 1);
 
+    // 高对比度深森墨绿/焦糖木质胶囊（参考头部竞品居中深色日期牌，在浅色雨棚与草坪间一眼定焦点）
+    const fillCol = this.playingCatchupDay ? 0x1e6b85 : 0x25573a;
+    const strokeCol = 0x3b2110;
+    const innerRim = this.playingCatchupDay ? 0x8be2f7 : 0x8be0a2;
+
     const g = this.hudPillBg;
     g.clear();
-    // 柔和暖棕底影
-    g.beginFill(0x3a1c0c, 0.22);
+    g.beginFill(0x1b3d28, 0.28);
     g.drawRoundedRect(pillCx - desiredW / 2 + 1, y - pillH / 2 + 4, desiredW, pillH, pillH / 2);
     g.endFill();
-    // 外层粗墨线 + 主题釉色胶囊（与 BowlScene 顶部关卡胶囊 1:1 对齐）
-    g.beginFill(this.currentTheme.hudInner, 0.98);
-    g.lineStyle(4, this.currentTheme.hudOuter, 1);
+    g.beginFill(fillCol, 0.98);
+    g.lineStyle(4, strokeCol, 1);
     g.drawRoundedRect(pillCx - desiredW / 2, y - pillH / 2, desiredW, pillH, pillH / 2);
     g.endFill();
-    // 顶部柔和瓷釉高光
     g.lineStyle(0);
-    g.beginFill(0xffffff, 0.26);
+    g.beginFill(0xffffff, 0.22);
     g.drawRoundedRect(pillCx - desiredW / 2 + 16, y - pillH / 2 + 5, desiredW - 32, 10, 5);
     g.endFill();
-    // 内缘亮色描边
-    g.lineStyle(1.8, this.currentTheme.hudStroke, 0.72);
+    g.lineStyle(1.8, innerRim, 0.65);
     g.drawRoundedRect(pillCx - desiredW / 2 + 4, y - pillH / 2 + 4, desiredW - 8, pillH - 8, (pillH - 8) / 2);
   }
 
@@ -895,44 +904,94 @@ export class DailyLimitedScene implements Scene {
     const done = Math.min(total, this.collected);
     const ratio = done / total;
 
-    const labelX = 44;
+    const labelX = 36;
     this.progressLabel.text = `${done}/${total}`;
     this.progressLabel.anchor.set(0, 0.5);
     this.progressLabel.resolution = 2;
     this.progressLabel.position.set(labelX, y);
 
-    const trackX = labelX + 62;
-    const trackRight = Game.logicWidth - 228;
+    const trackX = labelX + 64;
+    const trackRight = Game.logicWidth - 252;
     const trackW = Math.max(160, trackRight - trackX);
-    const trackH = 18;
+    const trackH = 20;
     const segments = Math.max(1, this.getBowlSlots().length);
 
+    // 参考《砖了个砖》：高对比深焙棕进度槽 + 鲜明金橙果汁填充 + 终点闪亮手绘礼盒图标
     this.progressTrack.clear();
-    this.progressTrack.beginFill(0xefe2c9, 0.95);
-    this.progressTrack.lineStyle(2.5, 0x6b4322, 0.88);
+    this.progressTrack.beginFill(0x16522e, 0.25);
+    this.progressTrack.drawRoundedRect(trackX, y - trackH / 2 + 3, trackW, trackH, trackH / 2);
+    this.progressTrack.endFill();
+    this.progressTrack.beginFill(0x3f2312, 0.96);
+    this.progressTrack.lineStyle(2.8, 0x261208, 1);
     this.progressTrack.drawRoundedRect(trackX, y - trackH / 2, trackW, trackH, trackH / 2);
     this.progressTrack.endFill();
 
     this.progressFill.clear();
     if (ratio > 0) {
       const fillW = Math.max(trackH, Math.round((trackW - 4) * ratio));
-      this.progressFill.beginFill(0x63c73e, 1);
+      this.progressFill.beginFill(0xffbd2e, 1);
       this.progressFill.drawRoundedRect(trackX + 2, y - trackH / 2 + 2, fillW, trackH - 4, (trackH - 4) / 2);
       this.progressFill.endFill();
-      this.progressFill.beginFill(0xcaf79a, 0.65);
-      this.progressFill.drawRoundedRect(trackX + 6, y - trackH / 2 + 4, Math.max(8, fillW - 8), 5, 3);
+      this.progressFill.beginFill(0xfff4a8, 0.85);
+      this.progressFill.drawRoundedRect(trackX + 6, y - trackH / 2 + 4, Math.max(8, fillW - 10), 5, 3);
       this.progressFill.endFill();
     }
 
-    // 分段刻线（对应每只目标圆碟，呼应捞水果的分格进度条）
     if (segments > 1) {
-      this.progressFill.lineStyle(2, 0x7a502a, 0.45);
+      this.progressFill.lineStyle(2, 0x2a1409, 0.55);
       for (let i = 1; i < segments; i += 1) {
         const sx = trackX + Math.round((trackW * i) / segments);
         this.progressFill.moveTo(sx, y - trackH / 2 + 2);
         this.progressFill.lineTo(sx, y + trackH / 2 - 2);
       }
     }
+
+    // 进度条右端闪亮小礼盒（直观预告：集满即可领取 50 金币 + 秘制配方卡！）
+    destroyContainerChildren(this.progressGiftBadge);
+    this.progressGiftBadge.position.set(trackRight + 4, y - 1);
+    const gift = new PIXI.Graphics();
+    gift.beginFill(0x174d2c, 0.25);
+    gift.drawRoundedRect(-14, -9, 28, 25, 6);
+    gift.endFill();
+    // 珊瑚红礼盒身
+    gift.beginFill(0xe84a3c, 1);
+    gift.lineStyle(2.4, 0x45200e, 1);
+    gift.drawRoundedRect(-14, -10, 28, 22, 5);
+    gift.endFill();
+    // 顶盖
+    gift.beginFill(0xff6b57, 1);
+    gift.lineStyle(2.4, 0x45200e, 1);
+    gift.drawRoundedRect(-16, -15, 32, 9, 4);
+    gift.endFill();
+    // 金色丝带
+    gift.lineStyle(0);
+    gift.beginFill(0xffd747, 1);
+    gift.drawRect(-3, -15, 6, 27);
+    gift.endFill();
+    // 顶部蝴蝶结
+    gift.lineStyle(2, 0x45200e, 1);
+    gift.beginFill(0xffd747, 1);
+    gift.drawCircle(-4.5, -17, 4.5);
+    gift.drawCircle(4.5, -17, 4.5);
+    gift.endFill();
+    // 闪耀金色四角星点缀（纯 core Graphics 多边形，零 @pixi/graphics-extras 依赖）
+    gift.lineStyle(0);
+    gift.beginFill(0xfff694, 0.96);
+    const drawSparkle = (cx: number, cy: number, rOut: number, rIn: number): void => {
+      gift.moveTo(cx, cy - rOut);
+      gift.lineTo(cx + rIn, cy - rIn);
+      gift.lineTo(cx + rOut, cy);
+      gift.lineTo(cx + rIn, cy + rIn);
+      gift.lineTo(cx, cy + rOut);
+      gift.lineTo(cx - rIn, cy + rIn);
+      gift.lineTo(cx - rOut, cy);
+      gift.lineTo(cx - rIn, cy - rIn);
+      gift.closePath();
+    };
+    drawSparkle(15, -15, 6.5, 2.0);
+    drawSparkle(-16, -12, 4.8, 1.5);
+    gift.endFill();
+    this.progressGiftBadge.addChild(gift);
   }
 
   private renderMainBoardFrame(): void {
@@ -940,29 +999,79 @@ export class DailyLimitedScene implements Scene {
     const W = Game.logicWidth;
     const frameW = W - 26;
     const frameH = this.layout.boardHeight;
+    const frameX = Math.round((W - frameW) / 2);
+    const frameY = this.layout.boardTop;
     const frameCx = Math.round(W / 2);
-    const frameCy = Math.round(this.layout.boardTop + frameH / 2);
+    const radius = 26;
+    const rim = 13;
 
-    // 暖橡木手绘粗墨线主框 + 水彩奶白底纸（与签到/福利弹窗 100% 同源）
-    const frame = createStorybookNineSlice(
-      'panelWoodFrame',
-      frameW,
-      frameH,
-      { left: 64, top: 64, right: 64, bottom: 64 },
-      { fill: 0xfff8ea, stroke: 0x522d18, radius: 30, strokeWidth: 6 },
-    );
-    frame.position.set(frameCx, frameCy);
-    this.boardFrameLayer.addChild(frame);
+    // 1. 落地冷翠绿柔和草坪投影（参考《砖了个砖》一体暖木主棋盘，与鲜绿背景形成强烈立体层次）
+    const g = new PIXI.Graphics();
+    g.beginFill(0x134f2b, 0.30);
+    g.drawRoundedRect(frameX + 2, frameY + 8, frameW, frameH, radius);
+    g.endFill();
 
-    // 柔和木纹中缝线（轻度区隔左右 4 列与上下两排，保持呼吸感）
-    const decor = new PIXI.Graphics();
-    decor.lineStyle(2, 0xd8be96, 0.52);
-    decor.moveTo(frameCx, this.layout.boardTop + 32);
-    decor.lineTo(frameCx, this.layout.boardTop + frameH - 32);
-    const midY = Math.round(this.layout.boardTop + frameH / 2);
-    decor.moveTo(46, midY);
-    decor.lineTo(W - 46, midY);
-    this.boardFrameLayer.addChild(decor);
+    // 2. 暖焦糖橡木立体外框（深焦糖底唇 + 温暖蜜木主体 + 顶部日光木边高光 + 巧克力粗墨线）
+    g.beginFill(0x8c4b1a, 1);
+    g.lineStyle(4.5, 0x46220e, 1);
+    g.drawRoundedRect(frameX, frameY + 3, frameW, frameH, radius);
+    g.endFill();
+
+    g.beginFill(0xc97b32, 1);
+    g.lineStyle(4.5, 0x46220e, 1);
+    g.drawRoundedRect(frameX, frameY, frameW, frameH - 4, radius);
+    g.endFill();
+
+    // 木框顶部暖光倒角
+    g.lineStyle(0);
+    g.beginFill(0xebb063, 0.55);
+    g.drawRoundedRect(frameX + 14, frameY + 4, frameW - 28, 6, 3);
+    g.endFill();
+
+    // 3. 棋盘内凹柔光浅薄荷亚麻底垫（比亮白牌面微暗偏凉，让纯白亮牌、蜜金目标牌与鲜艳水果瞬间跳出！）
+    const innerX = frameX + rim;
+    const innerY = frameY + rim;
+    const innerW = frameW - rim * 2;
+    const innerH = frameH - rim * 2 - 3;
+    g.beginFill(0xd3ebd2, 1);
+    g.lineStyle(3, 0x6b3b18, 1);
+    g.drawRoundedRect(innerX, innerY, innerW, innerH, radius - 9);
+    g.endFill();
+
+    // 内框顶部与左侧柔和木檐内影（增加下凹棋盘的触感深度）
+    g.lineStyle(0);
+    g.beginFill(0x93b896, 0.42);
+    g.drawRoundedRect(innerX + 2, innerY + 2, innerW - 4, 10, 8);
+    g.endFill();
+
+    // 堆叠区左右 4 列与上下两排轻柔分界线
+    const stacksTop = frameY + this.layout.boardPadTop;
+    const dividerY = this.layout.dividerY;
+    g.lineStyle(2, 0x9fc4a0, 0.52);
+    g.moveTo(frameCx, stacksTop + 6);
+    g.lineTo(frameCx, dividerY - 16);
+
+    // 4. 堆叠区与 3×8 平铺区之间的一体雕刻暖木横梁（彻底消除两个孤立碎盒子的割裂感！）
+    const barH = 12;
+    g.beginFill(0xb86d28, 1);
+    g.lineStyle(2.5, 0x522911, 1);
+    g.drawRoundedRect(innerX + 10, dividerY - barH / 2, innerW - 20, barH, barH / 2);
+    g.endFill();
+    g.lineStyle(0);
+    g.beginFill(0xe8ad62, 0.55);
+    g.drawRoundedRect(innerX + 20, dividerY - barH / 2 + 2.5, innerW - 40, 3.5, 2);
+    g.endFill();
+
+    // 下半 3×8 平铺区微暖浅奶绿底垫，柔和区分上下功能分区
+    const flatBgY = this.layout.flatAreaY - 8;
+    const flatBgH = innerY + innerH - flatBgY - 6;
+    if (flatBgH > 20) {
+      g.beginFill(0xe0f2de, 0.72);
+      g.drawRoundedRect(innerX + 6, flatBgY, innerW - 12, flatBgH, 14);
+      g.endFill();
+    }
+
+    this.boardFrameLayer.addChild(g);
   }
 
   // ==================== 开局发牌 & 状态流转 ====================
@@ -1100,11 +1209,14 @@ export class DailyLimitedScene implements Scene {
     if (this.nextBelowStackIdBySlot.length !== DAILY_STACK_SLOTS) {
       this.nextBelowStackIdBySlot.length = DAILY_STACK_SLOTS;
     }
+    if (this.topDepthBySlot.length !== DAILY_STACK_SLOTS) {
+      this.topDepthBySlot.length = DAILY_STACK_SLOTS;
+    }
     for (let slot = 0; slot < DAILY_STACK_SLOTS; slot += 1) {
       this.topStackIdBySlot[slot] = null;
       this.nextBelowStackIdBySlot[slot] = null;
+      this.topDepthBySlot[slot] = -1;
     }
-    const topDepth: number[] = new Array(DAILY_STACK_SLOTS).fill(-1);
     const secondDepth: number[] = new Array(DAILY_STACK_SLOTS).fill(-1);
     for (const card of this.cards) {
       if (card.zone !== 'stack' || card.removed) {
@@ -1116,10 +1228,10 @@ export class DailyLimitedScene implements Scene {
         continue;
       }
       const slot = col + band * DAILY_CARD_COLS;
-      if (card.depthIndex > topDepth[slot]!) {
-        secondDepth[slot] = topDepth[slot]!;
+      if (card.depthIndex > this.topDepthBySlot[slot]!) {
+        secondDepth[slot] = this.topDepthBySlot[slot]!;
         this.nextBelowStackIdBySlot[slot] = this.topStackIdBySlot[slot] ?? null;
-        topDepth[slot] = card.depthIndex;
+        this.topDepthBySlot[slot] = card.depthIndex;
         this.topStackIdBySlot[slot] = card.id;
       } else if (card.depthIndex > secondDepth[slot]!) {
         secondDepth[slot] = card.depthIndex;
@@ -1205,9 +1317,16 @@ export class DailyLimitedScene implements Scene {
     const root = new PIXI.Container();
     root.position.set(cx, cy);
 
+    // 草坪接地投影（让亮白陶瓷圆碟在清爽翡翠草坪上真实浮立、干净透亮）
+    const groundShadow = new PIXI.Graphics();
+    groundShadow.beginFill(0x16522e, 0.24);
+    groundShadow.drawEllipse(0, size * 0.42, size * 0.44, size * 0.14);
+    groundShadow.endFill();
+    root.addChild(groundShadow);
+
     // 集满时的柔和暖金柔光
     const doneGlow = new PIXI.Container();
-    doneGlow.addChild(createSoftWarmAuraSprite(size + 36, 0xffe478, 0.72));
+    doneGlow.addChild(createSoftWarmAuraSprite(size + 36, 0xffe478, 0.78));
     doneGlow.visible = false;
     root.addChild(doneGlow);
 
@@ -1274,8 +1393,8 @@ export class DailyLimitedScene implements Scene {
     const bh = 32;
     const g = view.bubbleBg;
     g.clear();
-    const fillCol = isFull ? 0xe7f9dc : isActive ? 0xfff3d1 : 0xfffef8;
-    const strokeCol = isFull ? 0x3b993e : isActive ? 0xe87e22 : this.currentTheme.orderBubbleStroke;
+    const fillCol = isFull ? 0xe7f9dc : isActive ? 0xfff3c8 : 0xfffef8;
+    const strokeCol = isFull ? 0x2c8c38 : isActive ? 0xe67b18 : 0x46240f;
     g.beginFill(fillCol, 0.98);
     g.lineStyle(2.8, strokeCol, 1);
     g.drawRoundedRect(-bw / 2, -bh / 2, bw, bh, 12);
@@ -1398,22 +1517,9 @@ export class DailyLimitedScene implements Scene {
   }
 
   private renderLiftCards(): void {
-    const { cardW, cardH, cardGap, flatRowGap, flatPanelTop, flatPanelHeight, flatAreaY } = this.layout;
+    const { cardW, cardH, cardGap, flatRowGap, flatAreaY } = this.layout;
     const totalW = DAILY_FLAT_COLS * cardW + (DAILY_FLAT_COLS - 1) * cardGap;
-    const panelW = totalW + 34;
     const startX = Math.round((Game.logicWidth - totalW) / 2);
-
-    if (this.liftLayer.children.length === 0) {
-      const mat = createStorybookNineSlice(
-        'cardParchment',
-        panelW,
-        flatPanelHeight,
-        { left: 28, top: 28, right: 28, bottom: 28 },
-        { fill: 0xfff9ec, stroke: 0x7a4a24, radius: 22, strokeWidth: 4 },
-      );
-      mat.position.set(Math.round(Game.logicWidth / 2), Math.round(flatPanelTop + flatPanelHeight / 2));
-      this.liftLayer.addChild(mat);
-    }
 
     const visibleIds = new Set<string>();
     for (const card of this.cards) {
@@ -1487,7 +1593,7 @@ export class DailyLimitedScene implements Scene {
     bg.drawRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
     bg.endFill();
     this.frostHintPill.addChild(bg, txt);
-    this.frostHintPill.position.set(Math.round(Game.logicWidth / 2), this.layout.flatPanelTop - 2);
+    this.frostHintPill.position.set(Math.round(Game.logicWidth / 2), this.layout.dividerY);
   }
 
   private createCardView(
@@ -1512,66 +1618,66 @@ export class DailyLimitedScene implements Scene {
 
     const cardBg = new PIXI.Graphics();
     if (clickable) {
-      cardBg.beginFill(0x47230d, 0.2);
-      cardBg.drawRoundedRect(-hw + 1, -hh + 5, cardW - 2, cardH - 2, cornerR);
+      // 1. 清晰立体冷绿接地投影（参考《羊了个羊》/《砖了个砖》强立体麻将块触感）
+      cardBg.beginFill(0x21472a, 0.28);
+      cardBg.drawRoundedRect(-hw + 1, -hh + 6, cardW - 2, cardH - 2, cornerR);
       cardBg.endFill();
 
       const lipColor = isFrozen
-        ? 0x7bc3e0
+        ? 0x56b2db
         : isTarget
-          ? 0xe08d28
+          ? 0xe87b16
           : isPairReady
-            ? 0x4ca64a
-            : 0xd4b68c;
+            ? 0x26ad7e
+            : 0x67b836;
       const borderColor = isFrozen
-        ? 0x3b86b0
+        ? 0x24678f
         : isTarget
-          ? 0xc2550e
+          ? 0x9c3e08
           : isPairReady
-            ? 0x26752b
-            : 0x5c3318;
+            ? 0x166b4c
+            : 0x3b210e;
       const faceColor = isFrozen
-        ? 0xeaf8ff
+        ? 0xe8f8ff
         : isTarget
-          ? 0xfff5c4
+          ? 0xfff2ad
           : isPairReady
-            ? 0xefffe8
-            : 0xfffdf6;
+            ? 0xe8fff5
+            : 0xfffff8;
 
+      // 2. 饱满 8px 3D 厚底边（普通牌鲜亮果园绿底唇，目标牌蜜金橙底唇，凑3牌翡翠绿底唇）
       cardBg.beginFill(lipColor, 1);
       cardBg.lineStyle(2.6, borderColor, 1);
-      cardBg.drawRoundedRect(-hw + 1, -hh + 2, cardW - 2, cardH - 3, cornerR);
+      cardBg.drawRoundedRect(-hw + 1, -hh + 2, cardW - 2, cardH - 2, cornerR);
       cardBg.endFill();
 
+      // 3. 纯净象牙白/蜜金顶面（高明度强图底分离，鲜果瞬间跳出！）
       cardBg.beginFill(faceColor, 1);
       cardBg.lineStyle(isTarget || isPairReady || isFrozen ? 3 : 2.5, borderColor, 1);
-      cardBg.drawRoundedRect(-hw + 1, -hh, cardW - 2, cardH - 6, cornerR);
+      cardBg.drawRoundedRect(-hw + 1, -hh, cardW - 2, cardH - 9, cornerR);
       cardBg.endFill();
 
+      // 4. 顶部微光高光带
       cardBg.lineStyle(0);
-      cardBg.beginFill(0xffffff, 0.72);
-      cardBg.drawRoundedRect(-hw + 7, -hh + 4, cardW - 14, 11, 5);
+      cardBg.beginFill(0xffffff, 0.82);
+      cardBg.drawRoundedRect(-hw + 8, -hh + 4, cardW - 16, 10, 5);
       cardBg.endFill();
     } else if (isNextBelowTop) {
-      // 次层微露牌（紧压在顶牌下方第2张）：暖奶油/目标蜜金露头边，提升前瞻规划策略感！
-      cardBg.beginFill(nextIsTarget ? 0xffe8a3 : 0xf4e8d2, 1);
-      cardBg.lineStyle(2, nextIsTarget ? 0xc7771a : 0x8c633c, 0.94);
+      // 次层微露牌（参考《羊了个羊》暗化次层法则）：明确冷灰绿暗影压暗，一眼区分「可点亮牌 vs 压底次层」
+      cardBg.beginFill(nextIsTarget ? 0xd9b366 : 0x94a394, 1);
+      cardBg.lineStyle(2.2, nextIsTarget ? 0x854d10 : 0x4c5c4e, 0.96);
       cardBg.drawRoundedRect(-hw + 1, -hh + 1, cardW - 2, cardH - 2, cornerR);
       cardBg.endFill();
       cardBg.lineStyle(0);
-      cardBg.beginFill(0xfffdf5, 0.7);
-      cardBg.drawRoundedRect(-hw + 6, -hh + 3, cardW - 12, 6, 3);
+      cardBg.beginFill(nextIsTarget ? 0xffe49c : 0xb2bfb2, 0.55);
+      cardBg.drawRoundedRect(-hw + 6, -hh + 3, cardW - 12, 5, 2.5);
       cardBg.endFill();
     } else {
-      // 更深层堆叠牌：干净温润浅橡木阶梯
-      const shade = card.depthIndex % 2 === 0 ? 0xead8be : 0xe3ceaf;
+      // 更深层堆叠牌：紧凑利落青石绿阴影阶梯，彻底告别冗长米色条形码感
+      const shade = card.depthIndex % 2 === 0 ? 0x849485 : 0x798a7a;
       cardBg.beginFill(shade, 1);
-      cardBg.lineStyle(1.8, 0x9b7248, 0.86);
+      cardBg.lineStyle(1.6, 0x4f6152, 0.82);
       cardBg.drawRoundedRect(-hw + 1, -hh + 1, cardW - 2, cardH - 2, cornerR);
-      cardBg.endFill();
-      cardBg.lineStyle(0);
-      cardBg.beginFill(0xfaf0df, 0.65);
-      cardBg.drawRoundedRect(-hw + 6, -hh + 3, cardW - 12, 6, 3);
       cardBg.endFill();
     }
     body.addChild(cardBg);
@@ -1579,30 +1685,36 @@ export class DailyLimitedScene implements Scene {
     let hintGlow: PIXI.Graphics | null = null;
     if (isTarget) {
       const glow = new PIXI.Graphics();
-      glow.lineStyle(3, 0xffc838, 0.95);
-      glow.drawRoundedRect(-hw + 4, -hh + 3, cardW - 8, cardH - 12, cornerR - 3);
+      glow.lineStyle(3.2, 0xffbe24, 0.96);
+      glow.drawRoundedRect(-hw + 4, -hh + 3, cardW - 8, cardH - 15, cornerR - 3);
       body.addChild(glow);
       hintGlow = glow;
     } else if (isPairReady) {
       const glow = new PIXI.Graphics();
-      glow.lineStyle(2.8, 0x62d957, 0.92);
-      glow.drawRoundedRect(-hw + 4, -hh + 3, cardW - 8, cardH - 12, cornerR - 3);
+      glow.lineStyle(2.8, 0x2fd190, 0.94);
+      glow.drawRoundedRect(-hw + 4, -hh + 3, cardW - 8, cardH - 15, cornerR - 3);
       body.addChild(glow);
       hintGlow = glow;
     }
 
     if (clickable) {
-      const iconSize = Math.min(54, Math.round(cardH * 0.72));
+      const iconSize = Math.min(60, Math.round(Math.min(cardW, cardH) * 0.78));
       const icon = this.createFruitIcon(card.fruitId, iconSize);
-      icon.position.set(0, -2);
+      icon.position.set(0, -4);
       icon.alpha = isFrozen ? 0.68 : 1;
       body.addChild(icon);
     } else if (isNextBelowTop) {
-      // 次层果角微露：小水果图标置顶微露，下半部分自然被上方顶牌遮挡，物理层次极真实！
-      const peekSize = compact ? 22 : 26;
+      // 次层清晰半幅果面微露（配合 28px 露头窗口，一眼看清下一张果子，并保留明确暗化压底感！）
+      const peekSize = compact ? 32 : 38;
       const peekIcon = this.createFruitIcon(card.fruitId, peekSize);
-      peekIcon.position.set(0, -hh + (compact ? 9 : 11));
-      peekIcon.alpha = nextIsTarget ? 0.92 : 0.72;
+      peekIcon.position.set(0, -hh + (compact ? 14 : 18));
+      peekIcon.alpha = nextIsTarget ? 0.90 : 0.76;
+      if (!nextIsTarget) {
+        const sp = peekIcon.children[0];
+        if (sp instanceof PIXI.Sprite) {
+          sp.tint = 0xcad4cb;
+        }
+      }
       body.addChild(peekIcon);
 
       if (nextIsTarget) {
@@ -1774,7 +1886,7 @@ export class DailyLimitedScene implements Scene {
     PIXI.Ticker.shared.add(tick);
   }
 
-  // ==================== 手绘陶瓷暂存方碟（7+1 格，同类归并 + 分层预警） ====================
+  // ==================== 手绘暖木栅栏暂存槽（参考《羊了个羊》视觉锚点，7+1 格同类归并） ====================
 
   private renderBuffer(): void {
     const W = Game.logicWidth;
@@ -1785,61 +1897,55 @@ export class DailyLimitedScene implements Scene {
     const startX = Math.round((W - totalW) / 2);
     const y = this.layout.bufferTopY;
     const activeSize = this.activeBufferSize();
-    const plateSheet = TextureCache.get(DAILY_PLATES_TEXTURE_KEY);
+    const troughTex = TextureCache.get(DAILY_BUFFER_TROUGH_TEXTURE_KEY);
 
-    const staticSig = `${totalSlots}|${activeSize}|${y}|${plateSheet ? 1 : 0}`;
+    const staticSig = `${totalSlots}|${activeSize}|${y}|${troughTex ? 1 : 0}`;
     if (this.bufferStaticSignature !== staticSig || !this.bufferStaticView) {
       if (this.bufferStaticView && !this.bufferStaticView.destroyed) {
         this.bufferStaticView.destroy({ children: true });
       }
       const staticRoot = new PIXI.Container();
 
-      // 温润手绘浅焦糖木底座托条（告别生硬深褐矩形条！）
-      const stripPadX = 16;
-      const stripPadY = 14;
-      const stripW = totalW + stripPadX * 2;
-      const stripH = slotSize + stripPadY * 2;
-      const stripBg = createStorybookNineSlice(
-        'footerDock',
-        stripW,
-        stripH,
-        { left: 48, top: 24, right: 48, bottom: 24 },
-        { fill: 0xf0dfbf, stroke: 0x5c3318, radius: 24, strokeWidth: 4 },
+      // 草坪接地投影 + 手绘暖栗木栅栏暂存槽（直接立于鲜亮翡翠草坪之上，对比强烈、质感饱满！）
+      const shadow = new PIXI.Graphics();
+      shadow.beginFill(0x134f2b, 0.30);
+      shadow.drawRoundedRect(
+        Math.round((W - this.layout.troughWidth) / 2) + 8,
+        Math.round(this.layout.troughCenterY + this.layout.troughHeight * 0.24),
+        this.layout.troughWidth - 16,
+        Math.round(this.layout.troughHeight * 0.30),
+        18,
       );
-      stripBg.position.set(Math.round(W / 2), Math.round(y + slotSize / 2));
-      staticRoot.addChild(stripBg);
+      shadow.endFill();
+      staticRoot.addChild(shadow);
 
-      // 8 个独立手绘陶瓷小方碟（直接复用 bowl_plates.png 右半方碟，与捞水果 100% 一致！）
-      let trayTex: PIXI.Texture | null = null;
-      if (plateSheet) {
-        const colW = Math.floor(plateSheet.width / 2);
-        trayTex = new PIXI.Texture(
-          plateSheet.baseTexture,
-          new PIXI.Rectangle(colW, 0, plateSheet.width - colW, plateSheet.height),
-        );
+      if (troughTex) {
+        const troughSp = new PIXI.Sprite(troughTex);
+        troughSp.anchor.set(0.5);
+        troughSp.width = this.layout.troughWidth;
+        troughSp.height = this.layout.troughHeight;
+        troughSp.position.set(Math.round(W / 2), this.layout.troughCenterY);
+        staticRoot.addChild(troughSp);
+      } else {
+        const fallback = new PIXI.Graphics();
+        fallback.beginFill(0x8c4b1e, 1);
+        fallback.lineStyle(5, 0x46220e, 1);
+        fallback.drawRoundedRect(startX - 18, y - 16, totalW + 36, slotSize + 36, 20);
+        fallback.endFill();
+        staticRoot.addChild(fallback);
       }
 
+      // 槽膛内优雅木刻暗格定位槽（空槽低调不抢眼，放入亮白水果牌后瞬间跳出如宝石！）
       for (let i = 0; i < totalSlots; i += 1) {
-        const cx = startX + i * (slotSize + gap) + slotSize / 2;
-        const cy = y + slotSize / 2;
+        const sx = startX + i * (slotSize + gap);
         const locked = i >= activeSize;
-        if (trayTex) {
-          const sp = new PIXI.Sprite(trayTex);
-          sp.anchor.set(0.5);
-          sp.scale.set((slotSize + 4) / Math.max(trayTex.width, trayTex.height));
-          sp.position.set(cx, cy);
-          sp.alpha = locked ? 0.62 : 0.98;
-          if (locked) {
-            sp.tint = 0xd8c6b2;
-          }
-          staticRoot.addChild(sp);
-        } else {
-          const slot = new PIXI.Graphics();
-          slot.beginFill(locked ? 0xd9c7b2 : 0xeef6f2, 0.96);
-          slot.lineStyle(2.5, 0x5c3318, locked ? 0.6 : 0.9);
-          slot.drawRoundedRect(cx - slotSize / 2, cy - slotSize / 2, slotSize, slotSize, 13);
-          slot.endFill();
-          staticRoot.addChild(slot);
+        if (!locked) {
+          const guide = new PIXI.Graphics();
+          guide.beginFill(0x5c2c0e, 0.32);
+          guide.lineStyle(1.8, 0xb87439, 0.45);
+          guide.drawRoundedRect(sx + 3, y + 3, slotSize - 6, slotSize - 6, 12);
+          guide.endFill();
+          staticRoot.addChild(guide);
         }
       }
 
@@ -1894,16 +2000,21 @@ export class DailyLimitedScene implements Scene {
       } else if (showFruit && fruitId) {
         view = new PIXI.Container();
         view.position.set(x + slotSize / 2, y + slotSize / 2);
-        // 差 1 个即可三消的双连槽：柔和琥珀金边高亮
-        if (isPairSlot) {
-          const ring = new PIXI.Graphics();
-          ring.beginFill(0xffdf7a, 0.28);
-          ring.lineStyle(3, 0xe88b1e, 0.95);
-          ring.drawRoundedRect(-slotSize / 2 + 4, -slotSize / 2 + 4, slotSize - 8, slotSize - 8, 12);
-          ring.endFill();
-          view.addChild(ring);
-        }
+        const hs = slotSize / 2 - 2;
+        const tile = new PIXI.Graphics();
+        // 与主棋盘一脉相承的 3D 象牙白立体水果牌，在深栗木栅栏槽中极具高对比质感！
+        tile.beginFill(isPairSlot ? 0xeb861a : 0x67b836, 1);
+        tile.lineStyle(2.4, isPairSlot ? 0x8f3a08 : 0x3b210e, 1);
+        tile.drawRoundedRect(-hs, -hs + 2, hs * 2, hs * 2 - 2, 12);
+        tile.endFill();
+        tile.beginFill(isPairSlot ? 0xfff3b3 : 0xfffff8, 1);
+        tile.lineStyle(2.4, isPairSlot ? 0xd96e14 : 0x3b210e, 1);
+        tile.drawRoundedRect(-hs, -hs, hs * 2, hs * 2 - 7, 12);
+        tile.endFill();
+        view.addChild(tile);
+
         const icon = this.createFruitIcon(fruitId, 54);
+        icon.position.set(0, -3);
         view.addChild(icon);
       } else {
         view = new PIXI.Container();
@@ -1986,7 +2097,10 @@ export class DailyLimitedScene implements Scene {
     bg.endFill();
 
     this.bufferStatusPill.addChild(bg, txt);
-    this.bufferStatusPill.position.set(Math.round(Game.logicWidth / 2), this.layout.bufferTopY - 26);
+    const pillY = Math.round(
+      (this.layout.boardTop + this.layout.boardHeight + (this.layout.troughCenterY - this.layout.troughHeight * 0.44)) / 2,
+    );
+    this.bufferStatusPill.position.set(Math.round(Game.logicWidth / 2), pillY);
   }
 
   private createLockedBufferSlot(x: number, y: number, size: number): PIXI.Container {
@@ -2002,9 +2116,9 @@ export class DailyLimitedScene implements Scene {
     });
 
     const mask = new PIXI.Graphics();
-    mask.beginFill(0x6b4528, 0.56);
-    mask.lineStyle(2.5, 0x522d18, 0.88);
-    mask.drawRoundedRect(-size / 2 + 3, -size / 2 + 3, size - 6, size - 6, 12);
+    mask.beginFill(0x52260c, 0.86);
+    mask.lineStyle(2.5, 0xf5bc47, 0.95);
+    mask.drawRoundedRect(-size / 2 + 2, -size / 2 + 2, size - 4, size - 4, 12);
     mask.endFill();
     root.addChild(mask);
 
@@ -2132,7 +2246,7 @@ export class DailyLimitedScene implements Scene {
     tagBg.closePath();
     tagBg.endFill();
     this.toolRescueCallout.addChild(tagBg, tagTxt);
-    const baseCalloutY = view.root.y - this.layout.toolButtonSize / 2 - 22;
+    const baseCalloutY = view.root.y - this.layout.toolButtonH / 2 - 20;
     this.toolRescueCallout.position.set(view.root.x, baseCalloutY);
     this.toolRescueCallout.visible = true;
 
@@ -2194,7 +2308,7 @@ export class DailyLimitedScene implements Scene {
       layer.addChild(g);
     }
 
-    this.bufferLayer.addChild(layer);
+    this.statusBadgeLayer.addChild(layer);
 
     const tick = () => {
       if (!this.bufferPanicLayer || layer.destroyed || !this.container.parent) {
@@ -2238,9 +2352,18 @@ export class DailyLimitedScene implements Scene {
   // ==================== 几何坐标换算 ====================
 
   private stackCardY(boardTop: number, card: CardState): number {
-    const bandH = this.currentMaxStackDepth() * this.layout.stackStepY + this.layout.cardH;
+    const maxDepth = this.currentMaxStackDepth();
+    const deepCount = Math.max(0, maxDepth - 1);
+    const bandH = deepCount * this.layout.stackStepY
+      + (maxDepth > 0 ? this.layout.stackPeekStepY : 0)
+      + this.layout.cardH;
     const bandOffset = card.stackBand >= 1 ? bandH + this.layout.stackBandGap : 0;
-    return boardTop + this.layout.boardPadTop + bandOffset + card.depthIndex * this.layout.stackStepY;
+    const slot = card.columnIndex + card.stackBand * DAILY_CARD_COLS;
+    const topDepth = this.topDepthBySlot[slot] ?? -1;
+    const depthOffset = card.depthIndex === topDepth && topDepth > 0
+      ? (card.depthIndex - 1) * this.layout.stackStepY + this.layout.stackPeekStepY
+      : card.depthIndex * this.layout.stackStepY;
+    return boardTop + this.layout.boardPadTop + bandOffset + depthOffset;
   }
 
   private currentMaxStackDepth(): number {
@@ -2850,7 +2973,7 @@ export class DailyLimitedScene implements Scene {
     return text;
   }
 
-  // ==================== 底部三枚暖焦糖木质道具圆钮 ====================
+  // ==================== 底部三枚高饱和天蓝手绘立体道具按钮（参考《羊了个羊》/《砖了个砖》强视觉锚点） ====================
 
   private mountToolButtons(): void {
     destroyContainerChildren(this.toolLayer);
@@ -2861,23 +2984,32 @@ export class DailyLimitedScene implements Scene {
       { kind: 'lift', label: '上移' },
     ];
     const sheet = TextureCache.get(DAILY_TOOL_BUTTONS_TEXTURE_KEY);
-    const btnSize = this.layout.toolButtonSize;
-    const gap = 46;
-    const totalW = buttons.length * btnSize + (buttons.length - 1) * gap;
+    const btnW = this.layout.toolButtonW;
+    const btnH = this.layout.toolButtonH;
+    const gap = 36;
+    const totalW = buttons.length * btnW + (buttons.length - 1) * gap;
     const startX = Math.round((Game.logicWidth - totalW) / 2);
 
     buttons.forEach((button, index) => {
       const root = new PIXI.Container();
-      root.position.set(startX + index * (btnSize + gap) + btnSize / 2, this.layout.toolsY);
+      root.position.set(startX + index * (btnW + gap) + btnW / 2, this.layout.toolsY);
       root.eventMode = 'static';
       root.cursor = 'pointer';
-      root.hitArea = new PIXI.Circle(0, 0, btnSize / 2 + 6);
+      root.hitArea = new PIXI.Rectangle(-btnW / 2 - 4, -btnH / 2 - 4, btnW + 8, btnH + 8);
       attachStorybookPressScale(root, 1);
       root.on('pointertap', () => {
         AudioManager.playButtonSound();
         this.useTool(button.kind);
       });
 
+      // 草坪接地投影
+      const shadow = new PIXI.Graphics();
+      shadow.beginFill(0x134f2b, 0.30);
+      shadow.drawRoundedRect(-btnW * 0.44, btnH * 0.22, btnW * 0.88, btnH * 0.28, 18);
+      shadow.endFill();
+      root.addChild(shadow);
+
+      let iconSprite: PIXI.Sprite | undefined;
       if (sheet) {
         const colW = Math.floor(sheet.width / 3);
         const x0 = index * colW;
@@ -2885,32 +3017,38 @@ export class DailyLimitedScene implements Scene {
         const sub = new PIXI.Texture(sheet.baseTexture, new PIXI.Rectangle(x0, 0, w, sheet.height));
         const sp = new PIXI.Sprite(sub);
         sp.anchor.set(0.5);
-        sp.scale.set(btnSize / Math.max(w, sheet.height));
+        const scale = Math.min(btnW / w, btnH / sheet.height);
+        sp.scale.set(scale);
+        sp.position.set(0, -5);
         root.addChild(sp);
+        iconSprite = sp;
       } else {
         const bg = new PIXI.Graphics();
-        bg.beginFill(0xa16944, 1);
-        bg.lineStyle(5, 0x582a0c, 1);
-        bg.drawCircle(0, 0, btnSize / 2 - 4);
+        bg.beginFill(0x2d9ef0, 1);
+        bg.lineStyle(5, 0x3b210e, 1);
+        bg.drawRoundedRect(-btnW / 2 + 4, -btnH / 2 + 4, btnW - 8, btnH - 8, 22);
         bg.endFill();
         root.addChild(bg);
-        const lbl = new PIXI.Text(button.label, {
-          fontFamily: FONT,
-          fontSize: 28,
-          fill: 0xfffef8,
-          fontWeight: '900',
-          stroke: 0x52260c,
-          strokeThickness: 6,
-        });
-        lbl.anchor.set(0.5);
-        lbl.resolution = 2;
-        lbl.position.set(0, 14);
-        root.addChild(lbl);
       }
 
-      // 右上角珊瑚红圆数字徽章（与捞水果完全一致，一眼看清本局剩余可用次数！）
-      const badgeX = Math.round(btnSize * 0.34);
-      const badgeY = Math.round(-btnSize * 0.34);
+      // 清晰高对比中文操作标签（参考《羊了个羊》贴紧蓝钮底沿，绝不遮挡金色图标主体！）
+      const lbl = new PIXI.Text(button.label, {
+        fontFamily: FONT,
+        fontSize: this.layout.compact ? 22 : 24,
+        fill: 0xfffef8,
+        fontWeight: '900',
+        stroke: 0x164275,
+        strokeThickness: 5.5,
+        lineJoin: 'round',
+      });
+      lbl.anchor.set(0.5);
+      lbl.resolution = 2;
+      lbl.position.set(0, Math.round(btnH * 0.36));
+      root.addChild(lbl);
+
+      // 右上角珊瑚红圆数字徽章（一眼看清本局剩余可用次数）
+      const badgeX = Math.round(btnW * 0.41);
+      const badgeY = Math.round(-btnH * 0.41);
       const badgeBg = new PIXI.Graphics();
       badgeBg.position.set(badgeX, badgeY);
       const badgeText = new PIXI.Text('3', {
@@ -2926,7 +3064,7 @@ export class DailyLimitedScene implements Scene {
       badgeText.position.set(badgeX, badgeY - 0.5);
       root.addChild(badgeBg, badgeText);
 
-      this.toolViews.set(button.kind, { root, badgeBg, badgeText, kind: button.kind });
+      this.toolViews.set(button.kind, { root, iconSprite, badgeBg, badgeText, kind: button.kind });
       this.toolLayer.addChild(root);
     });
     this.updateToolButtons();
@@ -2936,10 +3074,14 @@ export class DailyLimitedScene implements Scene {
     for (const view of this.toolViews.values()) {
       const count = this.toolCounts[view.kind];
       const available = count > 0 && !this.getToolUnavailableReason(view.kind);
-      view.root.alpha = available ? 1 : 0.62;
+      // 保持清爽立体不发脏：暂不可用时仅柔和降饱和微暗，不再糊成发灰死色
+      view.root.alpha = available ? 1 : 0.80;
+      if (view.iconSprite && !view.iconSprite.destroyed) {
+        view.iconSprite.tint = available ? 0xffffff : 0xcad9e8;
+      }
       view.badgeBg.clear();
-      view.badgeBg.beginFill(count > 0 ? 0xeb4c3b : 0x9c8470, 1);
-      view.badgeBg.lineStyle(3, 0xfff9ec, 1);
+      view.badgeBg.beginFill(count > 0 ? 0xeb4c3b : 0x7c8a96, 1);
+      view.badgeBg.lineStyle(3, 0xfffdf8, 1);
       view.badgeBg.drawCircle(0, 0, 18);
       view.badgeBg.endFill();
       view.badgeText.text = String(count);
