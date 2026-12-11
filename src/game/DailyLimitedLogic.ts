@@ -107,10 +107,8 @@ export interface DailyLimitedLayout {
   readonly cardW: number;
   readonly cardH: number;
   readonly cardGap: number;
-  /** 深层堆叠牌紧密阶梯步距（像真实麻将/木牌厚边，不占多余版面） */
+  /** 堆叠牌遮挡层步距（去掉次层偷看提示，只呈现牌堆厚度，保留真实挑战感） */
   readonly stackStepY: number;
-  /** 次层微露专用露头步距（紧压顶牌下方那一张露出清晰半幅果面，参考羊了个羊层次感） */
-  readonly stackPeekStepY: number;
   readonly stackBandGap: number;
   readonly boardTop: number;
   readonly boardHeight: number;
@@ -127,6 +125,7 @@ export interface DailyLimitedLayout {
   readonly picnicTop: number;
   readonly picnicWidth: number;
   readonly picnicHeight: number;
+  readonly orderHeaderY: number;
   readonly troughCenterY: number;
   readonly troughWidth: number;
   readonly troughHeight: number;
@@ -384,69 +383,73 @@ export function assessDailyDeadlock(params: {
 }
 
 /**
- * 响应式双屏构图（果园野餐茶歇构图：顶部极简进度 → 中上暖木主棋盘 → 下方复古红白野餐布【5只白瓷目标碟 + 一体8槽雕刻木托盘】 → 底部天蓝3D道具钮）：
- * 让玩家 90% 的视线与操作全收敛在下半视觉热区，19.5:9 与 16:9 双屏严格零重叠、零挤压。
+ * 响应式双屏构图（顶部极简进度 → 中上暖木主棋盘【无次层偷看】 → 下方大尺寸复古红白野餐布【醒目目标订单区 + 一体8槽雕刻暖木托盘】 → 底部天蓝3D道具钮）
  */
 export function computeDailyLimitedLayout(
   _W: number,
   H: number,
   safeTop: number,
-  bowlCount: number,
+  targetTypeCount: number,
   maxStackDepth = 8,
 ): DailyLimitedLayout {
   const compact = H < 1460;
   const hudY = Math.round(safeTop + (compact ? 32 : 40));
 
-  // 顶部仅留极简进度条 + 礼盒 + 手账 + ?，把主棋盘上提为开屏核心主角
-  const progressY = Math.round(hudY + (compact ? 48 : 58));
+  const progressY = Math.round(hudY + (compact ? 46 : 56));
 
   const cardW = compact ? 74 : 76;
-  const cardH = compact ? 74 : 84;
+  const cardH = compact ? 68 : 80;
   const cardGap = 7;
-  const stackStepY = compact ? 6 : 8;
-  const stackPeekStepY = compact ? 22 : 28;
-  const stackBandGap = compact ? 15 : 22;
-  const boardPadTop = compact ? 16 : 22;
-  const boardPadBottom = compact ? 16 : 22;
+  // 去掉次层偷看露头，统一紧凑牌背厚度，保留策略挑战并释放宝贵高度放大目标订单盘！
+  const stackStepY = compact ? 6 : 9;
+  const stackBandGap = compact ? 14 : 18;
+  const boardPadTop = compact ? 14 : 18;
+  const boardPadBottom = compact ? 14 : 18;
 
-  const deepCount = Math.max(0, maxStackDepth - 1);
-  const bandHeight = deepCount * stackStepY + (maxStackDepth > 0 ? stackPeekStepY : 0) + cardH;
-  const boardTop = Math.round(progressY + (compact ? 24 : 30));
+  const bandHeight = Math.max(0, maxStackDepth) * stackStepY + cardH;
+  const boardTop = Math.round(progressY + (compact ? 22 : 28));
   const stacksBottomY = boardTop + boardPadTop + bandHeight * 2 + stackBandGap;
 
-  const dividerGap = compact ? 30 : 40;
+  const dividerGap = compact ? 28 : 34;
   const dividerY = Math.round(stacksBottomY + dividerGap / 2);
-  const flatRowGap = compact ? 7 : 9;
+  const flatRowGap = compact ? 6 : 8;
   const flatAreaY = Math.round(stacksBottomY + dividerGap);
   const flatContentH = DAILY_FLAT_ROWS * cardH + (DAILY_FLAT_ROWS - 1) * flatRowGap;
-  const flatPanelTop = flatAreaY - 10;
-  const flatPanelHeight = flatContentH + 20;
+  const flatPanelTop = flatAreaY - 8;
+  const flatPanelHeight = flatContentH + 16;
 
   const boardHeight = Math.round(flatAreaY + flatContentH + boardPadBottom - boardTop);
   const boardBottom = boardTop + boardHeight;
 
-  // 底部 3 枚高饱和天蓝立体道具按钮（锚定于翡翠草坪最下沿）
+  // 底部 3 枚高饱和天蓝立体道具按钮
   const toolButtonW = compact ? 142 : 156;
-  const toolButtonH = compact ? 122 : 138;
+  const toolButtonH = compact ? 120 : 136;
   const toolButtonSize = toolButtonH;
-  const toolsY = Math.round(H - (compact ? 82 : 102));
+  const toolsY = Math.round(H - (compact ? 80 : 100));
   const toolsTop = toolsY - toolButtonH / 2 - 14;
 
-  // 复古珊瑚红白格子野餐布（位于主棋盘正下方，集中承载「上排5只白瓷圆碟 + 下排一体8槽雕刻木托盘」）
-  const picnicWidth = 734;
-  const picnicHeight = compact ? 334 : 362;
+  // 复古珊瑚红白野餐布（放大垂直占比，让「任务标题 + 超大白瓷订单盘 + 8槽雕刻木托盘」舒展醒目！）
+  const picnicWidth = 736;
+  const picnicHeight = compact ? 404 : 434;
   const availSpan = toolsTop - boardBottom;
-  const idealPicnicTop = Math.round(boardBottom + Math.max(12, (availSpan - picnicHeight) * 0.32));
+  const idealPicnicTop = Math.round(boardBottom + Math.max(12, (availSpan - picnicHeight) * 0.34));
   const picnicTop = Math.min(idealPicnicTop, Math.round(toolsTop - picnicHeight - 16));
 
-  // 上排：5 只亮白陶瓷圆碟（紧贴牌面下方，视线零折返！）
-  const plateSize = bowlCount <= 4 ? (compact ? 94 : 110) : (compact ? 88 : 104);
-  const plateGap = bowlCount <= 4 ? 22 : 16;
-  const plateCenterY = Math.round(picnicTop + (compact ? 98 : 110));
+  // 野餐布顶部显眼订单横标
+  const orderHeaderY = Math.round(picnicTop + (compact ? 34 : 38));
 
-  // 下排：一体 8 槽雕刻暖胡桃木长条托盘（稳稳坐落在野餐布下半区，槽内精确居中 8 格）
+  // 上排超大白瓷目标盘 + 醒目订单小票（按目标种类数 1 / 2 / 3 动态给足大尺寸！）
+  const plateSize = targetTypeCount <= 1
+    ? (compact ? 120 : 134)
+    : targetTypeCount === 2
+      ? (compact ? 110 : 124)
+      : (compact ? 94 : 104);
+  const plateGap = targetTypeCount <= 2 ? 18 : 12;
+  const plateCenterY = Math.round(orderHeaderY + (compact ? 78 : 88));
+
+  // 下排：一体 8 槽雕刻暖胡桃木长条托盘
   const troughWidth = compact ? 712 : 720;
-  const troughHeight = compact ? 112 : 120;
+  const troughHeight = compact ? 108 : 118;
   const troughCenterY = Math.round(picnicTop + picnicHeight - troughHeight / 2 - (compact ? 22 : 28));
 
   const bufferSlotSize = compact ? 68 : 70;
@@ -465,7 +468,6 @@ export function computeDailyLimitedLayout(
     cardH,
     cardGap,
     stackStepY,
-    stackPeekStepY,
     stackBandGap,
     boardTop,
     boardHeight,
@@ -482,6 +484,7 @@ export function computeDailyLimitedLayout(
     picnicTop,
     picnicWidth,
     picnicHeight,
+    orderHeaderY,
     troughCenterY,
     troughWidth,
     troughHeight,
