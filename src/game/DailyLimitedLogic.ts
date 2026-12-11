@@ -15,9 +15,86 @@ export const DAILY_FLAT_ROWS = 3;
 export const DAILY_FLAT_CARD_COUNT = DAILY_FLAT_COLS * DAILY_FLAT_ROWS; // 24 = 8 exact triples
 export const DAILY_ICE_BOWL_CAPACITY = 3;
 
+export type DailyModifierKind = 'generous_targets' | 'chilled_ice' | 'pair_luck' | 'weekend_breeze';
+
+export interface DailyModifierDef {
+  readonly kind: DailyModifierKind;
+  readonly badge: string;
+  readonly shortDesc: string;
+  readonly ruleDesc: string;
+  readonly accentColor: number;
+  readonly extraTargetCopies: number;
+  readonly minExposedTargets: number;
+  readonly frozenFlatCount: number;
+}
+
+export const DAILY_MODIFIERS: Record<DailyModifierKind, DailyModifierDef> = {
+  generous_targets: {
+    kind: 'generous_targets',
+    badge: '主料加量',
+    shortDesc: '目标水果 +2 · 轻松开局',
+    ruleDesc: '今日特调词条「主料加量」：牌堆额外多放 2 颗目标主料，开局更易连捞！',
+    accentColor: 0xe68420,
+    extraTargetCopies: 2,
+    minExposedTargets: 3,
+    frozenFlatCount: 0,
+  },
+  chilled_ice: {
+    kind: 'chilled_ice',
+    badge: '微冰特调',
+    shortDesc: '3张薄冰 · 消1次三消/捞2目标破冰',
+    ruleDesc: '今日特调词条「微冰特调」：平铺区有 3 张冰霜水果，完成任意 1 次三消或收集 2 颗目标果即刻全破冰！',
+    accentColor: 0x2e94c4,
+    extraTargetCopies: 1,
+    minExposedTargets: 3,
+    frozenFlatCount: 3,
+  },
+  pair_luck: {
+    kind: 'pair_luck',
+    badge: '成双成对',
+    shortDesc: '平铺连对多 · 三消超解压',
+    ruleDesc: '今日特调词条「成双成对」：平铺区同果成对相邻排布，前中期清理暂存碟行云流水！',
+    accentColor: 0x3b9e42,
+    extraTargetCopies: 1,
+    minExposedTargets: 3,
+    frozenFlatCount: 0,
+  },
+  weekend_breeze: {
+    kind: 'weekend_breeze',
+    badge: '周末爽局',
+    shortDesc: '目标 +3 · 开局连捞超爽',
+    ruleDesc: '今日特调词条「周末爽局」：牌堆额外增加 3 颗目标主料且开局多露目标果，畅爽打卡！',
+    accentColor: 0xd95830,
+    extraTargetCopies: 3,
+    minExposedTargets: 4,
+    frozenFlatCount: 0,
+  },
+};
+
+/**
+ * 按指定日期（或补挑当月日号）稳定映射周几特调词条：
+ * 周一/周五：主料加量 | 周二/周三：微冰特调 | 周四：成双成对 | 周六/周日：周末爽局
+ */
+export function getDailyModifierForDay(year: number, monthIndex0: number, dayOfMonth: number): DailyModifierDef {
+  const date = new Date(year, monthIndex0, dayOfMonth);
+  const dow = date.getDay(); // 0=Sun..6=Sat
+  if (dow === 0 || dow === 6) {
+    return DAILY_MODIFIERS.weekend_breeze;
+  }
+  if (dow === 2 || dow === 3) {
+    return DAILY_MODIFIERS.chilled_ice;
+  }
+  if (dow === 4) {
+    return DAILY_MODIFIERS.pair_luck;
+  }
+  return DAILY_MODIFIERS.generous_targets;
+}
+
 export interface DailyLimitedDeal {
   readonly flat: readonly FruitId[];
   readonly stack: readonly FruitId[];
+  /** 平铺区中带有「微冰特调」薄冰壳的卡片索引（0..23） */
+  readonly frozenFlatIndexes: readonly number[];
 }
 
 export interface DailyLimitedLayout {
@@ -47,6 +124,14 @@ export interface DailyLimitedLayout {
   readonly toolButtonSize: number;
 }
 
+export type DailyDeadlockSeverity = 'none' | 'warning_tight' | 'critical_deadlock';
+
+export interface DailyDeadlockAssessment {
+  readonly severity: DailyDeadlockSeverity;
+  readonly recommendedTools: readonly ('lift' | 'shuffle' | 'undo')[];
+  readonly canUnlockExtraSlot: boolean;
+}
+
 export function seededRandom(seed: number): () => number {
   let value = seed >>> 0;
   return () => {
@@ -69,17 +154,23 @@ export function shuffleWithSeed<T>(items: readonly T[], seed: number): T[] {
 }
 
 /**
- * 每日限定发牌器（修复旧版 flatPool.slice(0, 24) 破坏非目标水果 3 倍数约束的隐患）：
- * - flat 区严格由 8 组完整三连（24 张）洗牌而成，绝无无法三消的孤牌；
- * - stack 区所有非目标水果严格成 3 的倍数，目标水果额外提供 +6 容错；
- * - 开局保底顶部 16 张明牌中至少露出 2 张目标水果，前 5 秒即有清晰正反馈。
+ * 每日限定发牌器（结合每日特调词条）：
+ * - flat 区严格由 8 组完整三连（24 张）构成，0 孤牌；
+ * - stack 区所有非目标水果严格成 3 的倍数，目标水果额外提供容错 + 词条加成；
+ * - 开局保底顶部 16 张明牌至少露出 minExposedTargets 张目标水果；
+ * - 若词条为「成双成对」，平铺区保留 2 组优雅相邻的成对排布；
+ * - 若词条为「微冰特调」，平铺区中间行随机挑选 3 张非重复位置覆上薄冰壳。
  */
-export function generateDailyLimitedDeal(level: DailyThemeLevelDef, seed: number): DailyLimitedDeal {
+export function generateDailyLimitedDeal(
+  level: DailyThemeLevelDef,
+  seed: number,
+  modifier: DailyModifierDef = DAILY_MODIFIERS.generous_targets,
+): DailyLimitedDeal {
   const targetSet = new Set<FruitId>(level.targets.map((t) => t.fruitId));
   const playableFruitIds = getDailyLimitedPlayableFruitIds(level);
   const distractors = playableFruitIds.filter((fruitId) => !targetSet.has(fruitId));
 
-  // 1. 平铺区：严格挑选 8 组非目标水果三连（共 24 张），杜绝切尾巴产生孤牌
+  // 1. 平铺区：严格挑选 8 组非目标水果三连（共 24 张）
   const flatPool: FruitId[] = [];
   if (distractors.length > 0) {
     const shuffledDistractors = shuffleWithSeed(distractors, seed + 11);
@@ -91,10 +182,39 @@ export function generateDailyLimitedDeal(level: DailyThemeLevelDef, seed: number
   }
   const flat = shuffleWithSeed(flatPool, seed + 17);
 
-  // 2. 堆叠区：目标水果 + 严格 3 倍数干扰水果
+  // 「成双成对」词条：将平铺区中两组同款两两换到相邻位置，一眼看出连对超爽
+  if (modifier.kind === 'pair_luck' && flat.length >= 16) {
+    const pairStarts = [1, 10];
+    for (const startIdx of pairStarts) {
+      const want = flat[startIdx]!;
+      if (flat[startIdx + 1] !== want) {
+        const matchIdx = flat.findIndex((f, idx) => idx > startIdx + 1 && f === want);
+        if (matchIdx > startIdx + 1) {
+          [flat[startIdx + 1], flat[matchIdx]] = [flat[matchIdx]!, flat[startIdx + 1]!];
+        }
+      }
+    }
+  }
+
+  // 「微冰特调」词条：从平铺区挑 3 张分布错落、且不把同种水果全部冻死的牌覆上薄冰壳
+  const frozenFlatIndexes: number[] = [];
+  if (modifier.frozenFlatCount > 0 && flat.length >= DAILY_FLAT_CARD_COUNT) {
+    const candidates = shuffleWithSeed([2, 5, 9, 12, 14, 17, 21], seed + 53);
+    const frozenFruitCount = new Map<FruitId, number>();
+    for (const idx of candidates) {
+      if (frozenFlatIndexes.length >= modifier.frozenFlatCount) break;
+      const fid = flat[idx]!;
+      if ((frozenFruitCount.get(fid) ?? 0) >= 1) continue; // 同种水果最多冻 1 张，保证绝不锁死三消
+      frozenFlatIndexes.push(idx);
+      frozenFruitCount.set(fid, (frozenFruitCount.get(fid) ?? 0) + 1);
+    }
+  }
+
+  // 2. 堆叠区：目标水果（含词条加成）+ 严格 3 倍数干扰水果
   const stackCards: FruitId[] = [];
+  const extraPerTarget = Math.max(0, Math.ceil(modifier.extraTargetCopies / Math.max(1, level.targets.length)));
   for (const target of level.targets) {
-    const effectiveCopies = Math.max(target.cardCopies, target.requiredCount + 6);
+    const effectiveCopies = Math.max(target.cardCopies, target.requiredCount + 6) + extraPerTarget;
     for (let i = 0; i < effectiveCopies; i += 1) {
       stackCards.push(target.fruitId);
     }
@@ -115,7 +235,7 @@ export function generateDailyLimitedDeal(level: DailyThemeLevelDef, seed: number
 
   const stack = shuffleWithSeed(stackCards, seed + 31);
 
-  // 3. 开局顶牌露出保底：stack 最后 DAILY_STACK_SLOTS 张即各列顶牌（depthIndex 最大）
+  // 3. 开局顶牌露出保底
   const topStart = Math.max(0, stack.length - DAILY_STACK_SLOTS);
   const topTargetIndexes: number[] = [];
   const topNonTargetIndexes: number[] = [];
@@ -126,7 +246,7 @@ export function generateDailyLimitedDeal(level: DailyThemeLevelDef, seed: number
       topNonTargetIndexes.push(i);
     }
   }
-  const minExposedTargets = Math.min(3, targetCardCount);
+  const minExposedTargets = Math.min(modifier.minExposedTargets, targetCardCount);
   if (topTargetIndexes.length < minExposedTargets) {
     const buriedTargets: number[] = [];
     for (let i = 0; i < topStart; i += 1) {
@@ -137,21 +257,19 @@ export function generateDailyLimitedDeal(level: DailyThemeLevelDef, seed: number
     const need = Math.min(minExposedTargets - topTargetIndexes.length, buriedTargets.length, topNonTargetIndexes.length);
     for (let k = 0; k < need; k += 1) {
       const buriedIdx = buriedTargets[buriedTargets.length - 1 - k]!;
-      const topIdx = topNonTargetIndexes[(k * 5 + 2) % topNonTargetIndexes.length]!;
+      const pickPos = (k * 5 + 2) % topNonTargetIndexes.length;
+      const topIdx = topNonTargetIndexes[pickPos]!;
       [stack[buriedIdx], stack[topIdx]] = [stack[topIdx]!, stack[buriedIdx]!];
-      // 防止重复交换同一顶位
-      topNonTargetIndexes.splice((k * 5 + 2) % topNonTargetIndexes.length, 1);
+      topNonTargetIndexes.splice(pickPos, 1);
       if (topNonTargetIndexes.length === 0) break;
     }
   }
 
-  return { flat, stack };
+  return { flat, stack, frozenFlatIndexes };
 }
 
 /**
- * 暂存栏同类自动相邻归并：
- * 若暂存栏里已存在同种水果，则直接插到它的右侧紧邻位置（羊了个羊/高分三消标准体验）；
- * 否则追加到队尾。返回实际插入的槽位索引。
+ * 暂存栏同类自动相邻归并
  */
 export function insertFruitClustered(buffer: FruitId[], fruitId: FruitId): number {
   let lastMatch = -1;
@@ -171,8 +289,7 @@ export function insertFruitClustered(buffer: FruitId[], fruitId: FruitId): numbe
 }
 
 /**
- * 满格绝杀判定：当暂存栏已满（例如 7/7），但新点的非目标水果在暂存栏里已有 >= 2 张同类，
- * 则允许直接触发「绝杀三消」清出 2 格，而不是冤枉判负！
+ * 满格绝杀判定：暂存栏已满时若已有 >= 2 张同类，允许第 3 张直接绝杀三消
  */
 export function findClutchPairIndexes(buffer: readonly FruitId[], fruitId: FruitId): number[] | null {
   const indexes: number[] = [];
@@ -200,6 +317,58 @@ export function getPairReadyFruitSet(buffer: readonly FruitId[]): Set<FruitId> {
     }
   }
   return ready;
+}
+
+/**
+ * 僵局 / 死局实时检测（仅做预警与可用道具高亮提醒，绝不赠送免费道具）：
+ * - critical_deadlock：暂存栏已满且当前所有可点明牌中既无目标水果也无凑3绝杀牌（再点任何牌必死）
+ * - warning_tight：暂存栏仅剩 1 格且当前明牌中既无目标水果也无立刻可凑3的牌
+ */
+export function assessDailyDeadlock(params: {
+  readonly buffer: readonly FruitId[];
+  readonly activeBufferSize: number;
+  readonly exposedFruitIds: readonly FruitId[];
+  readonly targetFruitSet: ReadonlySet<FruitId>;
+  readonly usableTools: {
+    readonly lift: boolean;
+    readonly shuffle: boolean;
+    readonly undo: boolean;
+  };
+  readonly canUnlockExtraSlot: boolean;
+}): DailyDeadlockAssessment {
+  const { buffer, activeBufferSize, exposedFruitIds, targetFruitSet, usableTools, canUnlockExtraSlot } = params;
+  const remain = activeBufferSize - buffer.length;
+  if (remain > 1 || exposedFruitIds.length === 0) {
+    return { severity: 'none', recommendedTools: [], canUnlockExtraSlot: false };
+  }
+
+  const pairReady = getPairReadyFruitSet(buffer);
+  const hasExposedTarget = exposedFruitIds.some((f) => targetFruitSet.has(f));
+  const hasExposedClutch = exposedFruitIds.some((f) => pairReady.has(f));
+
+  if (hasExposedTarget || hasExposedClutch) {
+    return { severity: 'none', recommendedTools: [], canUnlockExtraSlot: false };
+  }
+
+  const recommendedTools: ('lift' | 'shuffle' | 'undo')[] = [];
+  if (usableTools.lift) recommendedTools.push('lift');
+  if (usableTools.shuffle) recommendedTools.push('shuffle');
+  if (usableTools.undo) recommendedTools.push('undo');
+
+  if (remain <= 0) {
+    return {
+      severity: 'critical_deadlock',
+      recommendedTools,
+      canUnlockExtraSlot,
+    };
+  }
+
+  // remain === 1（仅剩 1 格），且明牌里也没有任何立刻能凑 3 或直接飞碟的目标果
+  return {
+    severity: 'warning_tight',
+    recommendedTools,
+    canUnlockExtraSlot,
+  };
 }
 
 /**
@@ -244,7 +413,6 @@ export function computeDailyLimitedLayout(
   const toolButtonSize = compact ? 124 : 136;
   const toolsY = Math.round(H - (compact ? 84 : 104));
 
-  // 将暂存栏均匀安放在平铺区底部与道具圆钮顶部之间的黄金居中位
   const flatBottom = flatPanelTop + flatPanelHeight;
   const toolsTop = toolsY - toolButtonSize / 2 - 14;
   const idealBufferCenter = Math.round((flatBottom + toolsTop) / 2);
