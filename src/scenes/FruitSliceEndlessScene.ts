@@ -178,6 +178,7 @@ const FRUIT_SLICE_V4_ASSETS = {
   cliffLeft: `${FRUIT_SLICE_UI_DIR}/fruit_slice_counter_left_v4.png`,
   cliffRight: `${FRUIT_SLICE_UI_DIR}/fruit_slice_counter_right_v4.png`,
   basket: `${FRUIT_SLICE_UI_DIR}/fruit_slice_bowl_v4.png`,
+  basketFront: `${FRUIT_SLICE_UI_DIR}/fruit_slice_bowl_front_v4.png`,
   plank: `${FRUIT_SLICE_UI_DIR}/fruit_slice_stopper_v4.png`,
   greenBtns: `${FRUIT_SLICE_UI_DIR}/fruit_slice_kitchen_btns_v4.png`,
   vfxSheet: `${FRUIT_SLICE_UI_DIR}/fruit_slice_vfx_sheet_v1.png`,
@@ -207,16 +208,18 @@ export class FruitSliceEndlessScene implements Scene {
   private readonly bgLayer = new PIXI.Container();
   private readonly worldRoot = new PIXI.Container();
   private readonly fruitLayer = new PIXI.Container();
+  private readonly bowlBackLayer = new PIXI.Container();
+  private readonly stopperLayer = new PIXI.Container();
   private readonly pipeStackLayer = new PIXI.Container();
   private readonly cliffLayer = new PIXI.Container();
-  private readonly canyonPropsLayer = new PIXI.Container();
+  private readonly bowlFrontLayer = new PIXI.Container();
   private readonly cliffHudLayer = new PIXI.Container();
   private readonly effectLayer = new PIXI.Container();
   private readonly hudLayer = new PIXI.Container();
   private readonly textEffectLayer = new PIXI.Container();
   private readonly overlayLayer = new PIXI.Container();
 
-  // 核心实景精灵
+  // 核心实景精灵（陶瓷碗采用后壁+前唇双层夹心，解锁后水果稳坐碗内绝不穿帮！）
   private readonly bgSprite = new PIXI.Sprite();
   private readonly cliffLeftSprite = new PIXI.Sprite();
   private readonly cliffRightSprite = new PIXI.Sprite();
@@ -225,6 +228,7 @@ export class FruitSliceEndlessScene implements Scene {
   private readonly plankLabelGroup = new PIXI.Container();
   private readonly basketAuraSprite = createSoftWarmAuraSprite(210, 0xffd54a, 0);
   private readonly basketSprite = new PIXI.Sprite();
+  private readonly basketFrontSprite = new PIXI.Sprite();
   private readonly feverStarsGraphics = new PIXI.Graphics();
 
   // 顶部极简左上悬浮操控（零大框，远离右上微信胶囊与「更多游戏」）
@@ -585,6 +589,7 @@ export class FruitSliceEndlessScene implements Scene {
         TextureCache.load('fruit_slice_v4_counter_left', FRUIT_SLICE_V4_ASSETS.cliffLeft),
         TextureCache.load('fruit_slice_v4_counter_right', FRUIT_SLICE_V4_ASSETS.cliffRight),
         TextureCache.load('fruit_slice_v4_bowl', FRUIT_SLICE_V4_ASSETS.basket),
+        TextureCache.load('fruit_slice_v4_bowl_front', FRUIT_SLICE_V4_ASSETS.basketFront),
         TextureCache.load('fruit_slice_v4_stopper', FRUIT_SLICE_V4_ASSETS.plank),
         TextureCache.load('fruit_slice_v4_green_btns', FRUIT_SLICE_V4_ASSETS.greenBtns),
         TextureCache.load('fruit_slice_v2_vfx_sheet', FRUIT_SLICE_V4_ASSETS.vfxSheet),
@@ -626,6 +631,10 @@ export class FruitSliceEndlessScene implements Scene {
     const basket = TextureCache.get('fruit_slice_v4_bowl');
     if (basket) {
       this.basketSprite.texture = basket;
+    }
+    const basketFront = TextureCache.get('fruit_slice_v4_bowl_front');
+    if (basketFront) {
+      this.basketFrontSprite.texture = basketFront;
     }
     const plank = TextureCache.get('fruit_slice_v4_stopper');
     if (plank) {
@@ -680,24 +689,28 @@ export class FruitSliceEndlessScene implements Scene {
 
     this.fruitLayer.sortableChildren = true;
     this.pipeStackLayer.sortableChildren = true;
-    // 严格层级：水果云 -> 砖井内水果 -> 左右青草石砖悬崖壁（夹住砖井边缘形成真实立体崖壁！）-> 崖底木板与野餐果篮 -> 左右草坡融景字与亮绿钮 -> 刀光爆汁 VFX
+    // 严格双层陶瓷碗夹心层级：
+    // 上屏水果 -> 陶瓷碗后壁与内腔 -> 1:1 正方形木箱解锁块 -> 槽内水果（坐落木箱上方或解锁后直接稳坐碗内！）
+    // -> 左右橡木橱柜侧壁 -> 陶瓷碗前唇与 5 星充能（严密托住碗底水果前下缘，零穿帮！）-> 融景 HUD 与按钮 -> 刀光爆汁 VFX
     this.worldRoot.addChild(
       this.fruitLayer,
+      this.bowlBackLayer,
+      this.stopperLayer,
       this.pipeStackLayer,
       this.cliffLayer,
-      this.canyonPropsLayer,
+      this.bowlFrontLayer,
       this.cliffHudLayer,
       this.effectLayer,
       this.warningLine,
       this.gridWarningLine,
     );
 
-    // 左右手绘青草石砖悬崖
+    // 左右手绘厨房料理台与暖木橱柜
     this.cliffLeftSprite.anchor.set(0, 1);
     this.cliffRightSprite.anchor.set(1, 1);
     this.cliffLayer.addChild(this.cliffLeftSprite, this.cliffRightSprite);
 
-    // 横卡峡谷的原木解锁板 & 底部编织野餐果篮（篮沿自带 5 颗微光必杀星）
+    // 1:1 大正方形深核桃木解锁箱（稳坐碗口，解锁抽走后实打实释放 +3 格救命空间！）
     this.plankSprite.anchor.set(0.5);
     this.plankRoot.eventMode = 'static';
     this.plankRoot.cursor = 'pointer';
@@ -706,16 +719,16 @@ export class FruitSliceEndlessScene implements Scene {
     this.plankRoot.on('pointertap', () => {
       void this.tryRemovePipeBlockByAd();
     });
+    this.stopperLayer.addChild(this.plankRoot);
 
+    // 双层陶瓷大碗：后壁/内腔在水果后方，前唇/5星在水果前方
     this.basketAuraSprite.anchor.set(0.5);
     this.basketAuraSprite.blendMode = PIXI.BLEND_MODES.ADD;
     this.basketSprite.anchor.set(0.5);
-    this.canyonPropsLayer.addChild(
-      this.plankRoot,
-      this.basketAuraSprite,
-      this.basketSprite,
-      this.feverStarsGraphics,
-    );
+    this.bowlBackLayer.addChild(this.basketAuraSprite, this.basketSprite);
+
+    this.basketFrontSprite.anchor.set(0.5);
+    this.bowlFrontLayer.addChild(this.basketFrontSprite, this.feverStarsGraphics);
 
     this.buildDiegeticHud();
     this.buildGreenPillToolButtons();
@@ -972,42 +985,63 @@ export class FruitSliceEndlessScene implements Scene {
     const L = this.layout;
     const cx = L.canyonCenterX;
 
-    // 1. 横卡峡谷下段的原木解锁板
+    // 1. 大号 1:1 正方形核桃木解锁箱（稳坐陶瓷碗口，解锁直增 +3 格救命槽深）
     const pTex = this.plankSprite.texture;
     if (pTex && pTex !== PIXI.Texture.EMPTY && pTex.width > 2) {
       this.plankSprite.width = L.plankW;
       this.plankSprite.height = L.plankH;
     }
     this.plankRoot.position.set(cx, L.plankCenterY);
-    this.plankRoot.hitArea = new PIXI.Rectangle(-L.plankW * 0.6, -L.plankH * 0.65, L.plankW * 1.2, L.plankH * 1.3);
+    this.plankRoot.hitArea = new PIXI.Rectangle(-L.plankW * 0.56, -L.plankH * 0.56, L.plankW * 1.12, L.plankH * 1.12);
     this.plankRoot.visible = !this.pipeBlockRemoved;
 
     this.plankLabelGroup.removeChildren().forEach((c) => c.destroy({ children: true }));
-    const vid = createStorybookVideoIcon(0.62);
-    vid.position.set(-34, 0);
+    const vid = createStorybookVideoIcon(0.76);
+    vid.position.set(-38, -18);
     const txt = new PIXI.Text('解锁', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 22,
+      fontSize: 28,
       fill: 0xfffdf2,
       fontWeight: '900',
       stroke: 0x3b1a08,
-      strokeThickness: 4.5,
+      strokeThickness: 5,
       lineJoin: 'round',
     });
     txt.anchor.set(0, 0.5);
-    txt.position.set(-14, -1);
+    txt.position.set(-14, -19);
     txt.resolution = 2;
-    this.plankLabelGroup.addChild(vid, txt);
+    const subTxt = new PIXI.Text('+3格空间', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      fill: 0xffe46b,
+      fontWeight: '900',
+      stroke: 0x3b1a08,
+      strokeThickness: 4.2,
+      lineJoin: 'round',
+    });
+    subTxt.anchor.set(0.5);
+    subTxt.position.set(0, 22);
+    subTxt.resolution = 2;
+    this.plankLabelGroup.addChild(vid, txt, subTxt);
 
-    // 2. 峡谷最底端编织野餐果篮 + 篮沿 5 颗极简金光必杀星
+    // 2. 切果槽最底端双层陶瓷切果碗（后壁 + 前唇像素对齐）+ 碗沿 5 颗微光必杀星
     this.basketAuraSprite.position.set(cx, L.basketCenterY - 8);
     const bTex = this.basketSprite.texture;
+    let displayBowlH = L.basketH;
     if (bTex && bTex !== PIXI.Texture.EMPTY && bTex.width > 2) {
       const ar = bTex.width / bTex.height;
+      displayBowlH = L.basketW / Math.max(0.2, ar);
       this.basketSprite.width = L.basketW;
-      this.basketSprite.height = L.basketW / Math.max(0.2, ar);
+      this.basketSprite.height = displayBowlH;
     }
     this.basketSprite.position.set(cx, L.basketCenterY);
+
+    const bfTex = this.basketFrontSprite.texture;
+    if (bfTex && bfTex !== PIXI.Texture.EMPTY && bfTex.width > 2) {
+      this.basketFrontSprite.width = L.basketW;
+      this.basketFrontSprite.height = displayBowlH;
+    }
+    this.basketFrontSprite.position.set(cx, L.basketCenterY);
     this.renderBasketFeverStars();
   }
 
@@ -1019,7 +1053,7 @@ export class FruitSliceEndlessScene implements Scene {
     const count = FRUIT_SLICE_FEVER_CHARGE_MAX;
     const spacing = 24;
     const startX = L.canyonCenterX - ((count - 1) * spacing) / 2;
-    const baseY = L.basketCenterY - 4;
+    const baseY = L.basketCenterY + 6;
 
     for (let i = 0; i < count; i += 1) {
       const sx = startX + i * spacing;
@@ -1341,10 +1375,10 @@ export class FruitSliceEndlessScene implements Scene {
         this.plankRoot.visible = false;
         this.spawnShockwave(this.layout.canyonCenterX, this.layout.plankCenterY, 0xffd76a, 24, 136, 0.45);
         this.relayoutPipeStackAfterBlockChange();
-        this.spawnCenterBanner('砧板已抽走 · 槽深 +2 格!');
+        this.spawnCenterBanner('解锁成功 · 槽深 +3 格!');
         AudioManager.playBadgeUnlockSound();
       } else {
-        this.spawnCenterBanner('看完视频即可抽走砧板');
+        this.spawnCenterBanner('看完视频即可解锁 +3 格空间');
       }
     } finally {
       this.pipeBlockAdBusy = false;
