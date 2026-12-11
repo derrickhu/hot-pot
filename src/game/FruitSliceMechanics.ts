@@ -16,55 +16,42 @@ export const FRUIT_SLICE_SPECIAL_META: Record<FruitSliceSpecialKind, FruitSliceS
     kind: 'gold',
     label: '鎏金果',
     shortTag: '双倍+金币',
-    glowColor: 0xffd54a,
-    ringColor: 0xff9d1a,
+    glowColor: 0xffdf5c,
+    ringColor: 0xffa81a,
     unlockScore: 300,
   },
   bomb: {
     kind: 'bomb',
     label: '爆汁果',
     shortTag: '炸消邻果',
-    glowColor: 0xff6e40,
-    ringColor: 0xe63926,
+    glowColor: 0xff6b3d,
+    ringColor: 0xff3d2e,
     unlockScore: 600,
   },
   ice: {
     kind: 'ice',
     label: '冰爽果',
-    shortTag: '刀气+2',
-    glowColor: 0x6ce5ff,
-    ringColor: 0x24a5e8,
+    shortTag: '刀气+3',
+    glowColor: 0x70ecff,
+    ringColor: 0x22b2f0,
     unlockScore: 1000,
   },
 };
 
-/** 5 连切自动触发底部主厨横刀「必杀月牙横斩」 */
+/** 5 连切自动触发「必杀月牙横斩」 */
 export const FRUIT_SLICE_FEVER_CHARGE_MAX = 5;
-/** 鎏金果单次消除直爆金币数与单局上限（防止刷币失衡） */
+/** 鎏金果单次消除直爆金币数与单局上限 */
 export const FRUIT_SLICE_GOLD_COINS_PER_SLICE = 2;
 export const FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND = 20;
 
-/**
- * 按当前分数阶段抽取特色鲜果（300分起逐步解锁鎏金/爆汁/冰爽，保持清晰辨识与爽点节奏）。
- */
 export function rollSpecialFruitKind(score: number): FruitSliceSpecialKind | undefined {
   const pool: FruitSliceSpecialKind[] = [];
-  if (score >= FRUIT_SLICE_SPECIAL_META.gold.unlockScore) {
-    pool.push('gold');
-  }
-  if (score >= FRUIT_SLICE_SPECIAL_META.bomb.unlockScore) {
-    pool.push('bomb');
-  }
-  if (score >= FRUIT_SLICE_SPECIAL_META.ice.unlockScore) {
-    pool.push('ice');
-  }
-  if (pool.length === 0) {
-    return undefined;
-  }
-  const chance = score >= 1500 ? 0.11 : score >= 600 ? 0.085 : 0.065;
-  if (Math.random() > chance) {
-    return undefined;
-  }
+  if (score >= FRUIT_SLICE_SPECIAL_META.gold.unlockScore) pool.push('gold');
+  if (score >= FRUIT_SLICE_SPECIAL_META.bomb.unlockScore) pool.push('bomb');
+  if (score >= FRUIT_SLICE_SPECIAL_META.ice.unlockScore) pool.push('ice');
+  if (pool.length === 0) return undefined;
+  const chance = score >= 1500 ? 0.095 : score >= 600 ? 0.075 : 0.055;
+  if (Math.random() > chance) return undefined;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -74,17 +61,192 @@ export interface PhysicsFruitBody {
   vx: number;
   vy: number;
   radius: number;
+  rotation: number;
+  stableFrames: number;
 }
 
-export interface GapCollisionResult<T extends PhysicsFruitBody> {
-  blocked: boolean;
+export interface PhysicsStepResult<T extends PhysicsFruitBody> {
+  settled: boolean;
   blockers: T[];
+  onSlope: boolean;
 }
 
 /**
- * 检查某个候选横向避让点 (probeX, probeY) 是否存在足够空隙让下落水果自然滑过。
+ * 真 2D 多子步圆球物理步进器（还原《消个水果》真实滚滑与卡槽手感）：
+ * - 每帧分 4 个子步做连续重力、圆球弹性碰撞、切向肩滚与草坡滚动；
+ * - 若下方存在空隙（≥ ~0.78 倍果径或单侧肩部无阻挡），水果真实沿弧面滴溜溜滚过空隙滑上青草斜坡；
+ * - 若落入下方两颗水果的紧窄托槽或满排阻挡中，真实轻弹后稳定卡停（返回 blockers 列表），
+ *   一旦下方阻挡果被移走，调用方唤醒该水果后即可立刻顺缝滑落！
  */
-function hasPassableGapAt<T extends PhysicsFruitBody>(
+export function stepCircleFruitPhysics<T extends PhysicsFruitBody>(
+  node: T,
+  dt: number,
+  staticBodies: readonly T[],
+  params: {
+    gravity: number;
+    maxFallSpeed: number;
+    bounce: number;
+    minX: number;
+    maxX: number;
+    canyonCenterX: number;
+    rollAccel: number;
+    rollMaxSpeed: number;
+    getSlopeYAt: (x: number) => number | null;
+  },
+): PhysicsStepResult<T> {
+  const substeps = 4;
+  const subDt = dt / substeps;
+  const startX = node.x;
+  const startY = node.y;
+  let lastBlockers: T[] = [];
+  let hasLowerSupport = false;
+  let touchedSlope = false;
+
+  for (let step = 0; step < substeps; step += 1) {
+    node.vy = Math.min(params.maxFallSpeed, node.vy + params.gravity * subDt);
+    node.x += node.vx * subDt;
+    node.y += node.vy * subDt;
+    node.rotation += (node.vx / Math.max(24, node.radius)) * subDt * 0.85;
+
+    // 屏幕左右墙轻弹
+    if (node.x < params.minX) {
+      node.x = params.minX;
+      node.vx = Math.abs(node.vx) * 0.35;
+    } else if (node.x > params.maxX) {
+      node.x = params.maxX;
+      node.vx = -Math.abs(node.vx) * 0.35;
+    }
+
+    // 采集当前子步所有接触的静态水果
+    const lowerContacts: Array<{ body: T; nx: number; ny: number; overlap: number }> = [];
+    for (let i = 0; i < staticBodies.length; i += 1) {
+      const other = staticBodies[i]!;
+      if (other === node) continue;
+      const dx = node.x - other.x;
+      const dy = node.y - other.y;
+      // 使用 0.91 视觉贴合半径，保证圆润水果之间视觉留有缝隙时能够真实滑过
+      const minDist = (node.radius + other.radius) * 0.91;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= 0.0001 || distSq >= minDist * minDist) continue;
+
+      const dist = Math.sqrt(distSq);
+      const overlap = minDist - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+
+      // 位置分离（柔和夹紧到屏幕边界内）
+      node.x = Math.max(params.minX, Math.min(params.maxX, node.x + nx * overlap));
+      node.y += ny * overlap;
+
+      // 沿法向做软弹反射，同时保留切向速度让水果顺着弧面自然滚动！
+      const vn = node.vx * nx + node.vy * ny;
+      if (vn < 0) {
+        const restitution = vn < -180 ? params.bounce : 0.04;
+        const impulse = -(1 + restitution) * vn;
+        node.vx += nx * impulse;
+        node.vy += ny * impulse;
+        // 切向阻尼极轻，确保圆球滚滑丝滑流畅
+        const tx = -ny;
+        const ty = nx;
+        const vt = node.vx * tx + node.vy * ty;
+        node.vx -= tx * vt * 0.03;
+        node.vy -= ty * vt * 0.03;
+      }
+
+      if (ny < -0.35) {
+        lowerContacts.push({ body: other, nx, ny, overlap });
+      }
+    }
+
+    if (lowerContacts.length > 0) {
+      hasLowerSupport = true;
+      lastBlockers = lowerContacts.map((c) => c.body);
+
+      if (lowerContacts.length === 1) {
+        // 单颗支撑：若偏离圆心或侧方有空隙，施加自然圆球肩滚力滑向空隙！
+        const c = lowerContacts[0]!;
+        const other = c.body;
+        const dx = node.x - other.x;
+        const probeOffset = (other.radius + node.radius) * 0.92;
+        const leftOpen = isShoulderGapOpen(other.x - probeOffset, other.y, node.radius, params.minX, params.maxX, node, other, staticBodies);
+        const rightOpen = isShoulderGapOpen(other.x + probeOffset, other.y, node.radius, params.minX, params.maxX, node, other, staticBodies);
+        if (leftOpen || rightOpen) {
+          let rollDir = 0;
+          if (leftOpen && rightOpen) {
+            rollDir = Math.abs(dx) > 2 ? (dx > 0 ? 1 : -1) : (node.x < params.canyonCenterX ? 1 : -1);
+          } else if (leftOpen && dx <= other.radius * 0.52) {
+            rollDir = -1;
+          } else if (rightOpen && dx >= -other.radius * 0.52) {
+            rollDir = 1;
+          }
+          if (rollDir !== 0) {
+            node.vx += rollDir * 1150 * subDt;
+          }
+        } else {
+          // 左右都封死：强阻尼帮助迅速在槽内卡稳
+          node.vx *= 0.82;
+        }
+      } else {
+        // 两颗及以上支撑：检查左右最外两颗之间的净缝隙能否钻过
+        let leftMost = lowerContacts[0]!.body;
+        let rightMost = lowerContacts[0]!.body;
+        for (let k = 1; k < lowerContacts.length; k += 1) {
+          const b = lowerContacts[k]!.body;
+          if (b.x < leftMost.x) leftMost = b;
+          if (b.x > rightMost.x) rightMost = b;
+        }
+        const clearGap = (rightMost.x - rightMost.radius * 0.9) - (leftMost.x + leftMost.radius * 0.9);
+        if (leftMost !== rightMost && clearGap >= node.radius * 1.62) {
+          // 缝隙足够宽，引导果心向缝隙中央顺滑穿过
+          const gapCx = ((leftMost.x + leftMost.radius) + (rightMost.x - rightMost.radius)) * 0.5;
+          node.vx += (gapCx - node.x) * 24 * subDt;
+        } else {
+          // 真实双果卡槽：快速消能卡稳在凹槽里！
+          node.vx *= 0.72;
+          if (Math.abs(node.vy) < 110) {
+            node.vy *= 0.6;
+          }
+        }
+      }
+    }
+
+    // 青草悬崖斜坡碰撞与加速滚向中央峡谷
+    const slopeY = params.getSlopeYAt(node.x);
+    if (slopeY !== null && node.y + node.radius >= slopeY) {
+      touchedSlope = true;
+      node.y = slopeY - node.radius;
+      if (node.vy > 80) {
+        node.vy = -node.vy * 0.14;
+      } else {
+        node.vy = 0;
+      }
+      const dir = node.x < params.canyonCenterX ? 1 : -1;
+      node.vx = Math.max(
+        -params.rollMaxSpeed,
+        Math.min(params.rollMaxSpeed, node.vx + dir * params.rollAccel * subDt),
+      );
+      node.rotation += dir * Math.max(2.2, Math.abs(node.vx) / Math.max(28, node.radius)) * subDt;
+    }
+  }
+
+  // 稳定卡停判定：仅在被静态水果托住（不在青草斜坡上）且整帧几乎不再移动时才进入 settled
+  const frameMove = Math.hypot(node.x - startX, node.y - startY);
+  const speed = Math.hypot(node.vx, node.vy);
+  if (hasLowerSupport && !touchedSlope && frameMove < 1.35 && speed < 72) {
+    node.stableFrames += 1;
+    if (node.stableFrames >= 6) {
+      node.vx = 0;
+      node.vy = 0;
+      return { settled: true, blockers: lastBlockers, onSlope: false };
+    }
+  } else {
+    node.stableFrames = 0;
+  }
+
+  return { settled: false, blockers: lastBlockers, onSlope: touchedSlope };
+}
+
+function isShoulderGapOpen<T extends PhysicsFruitBody>(
   probeX: number,
   probeY: number,
   radius: number,
@@ -94,242 +256,35 @@ function hasPassableGapAt<T extends PhysicsFruitBody>(
   ignoreB: T,
   staticBodies: readonly T[],
 ): boolean {
-  if (probeX < minX - 2 || probeX > maxX + 2) {
-    return false;
-  }
+  if (probeX < minX - 2 || probeX > maxX + 2) return false;
   for (let i = 0; i < staticBodies.length; i += 1) {
     const third = staticBodies[i]!;
-    if (third === ignoreA || third === ignoreB) {
-      continue;
-    }
+    if (third === ignoreA || third === ignoreB) continue;
     const dx = probeX - third.x;
     const dy = probeY - third.y;
-    // 允许圆果顺着边缘微微挤过（0.82 系数 = 视觉留有缝隙即可顺畅滑落）
-    const clearance = (radius + third.radius) * 0.82;
-    if (dx * dx + dy * dy < clearance * clearance) {
-      return false;
-    }
+    const clearance = (radius + third.radius) * 0.80;
+    if (dx * dx + dy * dy < clearance * clearance) return false;
   }
   return true;
 }
 
-/**
- * 结合型物理碰撞解析：
- * - 若下方存在空隙（单侧肩部可绕开、或两果间距足够容身），施加自然滚落推力顺缝滑落；
- * - 若下方两果夹托或左右均被邻果封死无空隙，则真实卡住停稳，并返回阻挡者列表供反馈提示。
- */
-export function resolveGapAwareFruitCollisions<T extends PhysicsFruitBody>(
-  node: T,
-  staticBodies: readonly T[],
-  minX: number,
-  maxX: number,
-  bounce: number,
-): GapCollisionResult<T> {
-  // 第一遍：基于当前位置完整采集所有下方接触果，避免推离第一颗后漏判对称托槽的第二颗！
-  const lowerContacts: Array<{ body: T; dx: number; dy: number; nx: number; ny: number; overlap: number }> = [];
-  const sidePushes: Array<{ nx: number; ny: number; overlap: number }> = [];
-
-  for (let i = 0; i < staticBodies.length; i += 1) {
-    const other = staticBodies[i]!;
-    if (other === node) {
-      continue;
-    }
-    const dx = node.x - other.x;
-    const dy = node.y - other.y;
-    const contactDist = (node.radius + other.radius) * 0.97;
-    const distSq = dx * dx + dy * dy;
-    if (distSq <= 0.0001 || distSq >= contactDist * contactDist) {
-      continue;
-    }
-    const dist = Math.sqrt(distSq);
-    const overlap = Math.max(0, (node.radius + other.radius) * 0.94 - dist);
-    const nx = dx / dist;
-    const ny = dy / dist;
-
-    if (node.y < other.y + other.radius * 0.25 && ny < -0.22) {
-      lowerContacts.push({ body: other, dx, dy, nx, ny, overlap });
-    } else if (overlap > 0) {
-      sidePushes.push({ nx, ny, overlap });
-    }
-  }
-
-  for (const push of sidePushes) {
-    node.x = Math.max(minX, Math.min(maxX, node.x + push.nx * push.overlap));
-    node.y += push.ny * push.overlap;
-    node.vx += push.nx * 135;
-  }
-
-  if (lowerContacts.length === 0) {
-    return { blocked: false, blockers: [] };
-  }
-
-  // 柔和分离重叠，保持在左右边界内
-  let pushX = 0;
-  let pushY = 0;
-  for (const c of lowerContacts) {
-    if (c.overlap > 0) {
-      pushX += c.nx * c.overlap;
-      pushY += c.ny * c.overlap;
-    }
-  }
-  if (lowerContacts.length > 1) {
-    pushX /= lowerContacts.length;
-    pushY /= lowerContacts.length;
-  }
-  node.x = Math.max(minX, Math.min(maxX, node.x + pushX));
-  node.y += pushY;
-
-  // 1) 若同时接触到左右两颗下方水果形成托槽，判断两者净缝隙能否塞过本果
-  if (lowerContacts.length >= 2) {
-    let leftMost = lowerContacts[0]!.body;
-    let rightMost = lowerContacts[0]!.body;
-    for (let i = 1; i < lowerContacts.length; i += 1) {
-      const b = lowerContacts[i]!.body;
-      if (b.x < leftMost.x) leftMost = b;
-      if (b.x > rightMost.x) rightMost = b;
-    }
-    if (leftMost !== rightMost) {
-      const clearGap = (rightMost.x - rightMost.radius) - (leftMost.x + leftMost.radius);
-      // 缝隙窄于果径 78% 即判定为真实夹卡，必须先移走下方阻挡果
-      if (clearGap < node.radius * 1.56) {
-        node.vx = 0;
-        node.vy = 0;
-        return { blocked: true, blockers: [leftMost, rightMost] };
-      }
-      // 缝隙足够宽，引导果心向缝隙中央顺滑穿过
-      const gapCenterX = ((leftMost.x + leftMost.radius) + (rightMost.x - rightMost.radius)) * 0.5;
-      node.vx += (gapCenterX - node.x) * 8;
-      node.vy = Math.max(node.vy, 190);
-      return { blocked: false, blockers: [] };
-    }
-  }
-
-  // 2) 单颗下方阻挡：探测其左肩 / 右肩是否有空隙可自然滑落
-  const contact = lowerContacts[0]!;
-  const other = contact.body;
-  const probeOffset = other.radius + node.radius * 0.92;
-  const probeY = other.y - node.radius * 0.08;
-  const leftOpen = hasPassableGapAt(
-    other.x - probeOffset,
-    probeY,
-    node.radius,
-    minX,
-    maxX,
-    node,
-    other,
-    staticBodies,
-  );
-  const rightOpen = hasPassableGapAt(
-    other.x + probeOffset,
-    probeY,
-    node.radius,
-    minX,
-    maxX,
-    node,
-    other,
-    staticBodies,
-  );
-
-  // 左右两侧都被邻果或边界封死 -> 真实卡住！
-  if (!leftOpen && !rightOpen) {
-    const centerBlockLimit = (node.radius + other.radius) * 0.62;
-    if (Math.abs(contact.dx) <= centerBlockLimit && contact.ny <= -0.52) {
-      node.vx *= 0.2;
-      node.vy = -Math.abs(node.vy) * bounce;
-      return { blocked: true, blockers: [other] };
-    }
-  }
-
-  // 存在空隙：决定向有空隙的一侧自然肩滚滑落
-  let slideDir = 0;
-  if (leftOpen && rightOpen) {
-    slideDir = contact.dx >= 0 ? 1 : -1;
-  } else if (leftOpen) {
-    // 只有左侧有空隙：只要没有严重卡在右侧盲区，顺势向左滑出
-    if (contact.dx <= other.radius * 0.42) {
-      slideDir = -1;
-    } else {
-      return { blocked: true, blockers: [other] };
-    }
-  } else if (rightOpen) {
-    if (contact.dx >= -other.radius * 0.42) {
-      slideDir = 1;
-    } else {
-      return { blocked: true, blockers: [other] };
-    }
-  }
-
-  if (slideDir !== 0) {
-    const targetSpeed = Math.max(245, Math.min(460, Math.abs(node.vx) + 190));
-    node.vx = slideDir * targetSpeed;
-    node.vy = Math.max(node.vy * 0.72, 165);
-    return { blocked: false, blockers: [] };
-  }
-
-  node.vx *= 0.25;
-  node.vy = 0;
-  return { blocked: true, blockers: [other] };
-}
-
-/**
- * 静态探测：点击前即时预判这颗水果正下方是否已被无缝封死（无任何可滑出空隙）。
- * 用于当玩家点击一颗下方完全没有移动空间的水果时，给出清晰的阻挡果轻震反馈而非莫名停在原地。
- */
-export function findImmediateBlockers<T extends PhysicsFruitBody>(
-  node: T,
-  staticBodies: readonly T[],
-  minX: number,
-  maxX: number,
-): T[] {
-  const probeY = node.y + 12;
-  const nearLower: T[] = [];
-  for (let i = 0; i < staticBodies.length; i += 1) {
-    const other = staticBodies[i]!;
-    if (other === node || other.y <= node.y + 4) {
-      continue;
-    }
-    const dx = node.x - other.x;
-    const dy = probeY - other.y;
-    const hitR = (node.radius + other.radius) * 0.96;
-    if (dx * dx + dy * dy < hitR * hitR) {
-      nearLower.push(other);
-    }
-  }
-  if (nearLower.length === 0) {
-    return [];
-  }
-  // 模拟一步极短位移交由同一套空隙判定函数裁决
-  const sim = { ...node, y: probeY, vx: 0, vy: 220 } as T;
-  const res = resolveGapAwareFruitCollisions(sim, staticBodies, minX, maxX, 0.1);
-  return res.blocked ? res.blockers : [];
-}
-
-/**
- * 软保底配对池选择：确保每次补料/洗牌时底层至少保留与当前通道顶果或底层自身可凑对的水果，
- * 不剧透任何提示位置，但彻底杜绝纯随机死局。
- */
+/** 软保底补料池选择（无剧透提示，但保证可解不坑人） */
 export function pickBalancedRefillIds(
   count: number,
   activeIds: readonly FruitId[],
   pipeTopId: FruitId | null,
   existingBottomIds: readonly FruitId[],
 ): FruitId[] {
-  if (count <= 0 || activeIds.length === 0) {
-    return [];
-  }
+  if (count <= 0 || activeIds.length === 0) return [];
   const out: FruitId[] = [];
   for (let i = 0; i < count; i += 1) {
     out.push(activeIds[Math.floor(Math.random() * activeIds.length)]!);
   }
-  // 若通道顶果在活跃池内，且底层 + 本次补料中都缺少它，则保证注入 1 颗
   if (pipeTopId && activeIds.includes(pipeTopId)) {
-    const hasExisting = existingBottomIds.includes(pipeTopId);
-    const hasNew = out.includes(pipeTopId);
-    if (!hasExisting && !hasNew && out.length > 0) {
+    if (!existingBottomIds.includes(pipeTopId) && !out.includes(pipeTopId) && out.length > 0) {
       out[out.length - 1] = pipeTopId;
     }
   }
-  // 确保本次补料中至少包含一对同果（count >= 2 时）
   if (out.length >= 2) {
     const counts = new Map<FruitId, number>();
     let hasPair = false;

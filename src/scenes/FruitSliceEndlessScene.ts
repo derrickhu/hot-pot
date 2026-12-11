@@ -26,24 +26,26 @@ import { SceneManager } from '@/core/SceneManager';
 import { BowlTutorialOverlay } from '@/gameobjects/BowlTutorialOverlay';
 import { recordDailySideModePlay } from '@/game/DailyActivityState';
 import { settleFruitSliceCoinReward, type FruitSliceCoinRewardResult } from '@/game/FruitSliceCoinRewards';
-import { computeFruitSliceLayout, type FruitSliceLayout } from '@/game/FruitSliceLayout';
+import {
+  computeFruitSliceLayout,
+  getSkyFruitMaxYAtX,
+  type FruitSliceLayout,
+} from '@/game/FruitSliceLayout';
 import {
   FRUIT_SLICE_FEVER_CHARGE_MAX,
   FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND,
   FRUIT_SLICE_GOLD_COINS_PER_SLICE,
   FRUIT_SLICE_SPECIAL_META,
-  findImmediateBlockers,
   pickBalancedRefillIds,
-  resolveGapAwareFruitCollisions,
   rollSpecialFruitKind,
+  stepCircleFruitPhysics,
   type FruitSliceSpecialKind,
 } from '@/game/FruitSliceMechanics';
 import { getFruitSliceBestScore, recordFruitSliceRun } from '@/game/FruitSliceProgress';
 import { consumeFruitSliceTool, getFruitSliceToolCount } from '@/game/FruitSliceToolInventory';
 import { submitFruitBestRankIfNeeded } from '@/game/RankUpload';
-import { addCoins } from '@/game/Wallet';
+import { addCoins, getCoinBalance } from '@/game/Wallet';
 import {
-  CoinBar,
   COIN_ICON_TEXTURE_KEY,
   COIN_ICON_TEXTURE_PATH,
   createCoinIcon,
@@ -107,12 +109,8 @@ type FruitSliceNode = PIXI.Container & {
   specialKind?: FruitSliceSpecialKind;
   specialAura?: PIXI.Container;
   fruitSprite?: PIXI.Sprite;
-  releaseX?: number;
-  releaseY?: number;
   __pipeSlot?: { x: number; y: number; rotation: number };
   __slideTo?: number;
-  __wiggleT?: number;
-  __wiggleOriginX?: number;
 };
 
 interface PipeEntry {
@@ -121,34 +119,35 @@ interface PipeEntry {
   specialKind?: FruitSliceSpecialKind;
 }
 
-interface BoardGeometry {
+interface CliffGeometry {
   leftOuterX: number;
   leftInnerX: number;
   rightInnerX: number;
   rightOuterX: number;
   baseY: number;
-  boardW: number;
-  boardH: number;
+  leftW: number;
+  rightW: number;
+  cliffH: number;
   surfaceOuterY: number;
   surfaceInnerY: number;
 }
 
 const FRUIT_SLICE_ID_SET = new Set<FruitId>(FRUIT_SLICE_IDS);
-const WALL_PADDING = 22;
-const BOARD_ROLL_ACCEL = 1520;
-const BOARD_ROLL_MAX_SPEED = 1040;
-const WARNING_OVERFLOW_GRACE_SECONDS = 0.78;
+const WALL_PADDING = 6;
+const BOARD_ROLL_ACCEL = 1650;
+const BOARD_ROLL_MAX_SPEED = 1120;
+const WARNING_OVERFLOW_GRACE_SECONDS = 0.8;
 const WARNING_OVERFLOW_TOLERANCE = 14;
-const GRID_OVERFLOW_TOLERANCE = 28;
+const GRID_OVERFLOW_TOLERANCE = 32;
 const WARNING_SFX_MAX_COUNT = 3;
 const WARNING_SFX_INTERVAL_SECONDS = 0.85;
-const REFILL_MIN_ACTIVE_FRUITS = 18;
-const GOAL_MILESTONE_AUTO_SECONDS = 1.85;
-const GOAL_NEW_FRUIT_AUTO_SECONDS = 2.4;
+const REFILL_MIN_ACTIVE_FRUITS = 22;
+const GOAL_MILESTONE_AUTO_SECONDS = 1.8;
+const GOAL_NEW_FRUIT_AUTO_SECONDS = 2.3;
 const FRUIT_SLICE_TOOL_ROUND_LIMIT = 2;
 
 const FRUIT_SLICE_VISUAL_SCALE: Partial<Record<FruitId, number>> = {
-  pineapple: 1.06,
+  pineapple: 1.07,
   starfruit: 1.1,
 };
 
@@ -174,18 +173,24 @@ function fruitSliceV2WholePath(id: FruitId): string {
 }
 
 const FRUIT_SLICE_UI_DIR = 'subpackages/fruit_slice/assets/images/fruit_slice';
-const FRUIT_SLICE_V2_ASSETS = {
-  bg: `${FRUIT_SLICE_UI_DIR}/fruit_slice_bg_v2.jpg`,
-  chuteLeft: `${FRUIT_SLICE_UI_DIR}/fruit_slice_chute_left_v2.png`,
-  knife: `${FRUIT_SLICE_UI_DIR}/fruit_slice_knife_v2.png`,
-  woodPlug: `${FRUIT_SLICE_UI_DIR}/fruit_slice_wood_plug_v2.png`,
-  toolButtons: `${FRUIT_SLICE_UI_DIR}/fruit_slice_tool_buttons_v2.png`,
+const FRUIT_SLICE_V3_ASSETS = {
+  bg: `${FRUIT_SLICE_UI_DIR}/fruit_slice_sky_canyon_bg_v3.jpg`,
+  cliffLeft: `${FRUIT_SLICE_UI_DIR}/fruit_slice_cliff_left_v3.png`,
+  cliffRight: `${FRUIT_SLICE_UI_DIR}/fruit_slice_cliff_right_v3.png`,
+  basket: `${FRUIT_SLICE_UI_DIR}/fruit_slice_basket_v3.png`,
+  plank: `${FRUIT_SLICE_UI_DIR}/fruit_slice_plank_v3.png`,
+  greenBtns: `${FRUIT_SLICE_UI_DIR}/fruit_slice_green_btns_v3.png`,
   vfxSheet: `${FRUIT_SLICE_UI_DIR}/fruit_slice_vfx_sheet_v1.png`,
   backButton: 'assets/images/gameplay_back_button.png',
   tutorialHand: `${BOWL_IMAGES_ROOT}/tutorial_hand.png`,
 } as const;
 
-/** 无尽果切 v2：暖木果园工坊 + 空隙自然滑落/阻挡真实卡住 + 8格透明切果筒 + 5连切自动必杀横斩 + 3种特色鲜果。 */
+/**
+ * 果切无尽 v3（深度对标《消个水果》）：
+ * - 全屏零边框通透晴空 + 满屏饱满有机鲜果云 + 青草藤蔓石砖悬崖峡谷 + 横卡解锁木板 + 编织野餐果篮
+ * - 左草坡零框浮雕分数/最高，右草坡下个新果暗剪影实时充能 0%→100%，左右石墙底端大号亮绿胶囊钮（切消/打乱）
+ * - 真 2D 4 子步圆球物理碰撞滚落与凹槽卡位 + 移走阻挡自动滑落 + 5 连切自动必杀横斩（篮沿 5 微星）+ 极简三特果光效
+ */
 export class FruitSliceEndlessScene implements Scene {
   readonly name = 'fruitSlice';
   readonly container = new PIXI.Container();
@@ -198,83 +203,106 @@ export class FruitSliceEndlessScene implements Scene {
     Game.safeTop,
   );
 
-  // 分层容器：worldRoot 承载屏震，hud/overlay 保持稳固不动
+  // 分层容器（worldRoot 承接轻微屏震，HUD 与弹窗保持稳固）
   private readonly bgLayer = new PIXI.Container();
   private readonly worldRoot = new PIXI.Container();
-  private readonly rackFrameLayer = new PIXI.Container();
-  private readonly tubeBackLayer = new PIXI.Container();
   private readonly fruitLayer = new PIXI.Container();
-  private readonly boardLayer = new PIXI.Container();
   private readonly pipeStackLayer = new PIXI.Container();
-  private readonly tubeFrontLayer = new PIXI.Container();
-  private readonly alcoveLayer = new PIXI.Container();
+  private readonly cliffLayer = new PIXI.Container();
+  private readonly canyonPropsLayer = new PIXI.Container();
+  private readonly cliffHudLayer = new PIXI.Container();
   private readonly effectLayer = new PIXI.Container();
   private readonly hudLayer = new PIXI.Container();
-  private readonly dockLayer = new PIXI.Container();
   private readonly textEffectLayer = new PIXI.Container();
   private readonly overlayLayer = new PIXI.Container();
 
-  // 背景 & 案板 & 管道主体精灵
+  // 核心实景精灵
   private readonly bgSprite = new PIXI.Sprite();
-  private readonly boardLeftSprite = new PIXI.Sprite();
-  private readonly boardRightSprite = new PIXI.Sprite();
-  private readonly knifeAuraSprite = createSoftWarmAuraSprite(220, 0xffd65c, 0);
-  private readonly pipeKnifeSprite = new PIXI.Sprite();
-  private readonly pipePlugRoot = new PIXI.Container();
-  private readonly pipePlugSprite = new PIXI.Sprite();
-  private readonly pipePlugBadge = new PIXI.Container();
+  private readonly cliffLeftSprite = new PIXI.Sprite();
+  private readonly cliffRightSprite = new PIXI.Sprite();
+  private readonly plankRoot = new PIXI.Container();
+  private readonly plankSprite = new PIXI.Sprite();
+  private readonly plankLabelGroup = new PIXI.Container();
+  private readonly basketAuraSprite = createSoftWarmAuraSprite(210, 0xffd54a, 0);
+  private readonly basketSprite = new PIXI.Sprite();
+  private readonly feverStarsGraphics = new PIXI.Graphics();
 
-  // 顶部 HUD 组件
+  // 顶部极简左上悬浮操控（零大框，远离右上微信胶囊与「更多游戏」）
   private readonly backButtonSprite = new PIXI.Sprite();
-  private readonly coinBar = new CoinBar();
-  private readonly hudTitlePill = new PIXI.Graphics();
-  private readonly hudTitleText = new PIXI.Text('· 果切无尽 · 鲜果开局 ·', {
+  private readonly topCoinRoot = new PIXI.Container();
+  private readonly topCoinText = new PIXI.Text('0', {
     fontFamily: STORYBOOK_FONT_FAMILY,
     fontSize: 22,
-    fill: 0xfffef6,
+    fill: 0xfffdf2,
     fontWeight: '900',
-    stroke: 0x24140a,
-    strokeThickness: 3.5,
+    stroke: 0x3b2210,
+    strokeThickness: 4.5,
     lineJoin: 'round',
   });
-  private scoreLabel!: PIXI.Text;
-  private bestLabel!: PIXI.Text;
-  private readonly progressBarTrack = new PIXI.Graphics();
-  private readonly progressBarFill = new PIXI.Graphics();
-  private readonly progressLeftText = new PIXI.Text('', {
+  private readonly topStageText = new PIXI.Text('果切无尽 · 鲜果开局', {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 17,
+    fontSize: 21,
     fill: 0xfffef6,
     fontWeight: '900',
-    stroke: 0x45220d,
-    strokeThickness: 4,
+    stroke: 0x264b6e,
+    strokeThickness: 5,
     lineJoin: 'round',
   });
-  private readonly progressNextBadge = new PIXI.Container();
 
-  // 左右工坊仪表槽（左：5连切自动必杀充能；右：连切状态 / 特果提示）
-  private readonly feverGaugeGraphics = new PIXI.Graphics();
-  private readonly feverStatusText = new PIXI.Text('满5自动横斩', {
+  // 左草坡零框融景浮雕分数（对标图二「剩余 174」）
+  private readonly scoreTitleText = new PIXI.Text('分数', {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 24,
+    fill: 0xffe45c,
+    fontWeight: '900',
+    stroke: 0x38200c,
+    strokeThickness: 5.5,
+    lineJoin: 'round',
+  });
+  private readonly scoreLabel = new PIXI.Text('0', {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 38,
+    fill: 0xffffff,
+    fontWeight: '900',
+    stroke: 0x2d1b0a,
+    strokeThickness: 6.5,
+    lineJoin: 'round',
+  });
+  private readonly bestLabel = new PIXI.Text('最高 0', {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 18,
+    fill: 0xfff4d0,
+    fontWeight: '900',
+    stroke: 0x38200c,
+    strokeThickness: 4.2,
+    lineJoin: 'round',
+  });
+
+  // 右草坡融景「下个解锁水果暗剪影 + 自下而上着色填充 + XX%」（对标图二右上瓜剪影 0%）
+  private readonly rightProgressRoot = new PIXI.Container();
+  private readonly silhouetteBackSprite = new PIXI.Sprite();
+  private readonly silhouetteFillSprite = new PIXI.Sprite();
+  private silhouetteFillSubTex: PIXI.Texture | null = null;
+  private readonly rightPercentText = new PIXI.Text('0%', {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 26,
+    fill: 0xffffff,
+    fontWeight: '900',
+    stroke: 0x2d1b0a,
+    strokeThickness: 5.5,
+    lineJoin: 'round',
+  });
+  private readonly rightUnlockNameText = new PIXI.Text('', {
     fontFamily: STORYBOOK_FONT_FAMILY,
     fontSize: 16,
-    fill: 0x6b3a16,
+    fill: 0xfff4c8,
     fontWeight: '900',
-  });
-  private readonly comboAlcoveRoot = new PIXI.Container();
-  private readonly comboAlcoveMainText = new PIXI.Text('空隙顺滑', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 22,
-    fill: 0x7a421a,
-    fontWeight: '900',
-  });
-  private readonly comboAlcoveSubText = new PIXI.Text('同果落筒切消', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 15,
-    fill: 0x8f5b34,
-    fontWeight: '800',
+    stroke: 0x38200c,
+    strokeThickness: 3.8,
+    lineJoin: 'round',
   });
 
-  // 底部黄金拇指道具栏
+  // 底部左右大号亮绿立体胶囊道具钮（直接嵌入左右石墙底端，零多余托盘）
   private readonly toolElimRoot = new PIXI.Container();
   private readonly toolShuffleRoot = new PIXI.Container();
   private readonly toolElimSprite = new PIXI.Sprite();
@@ -285,7 +313,7 @@ export class FruitSliceEndlessScene implements Scene {
   private cachedToolSubTextures: { base: PIXI.BaseTexture; elim: PIXI.Texture; shuffle: PIXI.Texture } | null = null;
   private vfxFrames: FruitSliceVfxFrames | null = null;
 
-  // 游戏状态与物理数据
+  // 核心运行态数据
   private readonly fruits: FruitSliceNode[] = [];
   private readonly pipeStack: PipeEntry[] = [];
   private pendingPipeSlots = 0;
@@ -317,13 +345,10 @@ export class FruitSliceEndlessScene implements Scene {
   private maxMilestoneThisRound = 0;
   private lastCoinReward: FruitSliceCoinRewardResult | null = null;
 
-  // 几何与警戒状态
-  private fruitTopY = 0;
-  private fruitBottomY = 0;
-  private initialFruitTopY = 0;
-  private initialFruitBottomY = 0;
-  private boardGeometry: BoardGeometry | null = null;
-  private boardLeftEdge: TextureTopEdge | null = null;
+  // 悬崖几何 & 警戒线
+  private cliffGeometry: CliffGeometry | null = null;
+  private cliffLeftEdge: TextureTopEdge | null = null;
+  private cliffRightEdge: TextureTopEdge | null = null;
   private readonly warningLine = new PIXI.Graphics();
   private readonly gridWarningLine = new PIXI.Graphics();
   private warningPulseT = 0;
@@ -335,13 +360,13 @@ export class FruitSliceEndlessScene implements Scene {
   private warningSfxCooldown = 0;
   private warningSfxActive = false;
 
-  // 手感 Juice：微顿帧 & 屏震 & 环境呼吸计时
+  // 手感 Juice
   private hitStopRemaining = 0;
   private shakeTime = 0;
   private shakeIntensity = 0;
   private ambientClock = 0;
 
-  // 弹窗与引导
+  // 弹窗 & 引导 & Ticker 管理
   private toolHelpOverlay: PIXI.Container | null = null;
   private endOverlay: PIXI.Container | null = null;
   private goalCelebrationQueue: GoalCelebrationJob[] = [];
@@ -374,6 +399,7 @@ export class FruitSliceEndlessScene implements Scene {
     this.refreshLayoutForViewport();
     void this.preloadAssets().then(() => {
       this.refreshFruitToolInventoryBadges();
+      this.refreshTopCoinText();
       if (this.gameOver || (this.fruits.length === 0 && this.pipeStack.length === 0)) {
         this.showStartChoiceOrStartRound('entry');
       } else {
@@ -400,6 +426,10 @@ export class FruitSliceEndlessScene implements Scene {
       try { this.cachedToolSubTextures.elim.destroy(false); } catch (_err) {}
       try { this.cachedToolSubTextures.shuffle.destroy(false); } catch (_err) {}
       this.cachedToolSubTextures = null;
+    }
+    if (this.silhouetteFillSubTex) {
+      try { this.silhouetteFillSubTex.destroy(false); } catch (_err) {}
+      this.silhouetteFillSubTex = null;
     }
     disposeVfxFrames(this.vfxFrames);
     this.vfxFrames = null;
@@ -448,7 +478,6 @@ export class FruitSliceEndlessScene implements Scene {
     this.updateScreenShake(clampedDt);
     this.updateAmbientVisuals(clampedDt);
 
-    // 切果瞬间极短暂顿帧（28ms–48ms）强化刀斩打击感，不卡动画
     if (this.hitStopRemaining > 0) {
       this.hitStopRemaining = Math.max(0, this.hitStopRemaining - clampedDt);
       return;
@@ -456,10 +485,8 @@ export class FruitSliceEndlessScene implements Scene {
 
     this.tutorialGuideOverlay.update(dt);
 
-    // 连切超时自然回落仪表盘展示（保留必杀刀气充能，仅清空连切倍率显示）
     if (this.combo > 0 && Date.now() - this.lastComboAt > FRUIT_SLICE_COMBO_WINDOW_MS + 400) {
       this.combo = 0;
-      this.refreshComboAlcove();
     }
 
     let changed = false;
@@ -471,9 +498,6 @@ export class FruitSliceEndlessScene implements Scene {
     for (let i = 0; i < snapshot.length; i += 1) {
       const node = snapshot[i]!;
       if (node.destroyed) continue;
-      if (node.__wiggleT && node.__wiggleT > 0) {
-        this.updateFruitWiggle(node, clampedDt);
-      }
       if (node.state === 'falling') {
         this.updateFallingFruit(node, clampedDt);
         changed = true;
@@ -504,20 +528,18 @@ export class FruitSliceEndlessScene implements Scene {
     );
   }
 
-  private triggerScreenShake(intensity: number, duration = 0.15): void {
+  private triggerScreenShake(intensity: number, duration = 0.14): void {
     this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
     this.shakeTime = Math.max(this.shakeTime, duration);
   }
 
   private updateAmbientVisuals(dt: number): void {
     const t = this.ambientClock;
-    // 特色鲜果柔和呼吸光环
     for (let i = 0; i < this.fruits.length; i += 1) {
       const aura = this.fruits[i]!.specialAura;
       if (aura && !aura.destroyed) {
-        aura.rotation += dt * 1.1;
-        const pulse = 0.92 + Math.sin(t * 4.2 + i) * 0.1;
-        aura.scale.set(pulse);
+        aura.rotation += dt * 1.15;
+        aura.scale.set(0.94 + Math.sin(t * 4.2 + i) * 0.08);
       }
     }
     for (let i = 0; i < this.pipeStack.length; i += 1) {
@@ -526,78 +548,19 @@ export class FruitSliceEndlessScene implements Scene {
         aura.rotation += dt * 1.4;
       }
     }
-    // 主厨横刀必杀充能光晕随连切数升温
+    // 编织果篮金光随 5 连切必杀蓄力渐亮
     const ratio = this.feverCharge / FRUIT_SLICE_FEVER_CHARGE_MAX;
     if (ratio > 0) {
       const pulse = 0.78 + Math.sin(t * (4 + ratio * 6)) * 0.22;
-      this.knifeAuraSprite.alpha = Math.min(0.92, (0.2 + ratio * 0.65) * pulse);
-      this.knifeAuraSprite.scale.set(0.88 + ratio * 0.36 + Math.sin(t * 5) * 0.04);
+      this.basketAuraSprite.alpha = Math.min(0.88, (0.18 + ratio * 0.65) * pulse);
+      this.basketAuraSprite.scale.set(0.88 + ratio * 0.34);
     } else {
-      this.knifeAuraSprite.alpha = 0;
+      this.basketAuraSprite.alpha = 0;
     }
-  }
-
-  private updateFruitWiggle(node: FruitSliceNode, dt: number): void {
-    const rem = Math.max(0, (node.__wiggleT ?? 0) - dt);
-    node.__wiggleT = rem;
-    const ox = node.__wiggleOriginX ?? node.x;
-    if (rem <= 0) {
-      node.x = ox;
-      node.scale.set(1);
-      node.__wiggleOriginX = undefined;
-      return;
-    }
-    const p = rem / 0.24;
-    node.x = ox + Math.sin(p * Math.PI * 5) * 7 * p;
-    node.scale.set(1 + 0.06 * Math.sin(p * Math.PI), 1 - 0.05 * Math.sin(p * Math.PI));
-  }
-
-  private triggerBlockedWiggle(node: FruitSliceNode, blockers: FruitSliceNode[]): void {
-    if (node.__wiggleOriginX === undefined) {
-      node.__wiggleOriginX = node.x;
-    }
-    node.__wiggleT = 0.24;
-    // 轻震并给下方真实阻挡果一个短暂暖色轮廓脉冲，一眼看懂「需先移走下面腾出空位」
-    for (const blocker of blockers) {
-      if (blocker.destroyed) continue;
-      if (blocker.__wiggleOriginX === undefined) {
-        blocker.__wiggleOriginX = blocker.x;
-      }
-      blocker.__wiggleT = 0.2;
-      this.spawnBlockerHintRing(blocker.x, blocker.y, blocker.radius + 5);
-    }
-  }
-
-  private spawnBlockerHintRing(x: number, y: number, radius: number): void {
-    const ring = new PIXI.Graphics();
-    ring.lineStyle(4, 0xffa834, 0.92);
-    ring.drawCircle(0, 0, radius);
-    ring.position.set(x, y);
-    this.effectLayer.addChild(ring);
-    let elapsed = 0;
-    const dur = 0.34;
-    const tick = (): void => {
-      if (ring.destroyed) {
-        this.removeTransientTicker(tick);
-        return;
-      }
-      elapsed += Game.ticker.deltaMS / 1000;
-      const p = Math.min(1, elapsed / dur);
-      ring.scale.set(1 + p * 0.22);
-      ring.alpha = 1 - p;
-      if (p >= 1) {
-        this.removeTransientTicker(tick);
-        ring.parent?.removeChild(ring);
-        ring.destroy();
-      }
-    };
-    this.addTransientTicker(tick);
   }
 
   private async preloadAssets(): Promise<void> {
-    if (this.loaded) {
-      return;
-    }
+    if (this.loaded) return;
     if (this.loadingPromise) {
       await this.loadingPromise;
       return;
@@ -618,14 +581,15 @@ export class FruitSliceEndlessScene implements Scene {
       ]);
       const sliceIds = FRUIT_CONFIGS.filter((fruit) => FRUIT_SLICE_ID_SET.has(fruit.id));
       await Promise.all([
-        TextureCache.load('fruit_slice_v2_bg', FRUIT_SLICE_V2_ASSETS.bg),
-        TextureCache.load('fruit_slice_v2_chute_left', FRUIT_SLICE_V2_ASSETS.chuteLeft),
-        TextureCache.load('fruit_slice_v2_knife', FRUIT_SLICE_V2_ASSETS.knife),
-        TextureCache.load('fruit_slice_v2_wood_plug', FRUIT_SLICE_V2_ASSETS.woodPlug),
-        TextureCache.load('fruit_slice_v2_tool_buttons', FRUIT_SLICE_V2_ASSETS.toolButtons),
-        TextureCache.load('fruit_slice_v2_vfx_sheet', FRUIT_SLICE_V2_ASSETS.vfxSheet),
-        TextureCache.load('fruit_slice_ui_back_button', FRUIT_SLICE_V2_ASSETS.backButton),
-        TextureCache.load('fruit_slice_ui_tutorial_hand', FRUIT_SLICE_V2_ASSETS.tutorialHand),
+        TextureCache.load('fruit_slice_v3_bg', FRUIT_SLICE_V3_ASSETS.bg),
+        TextureCache.load('fruit_slice_v3_cliff_left', FRUIT_SLICE_V3_ASSETS.cliffLeft),
+        TextureCache.load('fruit_slice_v3_cliff_right', FRUIT_SLICE_V3_ASSETS.cliffRight),
+        TextureCache.load('fruit_slice_v3_basket', FRUIT_SLICE_V3_ASSETS.basket),
+        TextureCache.load('fruit_slice_v3_plank', FRUIT_SLICE_V3_ASSETS.plank),
+        TextureCache.load('fruit_slice_v3_green_btns', FRUIT_SLICE_V3_ASSETS.greenBtns),
+        TextureCache.load('fruit_slice_v2_vfx_sheet', FRUIT_SLICE_V3_ASSETS.vfxSheet),
+        TextureCache.load('fruit_slice_ui_back_button', FRUIT_SLICE_V3_ASSETS.backButton),
+        TextureCache.load('fruit_slice_ui_tutorial_hand', FRUIT_SLICE_V3_ASSETS.tutorialHand),
         TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
         ...FRUIT_SLICE_IDS.map((id) =>
           TextureCache.load(fruitSliceV2TextureKey(id), fruitSliceV2WholePath(id)),
@@ -644,28 +608,43 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private applyUiTextures(): void {
-    const bg = TextureCache.get('fruit_slice_v2_bg');
+    const bg = TextureCache.get('fruit_slice_v3_bg');
     if (bg) {
       this.bgSprite.texture = bg;
       this.layoutBackground();
     }
-    const chuteLeft = TextureCache.get('fruit_slice_v2_chute_left');
-    if (chuteLeft) {
-      this.boardLeftSprite.texture = chuteLeft;
-      this.boardRightSprite.texture = chuteLeft;
-      this.boardLeftEdge = sampleTextureTopEdge(chuteLeft);
+    const cliffL = TextureCache.get('fruit_slice_v3_cliff_left');
+    if (cliffL) {
+      this.cliffLeftSprite.texture = cliffL;
+      this.cliffLeftEdge = sampleTextureTopEdge(cliffL);
     }
-    const toolSheet = TextureCache.get('fruit_slice_v2_tool_buttons');
-    if (toolSheet && toolSheet.width > 4) {
-      if (!this.cachedToolSubTextures || this.cachedToolSubTextures.base !== toolSheet.baseTexture) {
-        this.disposeCachedSubTextures();
-        const tw = toolSheet.width;
-        const th = toolSheet.height;
+    const cliffR = TextureCache.get('fruit_slice_v3_cliff_right');
+    if (cliffR) {
+      this.cliffRightSprite.texture = cliffR;
+      this.cliffRightEdge = sampleTextureTopEdge(cliffR);
+    }
+    const basket = TextureCache.get('fruit_slice_v3_basket');
+    if (basket) {
+      this.basketSprite.texture = basket;
+    }
+    const plank = TextureCache.get('fruit_slice_v3_plank');
+    if (plank) {
+      this.plankSprite.texture = plank;
+    }
+    const btnsSheet = TextureCache.get('fruit_slice_v3_green_btns');
+    if (btnsSheet && btnsSheet.width > 4) {
+      if (!this.cachedToolSubTextures || this.cachedToolSubTextures.base !== btnsSheet.baseTexture) {
+        if (this.cachedToolSubTextures) {
+          try { this.cachedToolSubTextures.elim.destroy(false); } catch (_err) {}
+          try { this.cachedToolSubTextures.shuffle.destroy(false); } catch (_err) {}
+        }
+        const tw = btnsSheet.width;
+        const th = btnsSheet.height;
         const half = Math.floor(tw / 2);
         this.cachedToolSubTextures = {
-          base: toolSheet.baseTexture,
-          elim: new PIXI.Texture(toolSheet.baseTexture, new PIXI.Rectangle(0, 0, half, th)),
-          shuffle: new PIXI.Texture(toolSheet.baseTexture, new PIXI.Rectangle(half, 0, tw - half, th)),
+          base: btnsSheet.baseTexture,
+          elim: new PIXI.Texture(btnsSheet.baseTexture, new PIXI.Rectangle(0, 0, half, th)),
+          shuffle: new PIXI.Texture(btnsSheet.baseTexture, new PIXI.Rectangle(half, 0, tw - half, th)),
         };
       }
       this.toolElimSprite.texture = this.cachedToolSubTextures.elim;
@@ -676,37 +655,23 @@ export class FruitSliceEndlessScene implements Scene {
       disposeVfxFrames(this.vfxFrames);
       this.vfxFrames = sliceVfxSheetFrames(vfxSheet);
     }
-    const knife = TextureCache.get('fruit_slice_v2_knife');
-    if (knife) {
-      this.pipeKnifeSprite.texture = knife;
-    }
-    const plug = TextureCache.get('fruit_slice_v2_wood_plug');
-    if (plug) {
-      this.pipePlugSprite.texture = plug;
-    }
-    const backButton = TextureCache.get('fruit_slice_ui_back_button');
-    if (backButton) {
-      this.backButtonSprite.texture = backButton;
+    const backBtn = TextureCache.get('fruit_slice_ui_back_button');
+    if (backBtn) {
+      this.backButtonSprite.texture = backBtn;
       this.layoutBackButton();
     }
+    this.rebuildTopCoinIcon();
     this.tutorialGuideOverlay.setHandTexture(TextureCache.get('fruit_slice_ui_tutorial_hand'));
-    this.coinBar.refreshIcon();
-    this.coinBar.refresh();
     this.refreshLayoutForViewport();
   }
 
   private build(): void {
     this.layout = computeFruitSliceLayout(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    this.fruitTopY = this.layout.fruitTopY;
-    this.fruitBottomY = this.layout.fruitBottomY;
-    this.initialFruitTopY = this.fruitTopY;
-    this.initialFruitBottomY = this.fruitBottomY;
 
     this.container.addChild(
       this.bgLayer,
       this.worldRoot,
       this.hudLayer,
-      this.dockLayer,
       this.textEffectLayer,
       this.overlayLayer,
     );
@@ -715,322 +680,52 @@ export class FruitSliceEndlessScene implements Scene {
 
     this.fruitLayer.sortableChildren = true;
     this.pipeStackLayer.sortableChildren = true;
+    // 严格层级：水果云 -> 砖井内水果 -> 左右青草石砖悬崖壁（夹住砖井边缘形成真实立体崖壁！）-> 崖底木板与野餐果篮 -> 左右草坡融景字与亮绿钮 -> 刀光爆汁 VFX
     this.worldRoot.addChild(
-      this.rackFrameLayer,
-      this.tubeBackLayer,
       this.fruitLayer,
-      this.boardLayer,
       this.pipeStackLayer,
-      this.tubeFrontLayer,
-      this.alcoveLayer,
+      this.cliffLayer,
+      this.canyonPropsLayer,
+      this.cliffHudLayer,
       this.effectLayer,
       this.warningLine,
       this.gridWarningLine,
     );
 
-    // 左右斜滑道（右板水平镜像复用左板贴图，100% 几何对称）
-    this.boardLeftSprite.anchor.set(1, 1);
-    this.boardRightSprite.anchor.set(1, 1);
-    this.boardLayer.addChild(this.boardLeftSprite, this.boardRightSprite);
+    // 左右手绘青草石砖悬崖
+    this.cliffLeftSprite.anchor.set(0, 1);
+    this.cliffRightSprite.anchor.set(1, 1);
+    this.cliffLayer.addChild(this.cliffLeftSprite, this.cliffRightSprite);
 
-    // 主厨横刀 & 单格精致绳结木塞
-    this.knifeAuraSprite.anchor.set(0.5);
-    this.knifeAuraSprite.blendMode = PIXI.BLEND_MODES.ADD;
-    this.pipeKnifeSprite.anchor.set(0.5);
-    this.pipePlugSprite.anchor.set(0.5);
-    this.pipePlugRoot.eventMode = 'static';
-    this.pipePlugRoot.cursor = 'pointer';
-    this.pipePlugRoot.addChild(this.pipePlugSprite, this.pipePlugBadge);
-    attachStorybookPressScale(this.pipePlugRoot, 1);
-    this.pipePlugRoot.on('pointertap', () => {
+    // 横卡峡谷的原木解锁板 & 底部编织野餐果篮（篮沿自带 5 颗微光必杀星）
+    this.plankSprite.anchor.set(0.5);
+    this.plankRoot.eventMode = 'static';
+    this.plankRoot.cursor = 'pointer';
+    this.plankRoot.addChild(this.plankSprite, this.plankLabelGroup);
+    attachStorybookPressScale(this.plankRoot, 1);
+    this.plankRoot.on('pointertap', () => {
       void this.tryRemovePipeBlockByAd();
     });
-    this.tubeFrontLayer.addChild(this.knifeAuraSprite, this.pipeKnifeSprite, this.pipePlugRoot);
 
-    this.buildHud();
-    this.buildAlcoves();
-    this.buildBottomToolDock();
+    this.basketAuraSprite.anchor.set(0.5);
+    this.basketAuraSprite.blendMode = PIXI.BLEND_MODES.ADD;
+    this.basketSprite.anchor.set(0.5);
+    this.canyonPropsLayer.addChild(
+      this.plankRoot,
+      this.basketAuraSprite,
+      this.basketSprite,
+      this.feverStarsGraphics,
+    );
+
+    this.buildDiegeticHud();
+    this.buildGreenPillToolButtons();
 
     this.overlayLayer.addChild(this.tutorialGuideOverlay);
     this.refreshLayoutForViewport();
   }
 
-  private refreshLayoutForViewport(): void {
-    this.layout = computeFruitSliceLayout(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    this.fruitRadiusById.clear();
-    this.initialFruitTopY = this.layout.fruitTopY;
-    this.initialFruitBottomY = this.layout.fruitBottomY;
-    if (this.fruits.length === 0) {
-      this.fruitTopY = this.initialFruitTopY;
-      this.fruitBottomY = this.initialFruitBottomY;
-    }
-    this.layoutBackground();
-    this.renderRackFrame();
-    this.refreshSlantedBoardLayout();
-    this.renderCrystalTube();
-    this.layoutPipeProps();
-    this.layoutHud();
-    this.renderAlcoves();
-    this.layoutBottomToolDock();
-    this.redrawWarningLine();
-    this.redrawGridWarningLine();
-    this.updateHud();
-  }
-
-  private layoutBackground(): void {
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-    const tex = this.bgSprite.texture;
-    if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 4) {
-      const scale = Math.max(W / tex.width, H / tex.height);
-      this.bgSprite.scale.set(scale);
-      // 顶对齐 y=0，确保手绘雨棚木梁稳稳承托顶栏 HUD，9:16 与 19.5:9 零留边
-      this.bgSprite.position.set(Math.round((W - tex.width * scale) / 2), 0);
-    } else {
-      this.bgSprite.width = W;
-      this.bgSprite.height = H;
-      this.bgSprite.position.set(0, 0);
-    }
-  }
-
-  /** 上半区暖焦糖橡木鲜果备料架（与每日限定棋盘同款材质，底口开放衔接斜滑道） */
-  private renderRackFrame(): void {
-    this.rackFrameLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
-    const L = this.layout;
-    const x = L.rackX;
-    const y = L.rackTop;
-    const w = L.rackW;
-    const h = L.rackBottom - L.rackTop;
-    const r = 24;
-    const rim = 12;
-
-    const g = new PIXI.Graphics();
-    // 柔和草坪投影
-    g.beginFill(0x164a28, 0.24);
-    g.drawRoundedRect(x + 3, y + 7, w, h, r);
-    g.endFill();
-
-    // 暖焦糖橡木外框（底部厚唇 + 主木框 + 深巧克力墨线）
-    g.beginFill(0x8c4b1a, 1);
-    g.lineStyle(4.2, 0x46220e, 1);
-    g.drawRoundedRect(x, y + 3, w, h, r);
-    g.endFill();
-
-    g.beginFill(0xc97b32, 1);
-    g.lineStyle(4.2, 0x46220e, 1);
-    g.drawRoundedRect(x, y, w, h - 4, r);
-    g.endFill();
-
-    // 顶部木缘日光高光
-    g.lineStyle(0);
-    g.beginFill(0xebb063, 0.52);
-    g.drawRoundedRect(x + 16, y + 4, w - 32, 5.5, 3);
-    g.endFill();
-
-    // 内凹清凉浅薄荷亚麻底板（冷底衬暖果，高对比不脏乱）
-    const ix = x + rim;
-    const iy = y + rim;
-    const iw = w - rim * 2;
-    const ih = h - rim * 2 - 2;
-    g.beginFill(0xdbeed7, 1);
-    g.lineStyle(2.8, 0x6b3b18, 1);
-    g.drawRoundedRect(ix, iy, iw, ih, r - 8);
-    g.endFill();
-
-    // 顶部柔和木檐内影
-    g.lineStyle(0);
-    g.beginFill(0x9fc2a0, 0.34);
-    g.drawRoundedRect(ix + 2, iy + 2, iw - 4, 11, 7);
-    g.endFill();
-
-    // 底部保持完整橡木围边衔接左右斜导流板，绝不露出突兀的裸色缺口
-    // 四角铜铆钉小细节
-    const rivets = [
-      [x + 14, y + 14],
-      [x + w - 14, y + 14],
-    ] as const;
-    for (const [rx, ry] of rivets) {
-      g.beginFill(0xf2ca6b, 1);
-      g.lineStyle(1.8, 0x5c3012, 1);
-      g.drawCircle(rx, ry, 4.5);
-      g.endFill();
-    }
-
-    this.rackFrameLayer.addChild(g);
-  }
-
-  /** 中央透明切果玻璃筒：含 8 格真实刻度线、左右橡木立柱、柔和玻璃反光与顶口警戒沿 */
-  private renderCrystalTube(): void {
-    this.tubeBackLayer.removeChildren().forEach((c) => c.destroy({ children: true }));
-    // tubeFrontLayer 保留 knifeAuraSprite / pipeKnifeSprite / pipePlugRoot，仅重绘玻璃高光盖层
-    const existingGlass = this.tubeFrontLayer.getChildByName('tubeGlassOverlay');
-    if (existingGlass) {
-      this.tubeFrontLayer.removeChild(existingGlass);
-      existingGlass.destroy({ children: true });
-    }
-
-    const L = this.layout;
-    const tx = Math.round(L.tubeCenterX - L.tubeW / 2);
-    const ty = L.tubeTopY;
-    const tw = L.tubeW;
-    const th = L.tubeHeight;
-
-    // 1. 筒身背面（透明磨砂玻璃背板 + 8 格容量刻度线）
-    const back = new PIXI.Graphics();
-    // 轻柔落影
-    back.beginFill(0x1b4528, 0.22);
-    back.drawRoundedRect(tx - 6, ty + 6, tw + 12, th + 10, 18);
-    back.endFill();
-
-    // 筒身半透玻璃底色
-    back.beginFill(0xf7fcf4, 0.72);
-    back.lineStyle(3.5, 0x5e3418, 1);
-    back.drawRoundedRect(tx, ty, tw, th, 14);
-    back.endFill();
-
-    // 内部柔和阴影竖条（营造圆筒立体感）
-    back.lineStyle(0);
-    back.beginFill(0xbfd8c4, 0.32);
-    back.drawRoundedRect(tx + 3, ty + 4, 14, th - 8, 6);
-    back.drawRoundedRect(tx + tw - 17, ty + 4, 14, th - 8, 6);
-    back.endFill();
-
-    // 8 格精准刻度线（对应 pipeCapacity = 8，右侧附微弱刻度点）
-    for (let i = 0; i < FRUIT_SLICE_PHYSICS.pipeCapacity; i += 1) {
-      const slotY = L.tubeBottomY - L.pipeFruitRadius - 6 - i * L.pipeSlotStep;
-      if (slotY <= ty + 8 || slotY >= L.tubeBottomY - 6) continue;
-      const isDangerTick = i >= FRUIT_SLICE_PHYSICS.pipeCapacity - 2;
-      back.lineStyle(1.6, isDangerTick ? 0xd95338 : 0x7e9d85, isDangerTick ? 0.55 : 0.4);
-      back.moveTo(tx + 8, slotY);
-      back.lineTo(tx + 22, slotY);
-      back.moveTo(tx + tw - 22, slotY);
-      back.lineTo(tx + tw - 8, slotY);
-    }
-
-    // 顶部红白微警戒刻度环（清晰标示满筒红线位置）
-    back.lineStyle(0);
-    back.beginFill(0xf05848, 0.22);
-    back.drawRoundedRect(tx + 4, ty + 4, tw - 8, 16, 6);
-    back.endFill();
-
-    this.tubeBackLayer.addChild(back);
-
-    // 2. 筒身前景玻璃高光与左右暖木立柱镶边（叠在管道水果之前，产生真实入筒立体感！）
-    const front = new PIXI.Graphics();
-    front.name = 'tubeGlassOverlay';
-    // 左侧玻璃柔光高光带
-    front.beginFill(0xffffff, 0.42);
-    front.drawRoundedRect(tx + 10, ty + 14, 9, th - 28, 4.5);
-    front.endFill();
-    front.beginFill(0xffffff, 0.22);
-    front.drawRoundedRect(tx + 23, ty + 24, 4, th - 56, 2);
-    front.endFill();
-
-    // 左右暖橡木立柱边框
-    front.beginFill(0xb86d2a, 1);
-    front.lineStyle(3, 0x46220e, 1);
-    front.drawRoundedRect(tx - 6, ty - 2, 11, th + 6, 5);
-    front.drawRoundedRect(tx + tw - 5, ty - 2, 11, th + 6, 5);
-    front.endFill();
-
-    // 筒顶金属/木质喇叭口压边（突出筒口引导视觉）
-    front.beginFill(0xd99242, 1);
-    front.lineStyle(3, 0x46220e, 1);
-    front.drawRoundedRect(tx - 10, ty - 6, tw + 20, 12, 6);
-    front.endFill();
-
-    this.tubeFrontLayer.addChildAt(front, 0);
-  }
-
-  private refreshSlantedBoardLayout(): void {
-    const L = this.layout;
-    const tl = this.boardLeftSprite.texture;
-    const boardW = L.chuteW;
-    const boardH = L.chuteHeight;
-    const baseY = L.chuteBaseY;
-
-    if (tl && tl !== PIXI.Texture.EMPTY && tl.width > 2) {
-      const scaleX = boardW / tl.width;
-      const scaleY = boardH / tl.height;
-      // 左板：anchor=(1,1) -> 右下角贴在 (chuteLeftInnerX, baseY)
-      this.boardLeftSprite.scale.set(scaleX, scaleY);
-      this.boardLeftSprite.position.set(L.chuteLeftInnerX + 2, baseY);
-
-      // 右板：水平镜像 scale.x = -scaleX，anchor=(1,1) 时其左内缘恰在 x = chuteRightInnerX!
-      this.boardRightSprite.scale.set(-scaleX, scaleY);
-      this.boardRightSprite.position.set(L.chuteRightInnerX - 2, baseY);
-    }
-
-    const fallbackOuter = L.chuteSurfaceOuterY;
-    const fallbackInner = L.chuteSurfaceInnerY;
-    const sampledOuter = this.computeEdgeWorldY('left', 0.04, boardH, baseY);
-    const sampledInner = this.computeEdgeWorldY('left', 0.96, boardH, baseY);
-
-    this.boardGeometry = {
-      leftOuterX: L.chuteLeftOuterX,
-      leftInnerX: L.chuteLeftInnerX,
-      rightInnerX: L.chuteRightInnerX,
-      rightOuterX: L.chuteRightOuterX,
-      baseY,
-      boardW,
-      boardH,
-      surfaceOuterY: sampledOuter ?? fallbackOuter,
-      surfaceInnerY: sampledInner ?? fallbackInner,
-    };
-  }
-
-  private layoutPipeProps(): void {
-    const L = this.layout;
-    const centerX = L.tubeCenterX;
-
-    // 主厨横刀（刀刃本身朝上，直接等比放大居中展示！）
-    this.knifeAuraSprite.position.set(centerX, L.knifeY - 2);
-    const kTex = this.pipeKnifeSprite.texture;
-    if (kTex && kTex !== PIXI.Texture.EMPTY && kTex.width > 2) {
-      const scale = L.knifeW / kTex.width;
-      this.pipeKnifeSprite.scale.set(scale);
-    }
-    this.pipeKnifeSprite.position.set(centerX, L.knifeY);
-
-    // 单格精致绳结橡木塞 + 下沿小视频解锁徽章
-    const pTex = this.pipePlugSprite.texture;
-    if (pTex && pTex !== PIXI.Texture.EMPTY && pTex.width > 2) {
-      const s = Math.min(L.plugW / pTex.width, L.plugH / pTex.height);
-      this.pipePlugSprite.scale.set(s);
-    }
-    this.pipePlugRoot.position.set(centerX, L.plugCenterY);
-    this.pipePlugRoot.hitArea = new PIXI.Rectangle(-L.plugW * 0.62, -L.plugH * 0.62, L.plugW * 1.24, L.plugH * 1.24);
-    this.pipePlugRoot.visible = !this.pipeBlockRemoved;
-
-    // 精致小胶囊角标（零脏黑遮罩！）
-    this.pipePlugBadge.removeChildren().forEach((c) => c.destroy({ children: true }));
-    const pillW = Math.min(L.tubeW + 8, 114);
-    const pillH = 26;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xff9c24, 1);
-    bg.lineStyle(2.4, 0x4d240b, 1);
-    bg.drawRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
-    bg.endFill();
-    const vid = createStorybookVideoIcon(0.5);
-    vid.position.set(-pillW / 2 + 17, 0);
-    const lbl = new PIXI.Text('解锁+2格', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 14,
-      fill: 0xfffef8,
-      fontWeight: '900',
-      stroke: 0x5c270b,
-      strokeThickness: 3,
-      lineJoin: 'round',
-    });
-    lbl.anchor.set(0, 0.5);
-    lbl.position.set(-pillW / 2 + 30, -0.5);
-    lbl.resolution = 2;
-    this.pipePlugBadge.addChild(bg, vid, lbl);
-    this.pipePlugBadge.position.set(0, L.plugH * 0.42);
-  }
-
-  private buildHud(): void {
-    // 1. 返回按钮
+  private buildDiegeticHud(): void {
+    // 1. 顶部左上极简返回钮 + 纯浮雕金币（彻底零大框、远离右上微信胶囊与「更多游戏」）
     this.backButtonSprite.anchor.set(0.5);
     this.backButtonSprite.eventMode = 'static';
     this.backButtonSprite.cursor = 'pointer';
@@ -1045,444 +740,78 @@ export class FruitSliceEndlessScene implements Scene {
     });
     this.hudLayer.addChild(this.backButtonSprite);
 
-    // 2. 金币条
-    this.coinBar.scale.set(0.86);
-    this.hudLayer.addChild(this.coinBar);
+    this.topCoinText.anchor.set(0, 0.5);
+    this.topCoinText.resolution = 2;
+    this.topCoinRoot.addChild(this.topCoinText);
+    this.hudLayer.addChild(this.topCoinRoot);
 
-    // 3. 避胶囊深森暖木标题胶囊
-    this.hudTitleText.anchor.set(0.5);
-    this.hudTitleText.resolution = 2;
-    this.hudLayer.addChild(this.hudTitlePill, this.hudTitleText);
+    this.topStageText.anchor.set(0.5);
+    this.topStageText.resolution = 2;
+    this.hudLayer.addChild(this.topStageText);
 
-    // 4. 分数 / 最高 暖木双铭牌（在 layoutHud 中绘制与定位）
-    const scorePair = this.createWarmWoodScorePlaque('本局分数', 0xe45a1c);
-    this.scoreLabel = scorePair.value;
-    scorePair.root.name = 'scorePlaque';
-    this.hudLayer.addChild(scorePair.root);
+    // 2. 左草坡零框浮雕分数（直接浮在翠绿草坡上，对标图二「剩余 174」）
+    this.scoreTitleText.anchor.set(0.5);
+    this.scoreTitleText.resolution = 2;
+    this.scoreLabel.anchor.set(0.5);
+    this.scoreLabel.resolution = 2;
+    this.bestLabel.anchor.set(0.5);
+    this.bestLabel.resolution = 2;
+    this.cliffHudLayer.addChild(this.scoreTitleText, this.scoreLabel, this.bestLabel);
 
-    const bestPair = this.createWarmWoodScorePlaque('历史最高', 0x2f7d3a);
-    this.bestLabel = bestPair.value;
-    bestPair.root.name = 'bestPlaque';
-    this.hudLayer.addChild(bestPair.root);
-
-    // 5. 阶段 & 金币里程碑实时进度条
-    this.progressLeftText.anchor.set(0, 0.5);
-    this.progressLeftText.resolution = 2;
-    this.hudLayer.addChild(
-      this.progressBarTrack,
-      this.progressBarFill,
-      this.progressLeftText,
-      this.progressNextBadge,
+    // 3. 右草坡零框融景「下个解锁水果暗剪影 + 自下而上充能 + 百分比」（对标图二右上瓜剪影 0%）
+    this.silhouetteBackSprite.anchor.set(0.5);
+    this.silhouetteBackSprite.tint = 0x173216;
+    this.silhouetteBackSprite.alpha = 0.84;
+    this.silhouetteFillSprite.anchor.set(0.5, 1); // 底对齐，随进度向上增长
+    this.rightPercentText.anchor.set(0.5);
+    this.rightPercentText.resolution = 2;
+    this.rightUnlockNameText.anchor.set(0.5);
+    this.rightUnlockNameText.resolution = 2;
+    this.rightProgressRoot.addChild(
+      this.silhouetteBackSprite,
+      this.silhouetteFillSprite,
+      this.rightPercentText,
+      this.rightUnlockNameText,
     );
+    this.cliffHudLayer.addChild(this.rightProgressRoot);
   }
 
-  private createWarmWoodScorePlaque(label: string, valueColor: number): { root: PIXI.Container; value: PIXI.Text } {
-    const root = new PIXI.Container();
-    const bg = new PIXI.Graphics();
-    bg.name = 'bg';
-    root.addChild(bg);
-
-    const title = new PIXI.Text(label, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 18,
-      fill: 0x6e3b17,
-      fontWeight: '900',
-    });
-    title.name = 'title';
-    title.anchor.set(0, 0.5);
-    title.resolution = 2;
-    root.addChild(title);
-
-    const value = new PIXI.Text('0', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 27,
-      fill: valueColor,
-      fontWeight: '900',
-      stroke: 0xfff8e6,
-      strokeThickness: 4,
-      lineJoin: 'round',
-    });
-    value.name = 'value';
-    value.anchor.set(1, 0.5);
-    value.resolution = 2;
-    root.addChild(value);
-
-    return { root, value };
+  private rebuildTopCoinIcon(): void {
+    const old = this.topCoinRoot.getChildByName('coinIcon');
+    if (old) {
+      this.topCoinRoot.removeChild(old);
+      old.destroy({ children: true });
+    }
+    const icon = createCoinIcon(26);
+    icon.name = 'coinIcon';
+    icon.position.set(0, 0);
+    this.topCoinRoot.addChildAt(icon, 0);
+    this.topCoinText.position.set(22, 0);
+    this.refreshTopCoinText();
   }
 
-  private layoutHud(): void {
-    const L = this.layout;
-    const W = L.width;
-    this.layoutBackButton();
-    this.coinBar.position.set(100, L.hudY);
-    this.coinBar.refresh();
+  private refreshTopCoinText(): void {
+    this.topCoinText.text = String(getCoinBalance());
+  }
 
-    // 标题深森胶囊（精准避让右上微信胶囊与「更多游戏」浮标）
-    this.renderHudTitlePill();
-
-    // 分数 / 最高 暖木双铭牌
-    const drawPlaque = (name: string, cx: number) => {
-      const root = this.hudLayer.getChildByName(name) as PIXI.Container | null;
-      if (!root) return;
-      const w = L.scorePillW;
-      const h = L.scorePillH;
-      root.position.set(cx, L.scoreRowY);
-      const bg = root.getChildByName('bg') as PIXI.Graphics;
-      bg.clear();
-      // 轻投影
-      bg.beginFill(0x1b4528, 0.22);
-      bg.drawRoundedRect(-w / 2 + 1, -h / 2 + 4, w, h, h / 2);
-      bg.endFill();
-      // 暖木外圈
-      bg.beginFill(0xc97b32, 1);
-      bg.lineStyle(3.2, 0x4d250d, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-      bg.endFill();
-      // 暖奶白内嵌槽
-      bg.lineStyle(0);
-      bg.beginFill(0xfff6df, 1);
-      bg.drawRoundedRect(-w / 2 + 5, -h / 2 + 4, w - 10, h - 8, (h - 8) / 2);
-      bg.endFill();
-      // 顶部柔光
-      bg.beginFill(0xffffff, 0.55);
-      bg.drawRoundedRect(-w / 2 + 14, -h / 2 + 6, w - 28, 6, 3);
-      bg.endFill();
-
-      const title = root.getChildByName('title') as PIXI.Text;
-      const value = root.getChildByName('value') as PIXI.Text;
-      title.position.set(-w / 2 + 18, 0);
-      value.position.set(w / 2 - 18, -1);
+  private bumpTopCoin(): void {
+    this.refreshTopCoinText();
+    let t = 0;
+    const tick = (): void => {
+      t += Game.ticker.deltaMS / 1000;
+      const p = Math.min(1, t / 0.28);
+      this.topCoinRoot.scale.set(1 + Math.sin(p * Math.PI) * 0.25);
+      if (p >= 1) {
+        this.topCoinRoot.scale.set(1);
+        this.removeTransientTicker(tick);
+      }
     };
-
-    const plaqueSpread = L.scorePillW * 0.5 + 14;
-    drawPlaque('scorePlaque', W / 2 - plaqueSpread);
-    drawPlaque('bestPlaque', W / 2 + plaqueSpread);
-
-    this.renderMilestoneProgressBar();
+    this.addTransientTicker(tick);
   }
 
-  private renderHudTitlePill(): void {
-    const L = this.layout;
-    const stage = FRUIT_SLICE_STAGES[this.currentStageIndex] ?? FRUIT_SLICE_STAGES[0]!;
-    this.hudTitleText.text = `· 果切无尽 · ${stage.label} ·`;
-    this.hudTitleText.scale.set(1);
-
-    const pillLeft = 248;
-    const capsule = typeof wx !== 'undefined'
-      ? (wx.getMenuButtonBoundingClientRect?.() as { left?: number; top?: number } | undefined)
-      : undefined;
-    const capsuleLeft = capsule?.left ?? 0;
-    const capsuleLeftDesign = capsuleLeft > 0
-      ? Math.floor((capsuleLeft * Game.dpr - Game.stageOffsetX) / Game.scale)
-      : 548;
-    const pillRight = Math.min(548, Math.max(460, capsuleLeftDesign - 14));
-    const maxPillW = Math.max(180, pillRight - pillLeft);
-    const pillCx = Math.round((pillLeft + pillRight) / 2);
-    const pillH = L.compact ? 42 : 46;
-    const desiredW = Math.min(maxPillW, Math.max(210, Math.ceil(this.hudTitleText.width + 36)));
-
-    if (this.hudTitleText.width > desiredW - 24) {
-      this.hudTitleText.scale.set((desiredW - 24) / this.hudTitleText.width);
-    }
-    this.hudTitleText.position.set(pillCx, L.hudY - 1);
-
-    const g = this.hudTitlePill;
-    g.clear();
-    g.beginFill(0x1b3d28, 0.25);
-    g.drawRoundedRect(pillCx - desiredW / 2 + 1, L.hudY - pillH / 2 + 4, desiredW, pillH, pillH / 2);
-    g.endFill();
-    g.beginFill(0x25573a, 0.98);
-    g.lineStyle(3.6, 0x3b2110, 1);
-    g.drawRoundedRect(pillCx - desiredW / 2, L.hudY - pillH / 2, desiredW, pillH, pillH / 2);
-    g.endFill();
-    g.lineStyle(0);
-    g.beginFill(0xffffff, 0.2);
-    g.drawRoundedRect(pillCx - desiredW / 2 + 16, L.hudY - pillH / 2 + 5, desiredW - 32, 8, 4);
-    g.endFill();
-  }
-
-  /** 实时阶段解锁 / 金币档位目标进度条 */
-  private renderMilestoneProgressBar(): void {
-    const L = this.layout;
-    const y = L.progressRowY;
-    const nextStage = FRUIT_SLICE_STAGES[this.currentStageIndex + 1];
-    const prevStageScore = FRUIT_SLICE_STAGES[this.currentStageIndex]?.minScore ?? 0;
-    const nextCoin = nextFruitSliceCoinTier(this.score);
-
-    // 优先展示下一个新水果解锁进度；已全部解锁则展示下一档金币目标
-    const targetScore = nextStage?.minScore ?? nextCoin?.minScore ?? Math.max(15000, this.score);
-    const floorScore = nextStage ? prevStageScore : 0;
-    const denom = Math.max(1, targetScore - floorScore);
-    const ratio = Math.max(0, Math.min(1, (this.score - floorScore) / denom));
-
-    this.progressLeftText.text = `${this.score}/${targetScore}`;
-    this.progressLeftText.position.set(L.progressTrackLeft, y);
-
-    const badgeW = 148;
-    const trackX = L.progressTrackLeft + Math.max(82, Math.ceil(this.progressLeftText.width) + 12);
-    const trackRight = L.progressTrackRight - badgeW - 10;
-    const trackW = Math.max(160, trackRight - trackX);
-    const trackH = L.progressTrackH;
-
-    this.progressBarTrack.clear();
-    this.progressBarTrack.beginFill(0x164a28, 0.22);
-    this.progressBarTrack.drawRoundedRect(trackX, y - trackH / 2 + 3, trackW, trackH, trackH / 2);
-    this.progressBarTrack.endFill();
-    this.progressBarTrack.beginFill(0x3f2312, 0.96);
-    this.progressBarTrack.lineStyle(2.6, 0x261208, 1);
-    this.progressBarTrack.drawRoundedRect(trackX, y - trackH / 2, trackW, trackH, trackH / 2);
-    this.progressBarTrack.endFill();
-
-    this.progressBarFill.clear();
-    if (ratio > 0) {
-      const fillW = Math.max(trackH, Math.round((trackW - 4) * ratio));
-      this.progressBarFill.beginFill(0xffbd2e, 1);
-      this.progressBarFill.drawRoundedRect(trackX + 2, y - trackH / 2 + 2, fillW, trackH - 4, (trackH - 4) / 2);
-      this.progressBarFill.endFill();
-      this.progressBarFill.beginFill(0xfff4a8, 0.85);
-      this.progressBarFill.drawRoundedRect(trackX + 6, y - trackH / 2 + 4, Math.max(8, fillW - 10), 5, 3);
-      this.progressBarFill.endFill();
-    }
-
-    // 右侧目标小徽章（新水果图标预览或金币档位奖励预览）
-    this.progressNextBadge.removeChildren().forEach((c) => c.destroy({ children: true }));
-    const badgeCx = trackRight + 10 + badgeW / 2;
-    this.progressNextBadge.position.set(badgeCx, y);
-    const bBg = new PIXI.Graphics();
-    bBg.beginFill(0xfff5dc, 0.98);
-    bBg.lineStyle(2.4, 0x5c3014, 1);
-    bBg.drawRoundedRect(-badgeW / 2, -14, badgeW, 28, 14);
-    bBg.endFill();
-    this.progressNextBadge.addChild(bBg);
-
-    const previewFruitId = nextStage?.fruitIds[0];
-    if (previewFruitId) {
-      const tex = TextureCache.get(fruitSliceV2TextureKey(previewFruitId));
-      if (tex && tex !== PIXI.Texture.EMPTY) {
-        const sp = new PIXI.Sprite(tex);
-        sp.anchor.set(0.5);
-        sp.scale.set(22 / Math.max(1, Math.max(tex.width, tex.height)));
-        sp.position.set(-badgeW / 2 + 18, 0);
-        this.progressNextBadge.addChild(sp);
-      }
-      const fLabel = FRUIT_MAP[previewFruitId]?.label ?? '新果';
-      const txt = new PIXI.Text(`解锁 ${fLabel}`, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15,
-        fill: 0x703912,
-        fontWeight: '900',
-      });
-      txt.anchor.set(0, 0.5);
-      txt.position.set(-badgeW / 2 + 34, 0);
-      txt.resolution = 2;
-      if (txt.width > badgeW - 42) {
-        txt.scale.set((badgeW - 42) / txt.width);
-      }
-      this.progressNextBadge.addChild(txt);
-    } else if (nextCoin) {
-      const coinIcon = createCoinIcon(18);
-      coinIcon.position.set(-badgeW / 2 + 18, 0);
-      this.progressNextBadge.addChild(coinIcon);
-      const txt = new PIXI.Text(`+${nextCoin.coins}金币`, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15,
-        fill: 0xc95210,
-        fontWeight: '900',
-      });
-      txt.anchor.set(0, 0.5);
-      txt.position.set(-badgeW / 2 + 34, 0);
-      txt.resolution = 2;
-      this.progressNextBadge.addChild(txt);
-    } else {
-      const txt = new PIXI.Text('全果解锁!', {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15,
-        fill: 0x2f7d3a,
-        fontWeight: '900',
-      });
-      txt.anchor.set(0.5);
-      txt.resolution = 2;
-      this.progressNextBadge.addChild(txt);
-    }
-  }
-
-  private layoutBackButton(): void {
-    const tex = this.backButtonSprite.texture;
-    const target = 54;
-    this.backButtonSprite.position.set(50, this.layout.hudY);
-    if (!tex || tex === PIXI.Texture.EMPTY) {
-      return;
-    }
-    const scale = target / Math.max(1, Math.max(tex.width, tex.height));
-    this.backButtonSprite.scale.set(scale);
-    this.backButtonSprite.hitArea = new PIXI.Circle(0, 0, 38 / Math.max(0.01, scale));
-  }
-
-  /** 构建斜滑道下方左右对称工坊铭牌（左：5连切必杀充能；右：连切/特果提示） */
-  private buildAlcoves(): void {
-    this.feverStatusText.anchor.set(0.5);
-    this.feverStatusText.resolution = 2;
-    this.comboAlcoveMainText.anchor.set(0.5);
-    this.comboAlcoveMainText.resolution = 2;
-    this.comboAlcoveSubText.anchor.set(0.5);
-    this.comboAlcoveSubText.resolution = 2;
-    this.comboAlcoveRoot.addChild(this.comboAlcoveMainText, this.comboAlcoveSubText);
-    this.alcoveLayer.addChild(this.feverGaugeGraphics, this.feverStatusText, this.comboAlcoveRoot);
-  }
-
-  private renderAlcoves(): void {
-    const L = this.layout;
-    // 清理旧底板再重绘
-    const oldBg = this.alcoveLayer.getChildByName('alcovePlaqueBg');
-    if (oldBg) {
-      this.alcoveLayer.removeChild(oldBg);
-      oldBg.destroy({ children: true });
-    }
-    const bgWrap = new PIXI.Container();
-    bgWrap.name = 'alcovePlaqueBg';
-
-    const cardW = Math.min(242, L.alcoveW);
-    const cardH = Math.min(102, L.alcoveH - 8);
-
-    // 手绘雕刻暖焦糖木牌（与上方橡木备料架、斜滑道浑然一体，告别突兀白底平面文本框！）
-    const drawCarvedWoodPlaque = (cx: number, cy: number): void => {
-      const g = new PIXI.Graphics();
-      // 柔和草坪投影
-      g.beginFill(0x184727, 0.24);
-      g.drawRoundedRect(cx - cardW / 2 + 2, cy - cardH / 2 + 6, cardW, cardH, 20);
-      g.endFill();
-      // 深焦糖底厚唇
-      g.beginFill(0x8c4b1a, 1);
-      g.lineStyle(3.4, 0x46220e, 1);
-      g.drawRoundedRect(cx - cardW / 2, cy - cardH / 2 + 3, cardW, cardH, 20);
-      g.endFill();
-      // 暖蜜色橡木主体
-      g.beginFill(0xc97b32, 1);
-      g.lineStyle(3.4, 0x46220e, 1);
-      g.drawRoundedRect(cx - cardW / 2, cy - cardH / 2, cardW, cardH - 3, 20);
-      g.endFill();
-      // 暖木顶缘高光
-      g.lineStyle(0);
-      g.beginFill(0xebb063, 0.5);
-      g.drawRoundedRect(cx - cardW / 2 + 14, cy - cardH / 2 + 3.5, cardW - 28, 4.5, 2.2);
-      g.endFill();
-      // 内凹暖蜂蜜木槽（与奶油白说再见，保留极佳文字对比度）
-      g.beginFill(0xf8e9c8, 0.96);
-      g.lineStyle(2.2, 0x733f1a, 0.85);
-      g.drawRoundedRect(cx - cardW / 2 + 8, cy - cardH / 2 + 8, cardW - 16, cardH - 19, 13);
-      g.endFill();
-      // 两侧微小黄铜铆钉
-      for (const sx of [-1, 1] as const) {
-        g.beginFill(0xf2ca6b, 1);
-        g.lineStyle(1.6, 0x5c3012, 1);
-        g.drawCircle(cx + sx * (cardW / 2 - 14), cy - cardH / 2 + 14, 3.2);
-        g.endFill();
-      }
-      bgWrap.addChild(g);
-    };
-
-    drawCarvedWoodPlaque(L.alcoveLeftX, L.alcoveY);
-    drawCarvedWoodPlaque(L.alcoveRightX, L.alcoveY);
-
-    const leftTitle = new PIXI.Text('连切刀气', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 17,
-      fill: 0x6b3814,
-      fontWeight: '900',
-    });
-    leftTitle.anchor.set(0.5);
-    leftTitle.position.set(L.alcoveLeftX, L.alcoveY - cardH * 0.28);
-    leftTitle.resolution = 2;
-    bgWrap.addChild(leftTitle);
-
-    this.alcoveLayer.addChildAt(bgWrap, 0);
-
-    this.feverStatusText.position.set(L.alcoveLeftX, L.alcoveY + cardH * 0.27);
-    this.comboAlcoveRoot.position.set(L.alcoveRightX, L.alcoveY - 2);
-    this.comboAlcoveMainText.position.set(0, -13);
-    this.comboAlcoveSubText.position.set(0, 17);
-
-    this.refreshFeverGauge();
-    this.refreshComboAlcove();
-  }
-
-  private refreshFeverGauge(): void {
-    const L = this.layout;
-    const g = this.feverGaugeGraphics;
-    g.clear();
-    const cx = L.alcoveLeftX;
-    const cy = L.alcoveY + 2;
-    const count = FRUIT_SLICE_FEVER_CHARGE_MAX;
-    const spacing = 34;
-    const startX = cx - ((count - 1) * spacing) / 2;
-
-    for (let i = 0; i < count; i += 1) {
-      const px = startX + i * spacing;
-      const lit = i < this.feverCharge;
-      if (lit) {
-        g.beginFill(0xffd24a, 0.36);
-        g.drawCircle(px, cy, 14);
-        g.endFill();
-      }
-      g.beginFill(lit ? 0xffa61a : 0xdcc7a4, 1);
-      g.lineStyle(2.4, lit ? 0x733208 : 0x8f6b48, 1);
-      g.drawCircle(px, cy, 10.5);
-      g.endFill();
-      if (lit) {
-        g.lineStyle(0);
-        g.beginFill(0xfff8c2, 0.9);
-        g.drawCircle(px - 3, cy - 3, 3.2);
-        g.endFill();
-      }
-    }
-
-    if (this.feverCharge >= FRUIT_SLICE_FEVER_CHARGE_MAX) {
-      this.feverStatusText.text = '必杀横斩蓄满!';
-      this.feverStatusText.style.fill = 0xd9480f;
-    } else if (this.feverCharge >= 3) {
-      this.feverStatusText.text = `再切 ${FRUIT_SLICE_FEVER_CHARGE_MAX - this.feverCharge} 对触发必杀`;
-      this.feverStatusText.style.fill = 0xc95c10;
-    } else {
-      this.feverStatusText.text = '满5自动必杀横斩';
-      this.feverStatusText.style.fill = 0x7a4a24;
-    }
-  }
-
-  private refreshComboAlcove(): void {
-    if (this.combo >= 2) {
-      this.comboAlcoveMainText.text = `x${this.combo} 连切!`;
-      this.comboAlcoveMainText.style.fill = this.combo >= 5 ? 0xe03d14 : 0xe86e14;
-      const bonus = Math.min(
-        FRUIT_SLICE_COMBO_BONUS_MAX,
-        Math.max(0, this.combo - 1) * FRUIT_SLICE_COMBO_BONUS_STEP,
-      );
-      this.comboAlcoveSubText.text = `连切加分 +${bonus}`;
-      this.comboAlcoveSubText.style.fill = 0xa34212;
-      return;
-    }
-    if (this.score >= FRUIT_SLICE_SPECIAL_META.ice.unlockScore) {
-      this.comboAlcoveMainText.text = '三特果已解锁';
-      this.comboAlcoveMainText.style.fill = 0x2c7840;
-      this.comboAlcoveSubText.text = '鎏金 · 爆汁 · 冰爽';
-      this.comboAlcoveSubText.style.fill = 0x7d4c24;
-    } else if (this.score >= FRUIT_SLICE_SPECIAL_META.gold.unlockScore) {
-      this.comboAlcoveMainText.text = '特色鲜果登场';
-      this.comboAlcoveMainText.style.fill = 0xc96c14;
-      this.comboAlcoveSubText.text = this.score >= FRUIT_SLICE_SPECIAL_META.bomb.unlockScore
-        ? '鎏金双倍 · 爆汁炸邻'
-        : '鎏金果双倍分+金币';
-      this.comboAlcoveSubText.style.fill = 0x7d4c24;
-    } else {
-      this.comboAlcoveMainText.text = '空隙顺滑下落';
-      this.comboAlcoveMainText.style.fill = 0x6b3a16;
-      this.comboAlcoveSubText.text = '先移阻挡 · 同果切消';
-      this.comboAlcoveSubText.style.fill = 0x8c5a32;
-    }
-  }
-
-  /** 底部黄金拇指道具栏（与每日限定同款 3D 蓝釉大按钮，有库存一键直用！） */
-  private buildBottomToolDock(): void {
-    const setupTool = (
+  /** 底部左右两颗大号亮绿立体胶囊道具钮（直接落在左右石墙草丛上，复刻图二消除/打乱） */
+  private buildGreenPillToolButtons(): void {
+    const setup = (
       root: PIXI.Container,
       sprite: PIXI.Sprite,
       kind: FruitSliceToolKind,
@@ -1494,11 +823,11 @@ export class FruitSliceEndlessScene implements Scene {
 
       const txt = new PIXI.Text(label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 20,
-        fill: 0xfffef8,
+        fontSize: 24,
+        fill: 0xffffff,
         fontWeight: '900',
-        stroke: 0x3b200e,
-        strokeThickness: 4.5,
+        stroke: 0x1c5c14,
+        strokeThickness: 5.5,
         lineJoin: 'round',
       });
       txt.name = 'toolLabel';
@@ -1506,7 +835,7 @@ export class FruitSliceEndlessScene implements Scene {
       txt.resolution = 2;
       root.addChild(txt);
 
-      // 库存红标
+      // 库存角标（红底白字，有库存一键秒放！）
       const badge = new PIXI.Container();
       badge.eventMode = 'none';
       const bBg = new PIXI.Graphics();
@@ -1532,11 +861,11 @@ export class FruitSliceEndlessScene implements Scene {
       const vidWrap = new PIXI.Container();
       vidWrap.eventMode = 'none';
       const vPill = new PIXI.Graphics();
-      vPill.beginFill(0xff9a1f, 1);
+      vPill.beginFill(0xff9b21, 1);
       vPill.lineStyle(2.4, 0x4b220c, 1);
-      vPill.drawCircle(0, 0, 16);
+      vPill.drawCircle(0, 0, 15);
       vPill.endFill();
-      const vid = createStorybookVideoIcon(0.52);
+      const vid = createStorybookVideoIcon(0.48);
       vidWrap.addChild(vPill, vid);
       this.fruitToolVideoIcons[idx] = vidWrap;
       root.addChild(vidWrap);
@@ -1553,64 +882,269 @@ export class FruitSliceEndlessScene implements Scene {
         AudioManager.playButtonSound();
         this.onToolButtonTap(kind);
       });
-      this.dockLayer.addChild(root);
+      this.cliffHudLayer.addChild(root);
     };
 
-    setupTool(this.toolElimRoot, this.toolElimSprite, 'eliminate', '切消', 0);
-    setupTool(this.toolShuffleRoot, this.toolShuffleSprite, 'shuffle', '打乱', 1);
+    setup(this.toolElimRoot, this.toolElimSprite, 'eliminate', '切消', 0);
+    setup(this.toolShuffleRoot, this.toolShuffleSprite, 'shuffle', '打乱', 1);
   }
 
-  private layoutBottomToolDock(): void {
-    const L = this.layout;
-    // 底部雕刻暖木双钮托盘（收紧宽度消除中间空档，呼应全游暖木手绘语言）
-    const oldBg = this.dockLayer.getChildByName('dockTrayBg');
-    if (oldBg) {
-      this.dockLayer.removeChild(oldBg);
-      oldBg.destroy({ children: true });
-    }
-    const dockW = L.compact ? 336 : 368;
-    const dockH = L.dockHeight;
-    const dockBg = new PIXI.Graphics();
-    dockBg.name = 'dockTrayBg';
-    dockBg.beginFill(0x184727, 0.28);
-    dockBg.drawRoundedRect(-dockW / 2 + 2, -dockH / 2 + 6, dockW, dockH, dockH / 2);
-    dockBg.endFill();
-    dockBg.beginFill(0x8c4b1a, 1);
-    dockBg.lineStyle(3.6, 0x46220e, 1);
-    dockBg.drawRoundedRect(-dockW / 2, -dockH / 2 + 3, dockW, dockH, dockH / 2);
-    dockBg.endFill();
-    dockBg.beginFill(0xc97b32, 1);
-    dockBg.lineStyle(3.6, 0x46220e, 1);
-    dockBg.drawRoundedRect(-dockW / 2, -dockH / 2, dockW, dockH - 3, dockH / 2);
-    dockBg.endFill();
-    dockBg.lineStyle(0);
-    dockBg.beginFill(0xf8e9c8, 0.94);
-    dockBg.drawRoundedRect(-dockW / 2 + 8, -dockH / 2 + 7, dockW - 16, dockH - 18, (dockH - 18) / 2);
-    dockBg.endFill();
-    dockBg.position.set(L.tubeCenterX, L.dockCenterY);
-    this.dockLayer.addChildAt(dockBg, 0);
+  private refreshLayoutForViewport(): void {
+    this.layout = computeFruitSliceLayout(Game.logicWidth, Game.logicHeight, Game.safeTop);
+    this.fruitRadiusById.clear();
+    this.layoutBackground();
+    this.layoutCliffs();
+    this.layoutCanyonProps();
+    this.layoutHud();
+    this.layoutToolButtons();
+    this.redrawWarningLine();
+    this.redrawGridWarningLine();
+    this.updateHud();
+  }
 
-    const size = L.toolBtnSize;
-    const placeBtn = (root: PIXI.Container, sp: PIXI.Sprite, x: number, idx: number) => {
-      root.position.set(x, L.dockCenterY - 2);
-      root.hitArea = new PIXI.Rectangle(-size * 0.62, -size * 0.62, size * 1.24, size * 1.24);
+  private layoutBackground(): void {
+    const W = Game.logicWidth;
+    const H = Game.logicHeight;
+    // 兼容 9:16 宽屏 letterbox（stageOffsetX > 0）：向外出血铺满整个物理屏幕，彻底消灭左右米色竖边！
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 6;
+    const fullW = W + bleedX * 2;
+    const tex = this.bgSprite.texture;
+    if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 4) {
+      const scale = Math.max(fullW / tex.width, H / tex.height);
+      this.bgSprite.scale.set(scale);
+      this.bgSprite.position.set(
+        Math.round((W - tex.width * scale) / 2),
+        Math.round(H - tex.height * scale),
+      );
+    } else {
+      this.bgSprite.width = fullW;
+      this.bgSprite.height = H;
+      this.bgSprite.position.set(-bleedX, 0);
+    }
+  }
+
+  private layoutCliffs(): void {
+    const L = this.layout;
+    const W = L.width;
+    const H = L.height;
+    const tl = this.cliffLeftSprite.texture;
+    const tr = this.cliffRightSprite.texture;
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 4;
+
+    // 外缘同步向左/右屏幕外出血（9:16 全宽石砖直抵屏边，内缘精准贴合峡谷口）
+    const leftW = L.leftCliffW + bleedX + 2;
+    const rightW = L.rightCliffW + bleedX + 2;
+    const cliffH = L.cliffHeight + 6;
+
+    if (tl && tl !== PIXI.Texture.EMPTY && tl.width > 2) {
+      this.cliffLeftSprite.width = leftW;
+      this.cliffLeftSprite.height = cliffH;
+      this.cliffLeftSprite.position.set(-bleedX, H + 4);
+    }
+    if (tr && tr !== PIXI.Texture.EMPTY && tr.width > 2) {
+      this.cliffRightSprite.width = rightW;
+      this.cliffRightSprite.height = cliffH;
+      this.cliffRightSprite.position.set(W + bleedX, H + 4);
+    }
+
+    const sampledOuterL = this.computeEdgeWorldY('left', 0.05, cliffH, H + 4);
+    const sampledInnerL = this.computeEdgeWorldY('left', 0.94, cliffH, H + 4);
+    const sampledInnerR = this.computeEdgeWorldY('right', 0.94, cliffH, H + 4);
+    const surfaceInnerY = sampledInnerL !== null && sampledInnerR !== null
+      ? Math.min(sampledInnerL, sampledInnerR)
+      : (sampledInnerL ?? sampledInnerR ?? L.cliffInnerTopY);
+
+    this.cliffGeometry = {
+      leftOuterX: -bleedX,
+      leftInnerX: L.leftCliffInnerX,
+      rightInnerX: L.rightCliffInnerX,
+      rightOuterX: W + bleedX,
+      baseY: H + 4,
+      leftW,
+      rightW,
+      cliffH,
+      surfaceOuterY: sampledOuterL ?? L.cliffOuterTopY,
+      surfaceInnerY,
+    };
+  }
+
+  private layoutCanyonProps(): void {
+    const L = this.layout;
+    const cx = L.canyonCenterX;
+
+    // 1. 横卡峡谷下段的原木解锁板
+    const pTex = this.plankSprite.texture;
+    if (pTex && pTex !== PIXI.Texture.EMPTY && pTex.width > 2) {
+      this.plankSprite.width = L.plankW;
+      this.plankSprite.height = L.plankH;
+    }
+    this.plankRoot.position.set(cx, L.plankCenterY);
+    this.plankRoot.hitArea = new PIXI.Rectangle(-L.plankW * 0.6, -L.plankH * 0.65, L.plankW * 1.2, L.plankH * 1.3);
+    this.plankRoot.visible = !this.pipeBlockRemoved;
+
+    this.plankLabelGroup.removeChildren().forEach((c) => c.destroy({ children: true }));
+    const vid = createStorybookVideoIcon(0.62);
+    vid.position.set(-34, 0);
+    const txt = new PIXI.Text('解锁', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0xfffdf2,
+      fontWeight: '900',
+      stroke: 0x3b1a08,
+      strokeThickness: 4.5,
+      lineJoin: 'round',
+    });
+    txt.anchor.set(0, 0.5);
+    txt.position.set(-14, -1);
+    txt.resolution = 2;
+    this.plankLabelGroup.addChild(vid, txt);
+
+    // 2. 峡谷最底端编织野餐果篮 + 篮沿 5 颗极简金光必杀星
+    this.basketAuraSprite.position.set(cx, L.basketCenterY - 8);
+    const bTex = this.basketSprite.texture;
+    if (bTex && bTex !== PIXI.Texture.EMPTY && bTex.width > 2) {
+      const ar = bTex.width / bTex.height;
+      this.basketSprite.width = L.basketW;
+      this.basketSprite.height = L.basketW / Math.max(0.2, ar);
+    }
+    this.basketSprite.position.set(cx, L.basketCenterY);
+    this.renderBasketFeverStars();
+  }
+
+  /** 在编织果篮前沿轻盈点缀 5 颗微光必杀充能星（零文本框，连切满 5 自动挥出必杀月牙横斩！） */
+  private renderBasketFeverStars(): void {
+    const L = this.layout;
+    const g = this.feverStarsGraphics;
+    g.clear();
+    const count = FRUIT_SLICE_FEVER_CHARGE_MAX;
+    const spacing = 24;
+    const startX = L.canyonCenterX - ((count - 1) * spacing) / 2;
+    const baseY = L.basketCenterY + 2;
+
+    for (let i = 0; i < count; i += 1) {
+      const sx = startX + i * spacing;
+      const sy = baseY + Math.abs(i - 2) * 2.2;
+      const lit = i < this.feverCharge;
+      if (lit) {
+        g.beginFill(0xffe14a, 0.42);
+        g.drawCircle(sx, sy, 10.5);
+        g.endFill();
+      }
+      g.beginFill(lit ? 0xffd738 : 0x5c361a, lit ? 1 : 0.55);
+      g.lineStyle(1.8, lit ? 0x6b2c06 : 0x3b1e0a, 0.9);
+      const rOut = lit ? 7.5 : 5.5;
+      const rIn = rOut * 0.44;
+      for (let p = 0; p < 10; p += 1) {
+        const a = -Math.PI / 2 + (p * Math.PI) / 5;
+        const r = p % 2 === 0 ? rOut : rIn;
+        const px = sx + Math.cos(a) * r;
+        const py = sy + Math.sin(a) * r;
+        if (p === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.closePath();
+      g.endFill();
+    }
+  }
+
+  private layoutHud(): void {
+    const L = this.layout;
+    this.layoutBackButton();
+    this.topCoinRoot.position.set(L.coinX, L.coinY);
+    this.topStageText.position.set(L.stageBadgeX, L.stageBadgeY);
+
+    // 左草坡零框浮雕分数
+    this.scoreTitleText.position.set(L.leftHudX, L.leftHudY - 22);
+    this.scoreLabel.position.set(L.leftHudX, L.leftHudY + 14);
+    this.bestLabel.position.set(L.leftHudX, L.leftHudY + 48);
+
+    // 右草坡暗水果剪影 + 百分比
+    this.rightProgressRoot.position.set(L.rightHudX, L.rightHudY + 6);
+    this.rightPercentText.position.set(0, 44);
+    this.rightUnlockNameText.position.set(0, 70);
+  }
+
+  private layoutBackButton(): void {
+    const L = this.layout;
+    const tex = this.backButtonSprite.texture;
+    this.backButtonSprite.position.set(L.backBtnX, L.backBtnY);
+    if (!tex || tex === PIXI.Texture.EMPTY) return;
+    const scale = 48 / Math.max(1, Math.max(tex.width, tex.height));
+    this.backButtonSprite.scale.set(scale);
+    this.backButtonSprite.hitArea = new PIXI.Circle(0, 0, 36 / Math.max(0.01, scale));
+  }
+
+  private layoutToolButtons(): void {
+    const L = this.layout;
+    const place = (root: PIXI.Container, sp: PIXI.Sprite, x: number, idx: number) => {
+      root.position.set(x, L.toolBtnY);
+      root.hitArea = new PIXI.Rectangle(-L.toolBtnW * 0.56, -L.toolBtnH * 0.62, L.toolBtnW * 1.12, L.toolBtnH * 1.24);
       if (sp.texture && sp.texture !== PIXI.Texture.EMPTY && sp.texture.width > 2) {
-        const s = size / Math.max(sp.texture.width, sp.texture.height);
+        const s = Math.min(L.toolBtnW / sp.texture.width, (L.toolBtnH * 1.26) / sp.texture.height);
         sp.scale.set(s);
       }
       const lbl = root.getChildByName('toolLabel') as PIXI.Text | null;
       if (lbl) {
-        lbl.position.set(0, size * 0.28);
+        lbl.position.set(0, L.toolBtnH * 0.22);
       }
       const badge = this.fruitToolBadges[idx];
-      if (badge) badge.position.set(size * 0.38, -size * 0.38);
+      if (badge) badge.position.set(L.toolBtnW * 0.38, -L.toolBtnH * 0.26);
       const vid = this.fruitToolVideoIcons[idx];
-      if (vid) vid.position.set(size * 0.38, -size * 0.38);
+      if (vid) vid.position.set(L.toolBtnW * 0.38, -L.toolBtnH * 0.26);
     };
-
-    placeBtn(this.toolElimRoot, this.toolElimSprite, L.toolElimX, 0);
-    placeBtn(this.toolShuffleRoot, this.toolShuffleSprite, L.toolShuffleX, 1);
+    place(this.toolElimRoot, this.toolElimSprite, L.toolElimX, 0);
+    place(this.toolShuffleRoot, this.toolShuffleSprite, L.toolShuffleX, 1);
     this.refreshFruitToolInventoryBadges();
+  }
+
+  /** 更新右草坡「下一解锁水果暗剪影自下而上液体着色 + 百分比」（纯 UV 裁切，零 Mask 开销） */
+  private refreshRightSilhouetteProgress(): void {
+    const nextStage = FRUIT_SLICE_STAGES[this.currentStageIndex + 1];
+    const prevScore = FRUIT_SLICE_STAGES[this.currentStageIndex]?.minScore ?? 0;
+    const nextCoin = nextFruitSliceCoinTier(this.score);
+
+    const targetScore = nextStage?.minScore ?? nextCoin?.minScore ?? Math.max(15000, this.score);
+    const floorScore = nextStage ? prevScore : 0;
+    const ratio = Math.max(0, Math.min(1, (this.score - floorScore) / Math.max(1, targetScore - floorScore)));
+    const pct = Math.min(99, Math.floor(ratio * 100));
+
+    this.rightPercentText.text = nextStage || nextCoin ? `${pct}%` : 'MAX';
+    const previewFruitId = nextStage?.fruitIds[0] ?? 'watermelon';
+    this.rightUnlockNameText.text = nextStage
+      ? `解锁${FRUIT_MAP[previewFruitId]?.label ?? '新果'}`
+      : (nextCoin ? `+${nextCoin.coins}金币` : '全图鉴解锁');
+
+    const tex = TextureCache.get(fruitSliceV2TextureKey(previewFruitId));
+    if (!tex || tex === PIXI.Texture.EMPTY || tex.width < 4) return;
+
+    const targetSize = this.layout.compact ? 58 : 66;
+    const scale = targetSize / Math.max(1, Math.max(tex.width, tex.height));
+    const displayH = tex.height * scale;
+
+    this.silhouetteBackSprite.texture = tex;
+    this.silhouetteBackSprite.scale.set(scale);
+    this.silhouetteBackSprite.position.set(0, -4);
+
+    if (this.silhouetteFillSubTex) {
+      try { this.silhouetteFillSubTex.destroy(false); } catch (_err) {}
+      this.silhouetteFillSubTex = null;
+    }
+
+    if (ratio > 0.02) {
+      const f = tex.frame;
+      const visH = Math.max(2, Math.round(f.height * ratio));
+      const cutTop = f.height - visH;
+      this.silhouetteFillSubTex = new PIXI.Texture(
+        tex.baseTexture,
+        new PIXI.Rectangle(f.x, f.y + cutTop, f.width, visH),
+      );
+      this.silhouetteFillSprite.texture = this.silhouetteFillSubTex;
+      this.silhouetteFillSprite.scale.set(scale);
+      this.silhouetteFillSprite.position.set(0, -4 + displayH * 0.5);
+      this.silhouetteFillSprite.visible = true;
+    } else {
+      this.silhouetteFillSprite.visible = false;
+    }
   }
 
   private refreshFruitToolInventoryBadges(): void {
@@ -1630,18 +1164,14 @@ export class FruitSliceEndlessScene implements Scene {
     }
   }
 
-  /** 库存 > 0 直接一键秒放（零弹窗打断）；零库存或满次才弹暖木 9-Slice 获取窗 */
+  /** 库存 > 0 直接一键释放，零库存弹统一暖木 9-Slice 获取窗 */
   private onToolButtonTap(kind: FruitSliceToolKind): void {
-    if (this.gameOver || this.toolRewardedAdBusy) {
-      return;
-    }
+    if (this.gameOver || this.toolRewardedAdBusy) return;
     if (this.isFruitSliceToolLimitReached(kind)) {
-      this.spawnCenterBanner(`本局${kind === 'eliminate' ? '切消' : '打乱'}已达 ${FRUIT_SLICE_TOOL_ROUND_LIMIT} 次上限`);
+      this.spawnCenterBanner(`本局${kind === 'eliminate' ? '切消' : '打乱'}已用完`);
       return;
     }
-    if (!this.canApplyFruitSliceTool(kind)) {
-      return;
-    }
+    if (!this.canApplyFruitSliceTool(kind)) return;
     const owned = getFruitSliceToolCount(kind);
     if (owned > 0) {
       const res = consumeFruitSliceTool(kind);
@@ -1656,28 +1186,27 @@ export class FruitSliceEndlessScene implements Scene {
 
   private showToolHelpPanel(kind: FruitSliceToolKind): void {
     this.hideToolHelpPanel();
-    const title = kind === 'eliminate' ? '切消道具' : '打乱道具';
+    const title = kind === 'eliminate' ? '切消炸弹' : '打乱重排';
     const descText = kind === 'eliminate'
-      ? '直接斩碎切果筒最顶端的阻挡孤果\n（若架上有同果则一并清掉，本刀不计分）'
-      : '用旋风重新排布架上鲜果，\n并为你留出与筒顶可凑对的新机会！';
+      ? '直接爆破峡谷槽最顶端的阻挡水果\n（若天空有同类鲜果也会一并消除）'
+      : '重新洗匀天空所有鲜果分布，\n并保底留出与峡谷顶果可配对的机会！';
     const used = this.getFruitSliceToolUseCount(kind);
     const limitReached = this.isFruitSliceToolLimitReached(kind);
 
-    const { root, panel } = createStorybookModalShell(title, 496, 404, () => {
+    const { root, panel } = createStorybookModalShell(title, 492, 400, () => {
       AudioManager.playButtonSound();
       this.hideToolHelpPanel();
     }, true);
 
-    const card = createParchmentCard(410, 150);
+    const card = createParchmentCard(406, 146);
     card.position.set(0, -68);
     panel.addChild(card);
 
-    // 道具图标预览
     const iconTex = kind === 'eliminate' ? this.toolElimSprite.texture : this.toolShuffleSprite.texture;
     if (iconTex && iconTex !== PIXI.Texture.EMPTY) {
       const icon = new PIXI.Sprite(iconTex);
       icon.anchor.set(0.5);
-      icon.scale.set(66 / Math.max(1, Math.max(iconTex.width, iconTex.height)));
+      icon.scale.set(92 / Math.max(1, iconTex.width));
       icon.position.set(0, -104);
       panel.addChild(icon);
     }
@@ -1690,7 +1219,7 @@ export class FruitSliceEndlessScene implements Scene {
       align: 'center',
       lineHeight: 28,
       wordWrap: true,
-      wordWrapWidth: 368,
+      wordWrapWidth: 360,
     });
     desc.anchor.set(0.5);
     desc.position.set(0, -34);
@@ -1718,7 +1247,7 @@ export class FruitSliceEndlessScene implements Scene {
       fontWeight: '900',
     });
     usage.anchor.set(0.5);
-    usage.position.set(0, 136);
+    usage.position.set(0, 134);
     usage.resolution = 2;
     panel.addChild(usage);
 
@@ -1737,9 +1266,7 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private async confirmToolByAd(kind: FruitSliceToolKind): Promise<void> {
-    if (this.toolRewardedAdBusy || this.isFruitSliceToolLimitReached(kind) || !this.canApplyFruitSliceTool(kind)) {
-      return;
-    }
+    if (this.toolRewardedAdBusy || this.isFruitSliceToolLimitReached(kind) || !this.canApplyFruitSliceTool(kind)) return;
     this.toolRewardedAdBusy = true;
     try {
       const result = await showRewardedAd({
@@ -1747,9 +1274,7 @@ export class FruitSliceEndlessScene implements Scene {
         extra: { score: this.score },
       }, FRUIT_SLICE_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
-        if (this.isFruitSliceToolLimitReached(kind) || !this.canApplyFruitSliceTool(kind)) {
-          return;
-        }
+        if (this.isFruitSliceToolLimitReached(kind) || !this.canApplyFruitSliceTool(kind)) return;
         this.hideToolHelpPanel();
         this.applyFruitSliceTool(kind);
       } else if (result === 'skipped') {
@@ -1774,7 +1299,7 @@ export class FruitSliceEndlessScene implements Scene {
     if (this.gameOver) return false;
     if (kind === 'eliminate') {
       if (this.pipeStack.length === 0) {
-        this.spawnCenterBanner('切果筒现在是空的哦');
+        this.spawnCenterBanner('峡谷槽目前为空');
         return false;
       }
       return true;
@@ -1804,9 +1329,7 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private async tryRemovePipeBlockByAd(): Promise<void> {
-    if (this.gameOver || this.pipeBlockRemoved || this.pipeBlockAdBusy) {
-      return;
-    }
+    if (this.gameOver || this.pipeBlockRemoved || this.pipeBlockAdBusy) return;
     this.pipeBlockAdBusy = true;
     try {
       const result = await showRewardedAd({
@@ -1815,13 +1338,13 @@ export class FruitSliceEndlessScene implements Scene {
       }, FRUIT_SLICE_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
         this.pipeBlockRemoved = true;
-        this.pipePlugRoot.visible = false;
-        this.spawnShockwave(this.layout.tubeCenterX, this.layout.plugCenterY, 0xffd76a, 24, 128, 0.45);
+        this.plankRoot.visible = false;
+        this.spawnShockwave(this.layout.canyonCenterX, this.layout.plankCenterY, 0xffd76a, 24, 136, 0.45);
         this.relayoutPipeStackAfterBlockChange();
-        this.spawnCenterBanner('木塞解锁 · 筒容 +2 格!');
+        this.spawnCenterBanner('木板已抽走 · 槽深 +2 格!');
         AudioManager.playBadgeUnlockSound();
       } else {
-        this.spawnCenterBanner('看完视频即可移除木塞');
+        this.spawnCenterBanner('看完视频即可移除木板');
       }
     } finally {
       this.pipeBlockAdBusy = false;
@@ -1839,7 +1362,7 @@ export class FruitSliceEndlessScene implements Scene {
         rotation: entry.node.__pipeSlot?.rotation ?? entry.node.rotation,
       };
       let elapsed = 0;
-      const dur = 0.22;
+      const dur = 0.24;
       const tick = (): void => {
         if (entry.node.destroyed) {
           this.removeTransientTicker(tick);
@@ -1849,20 +1372,21 @@ export class FruitSliceEndlessScene implements Scene {
         const p = Math.min(1, elapsed / dur);
         const e = 1 - Math.pow(1 - p, 3);
         entry.node.y = startY + (targetY - startY) * e;
-        if (p >= 1) {
-          this.removeTransientTicker(tick);
-        }
+        if (p >= 1) this.removeTransientTicker(tick);
       };
       this.addTransientTicker(tick);
     }
   }
 
-  /** 警戒线：精准落在透明玻璃筒口红沿处 */
+  private warningLineY(): number {
+    return (this.cliffGeometry?.surfaceInnerY ?? this.layout.cliffInnerTopY) - 10;
+  }
+
   private redrawWarningLine(): void {
     const L = this.layout;
     const lineY = this.warningLineY();
-    const x0 = L.tubeCenterX - L.tubeW * 0.52;
-    const w = L.tubeW * 1.04;
+    const x0 = L.leftCliffInnerX - 6;
+    const w = L.canyonW + 12;
     const g = this.warningLine;
     g.clear();
     g.beginFill(0xff3a3a, 0.26);
@@ -1871,9 +1395,9 @@ export class FruitSliceEndlessScene implements Scene {
     g.beginFill(0xff3a3a, 1);
     g.drawRoundedRect(x0, lineY - 2.5, w, 5, 2.5);
     g.endFill();
-    let x = x0 + 6;
-    while (x + 10 < x0 + w - 6) {
-      g.beginFill(0xffffff, 0.88);
+    let x = x0 + 8;
+    while (x + 10 < x0 + w - 8) {
+      g.beginFill(0xffffff, 0.9);
       g.drawRoundedRect(x, lineY - 1.5, 10, 3, 1.5);
       g.endFill();
       x += 18;
@@ -1881,22 +1405,17 @@ export class FruitSliceEndlessScene implements Scene {
     g.alpha = 0;
   }
 
-  private warningLineY(): number {
-    return this.layout.tubeTopY + 12;
-  }
-
   private gridWarningLineY(): number {
-    return this.layout.rackBottom + 24;
+    return (this.cliffGeometry?.surfaceOuterY ?? this.layout.cliffOuterTopY) + 8;
   }
 
   private redrawGridWarningLine(): void {
-    const L = this.layout;
     const y = this.gridWarningLineY();
-    const x0 = L.rackX + 14;
-    const w = L.rackW - 28;
+    const x0 = 24;
+    const w = Game.logicWidth - 48;
     const g = this.gridWarningLine;
     g.clear();
-    g.beginFill(0xff3a3a, 0.18);
+    g.beginFill(0xff3a3a, 0.2);
     g.drawRoundedRect(x0, y - 6, w, 12, 6);
     g.endFill();
     g.beginFill(0xff3a3a, 0.92);
@@ -1921,7 +1440,7 @@ export class FruitSliceEndlessScene implements Scene {
     }
     const distPipe = pipeTop - lineY;
     const pipeOverflow = pipeTop <= lineY - WARNING_OVERFLOW_TOLERANCE;
-    const approachStart = 96;
+    const approachStart = 90;
     if (pipeOverflow) {
       this.warningLine.alpha = 1;
       this.warningOverflowT += dt;
@@ -1938,8 +1457,7 @@ export class FruitSliceEndlessScene implements Scene {
     }
     const intensity = 1 - distPipe / approachStart;
     this.warningPulseT += dt * (5 + intensity * 8);
-    const pulse = 0.5 + 0.5 * Math.sin(this.warningPulseT);
-    this.warningLine.alpha = Math.min(1, 0.35 + intensity * 0.65) * (0.35 + 0.65 * pulse);
+    this.warningLine.alpha = Math.min(1, 0.35 + intensity * 0.65) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.warningPulseT)));
     return true;
   }
 
@@ -1952,22 +1470,17 @@ export class FruitSliceEndlessScene implements Scene {
     }
     const lineY = this.gridWarningLineY();
     let visualBottom = -Infinity;
-    let targetBottom = -Infinity;
     for (const node of this.fruits) {
       if (node.state !== 'fixed' && node.state !== 'settled') continue;
-      const bottom = node.y + node.radius;
-      const projectedBottom = (node.__slideTo ?? node.y) + node.radius;
-      if (bottom > visualBottom) visualBottom = bottom;
-      if (projectedBottom > targetBottom) targetBottom = projectedBottom;
+      if (node.y + node.radius > visualBottom) visualBottom = node.y + node.radius;
     }
     if (!Number.isFinite(visualBottom)) {
       this.gridWarningLine.alpha = 0;
       this.gridWarningOverflowT = 0;
       return false;
     }
-    const dist = lineY - Math.max(visualBottom, targetBottom);
+    const dist = lineY - visualBottom;
     const overflow = visualBottom >= lineY + GRID_OVERFLOW_TOLERANCE;
-    const approachStart = 76;
     if (overflow) {
       this.gridWarningLine.alpha = 1;
       this.gridWarningOverflowT += dt;
@@ -1977,15 +1490,14 @@ export class FruitSliceEndlessScene implements Scene {
       return true;
     }
     this.gridWarningOverflowT = 0;
-    if (dist >= approachStart) {
+    if (dist >= 76) {
       this.gridWarningLine.alpha = 0;
       this.gridWarningPulseT = 0;
       return false;
     }
-    const intensity = 1 - Math.max(0, dist) / approachStart;
+    const intensity = 1 - Math.max(0, dist) / 76;
     this.gridWarningPulseT += dt * (5 + intensity * 8);
-    const pulse = 0.5 + 0.5 * Math.sin(this.gridWarningPulseT);
-    this.gridWarningLine.alpha = Math.min(1, 0.35 + intensity * 0.65) * (0.35 + 0.65 * pulse);
+    this.gridWarningLine.alpha = Math.min(1, 0.35 + intensity * 0.65) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(this.gridWarningPulseT)));
     return true;
   }
 
@@ -2016,125 +1528,27 @@ export class FruitSliceEndlessScene implements Scene {
     this.finishRound(source === 'grid' ? 'grid_overflow' : 'pipe_overflow');
   }
 
-  private gridRowStep(): number {
-    const rows = this.layout.fruitRows;
-    const span = this.fruitBottomY - this.fruitTopY;
-    return Math.max(54, span / Math.max(1, rows - 1));
-  }
-
-  private gridFruitX(
-    col: number,
-    row: number,
-    cols: number,
-    padX: number,
-    cellW: number,
-    W: number,
-    jitter = 16,
-  ): number {
-    const rowStagger = row % 2 === 0 ? 0 : cellW * 0.32;
-    const minX = padX + 8;
-    const maxX = W - padX - 8;
-    if (col === 0) {
-      return Math.min(maxX, padX + cellW * (0.12 + Math.random() * 0.42));
-    }
-    if (col === cols - 1) {
-      return Math.max(minX, W - padX - cellW * (0.12 + Math.random() * 0.42));
-    }
-    const base = padX + col * cellW + rowStagger;
-    return Math.min(maxX, Math.max(minX, base + (Math.random() - 0.5) * jitter));
-  }
-
-  private isFruitGridSpotFree(x: number, y: number, radius: number, placed: FruitSliceNode[]): boolean {
-    for (const other of [...this.fruits, ...placed]) {
-      if (other.state !== 'fixed' && other.state !== 'settled') continue;
-      const otherY = other.__slideTo ?? other.y;
-      const dx = x - other.x;
-      const dy = y - otherY;
-      const need = (radius + other.radius) * 0.98;
-      if (dx * dx + dy * dy < need * need) return false;
-    }
-    return true;
-  }
-
-  private findFruitGridSpot(
-    col: number,
-    row: number,
-    cols: number,
-    padX: number,
-    cellW: number,
-    W: number,
-    baseY: number,
-    radius: number,
-    placed: FruitSliceNode[],
-  ): { x: number; y: number } | null {
-    for (let i = 0; i < 24; i += 1) {
-      const candidate = {
-        x: this.gridFruitX(col, row, cols, padX, cellW, W, col === 0 || col === cols - 1 ? 12 : 18),
-        y: baseY + (Math.random() - 0.5) * 14,
-      };
-      if (this.isFruitGridSpotFree(candidate.x, candidate.y, radius, placed)) {
-        return candidate;
-      }
-    }
-    return null;
-  }
-
-  private compactFruitsDownByRows(minRows = 0): number {
-    if (this.fruits.length === 0) return 0;
-    let lowestBottom = -Infinity;
-    for (const node of this.fruits) {
-      if (node.state !== 'fixed' && node.state !== 'settled') continue;
-      const targetY = node.__slideTo ?? node.y;
-      if (targetY + node.radius > lowestBottom) {
-        lowestBottom = targetY + node.radius;
-      }
-    }
-    if (lowestBottom === -Infinity) return 0;
-    const rowStep = this.gridRowStep();
-    const roomRows = Math.max(0, Math.floor((this.fruitBottomY - lowestBottom) / rowStep));
-    const rows = Math.max(roomRows, minRows);
-    if (rows <= 0) return 0;
-    const shift = rows * rowStep;
-    for (const node of this.fruits) {
-      if (node.state !== 'fixed' && node.state !== 'settled') continue;
-      node.__slideTo = (node.__slideTo ?? node.y) + shift;
-    }
-    return rows;
-  }
-
-  private updateSlidingFruit(node: FruitSliceNode, dt: number): void {
-    const target = node.__slideTo;
-    if (target === undefined) return;
-    const dy = target - node.y;
-    if (Math.abs(dy) < 0.6) {
-      node.y = target;
-      node.__slideTo = undefined;
-      return;
-    }
-    node.y += dy * Math.min(1, dt * 10);
-  }
-
-  /** 把左侧（或镜像右侧）导流板归一化位置 t in [0,1] (0=外缘, 1=内缘) 映射为世界 Y */
+  /** 把左/右青草悬崖的归一化位置 t in [0,1] (0=外缘高点, 1=内缘峡谷口) 映射为世界 Y */
   private computeEdgeWorldY(
-    _side: 'left' | 'right',
+    side: 'left' | 'right',
     t: number,
-    boardH: number,
+    cliffH: number,
     baseY: number,
   ): number | null {
-    const edge = this.boardLeftEdge;
+    const edge = side === 'left' ? this.cliffLeftEdge : this.cliffRightEdge;
     if (!edge) return null;
-    // 左右板完全镜像共用同一条采样曲线：t=0 恒为外缘高点，t=1 恒为内缘低点
-    const texY = sampleEdgeAt(edge, t);
-    return baseY - boardH + (texY * boardH) / Math.max(1, edge.texH);
+    // 左崖：列0=外缘高点，列W-1=内缘低点；右崖相反：列0=内缘低点，列W-1=外缘高点
+    const sampleT = side === 'left' ? t : 1 - t;
+    const texY = sampleEdgeAt(edge, sampleT);
+    // 略向下压 14px 让水果饱满球底自然嵌入蓬松草皮表面，而不是浮在草尖上！
+    return baseY - cliffH + (texY * cliffH) / Math.max(1, edge.texH) + 14;
   }
 
   private getBestResumeCheckpoint(): number | null {
     const best = getFruitSliceBestScore();
     let checkpoint = 0;
     for (const tier of FRUIT_SLICE_COIN_TIERS) {
-      if (best >= tier.minScore && tier.minScore > checkpoint) {
-        checkpoint = tier.minScore;
-      }
+      if (best >= tier.minScore && tier.minScore > checkpoint) checkpoint = tier.minScore;
     }
     return checkpoint > 0 ? checkpoint : null;
   }
@@ -2145,15 +1559,6 @@ export class FruitSliceEndlessScene implements Scene {
       this.startRound(0, source);
       return;
     }
-    this.showFruitSliceStartChoiceOverlay(checkpoint, source);
-  }
-
-  private getFruitSliceStageLabelForScore(score: number): string {
-    const stageIndex = getFruitSliceStageIndex(score);
-    return FRUIT_SLICE_STAGES[stageIndex]?.label ?? FRUIT_SLICE_STAGES[0]!.label;
-  }
-
-  private showFruitSliceStartChoiceOverlay(checkpoint: number, source: FruitSliceStartChoiceSource): void {
     this.hideEndOverlay();
     const modal = buildStartChoiceModal({
       bestScore: getFruitSliceBestScore(),
@@ -2179,6 +1584,11 @@ export class FruitSliceEndlessScene implements Scene {
     this.endOverlay = modal;
   }
 
+  private getFruitSliceStageLabelForScore(score: number): string {
+    const idx = getFruitSliceStageIndex(score);
+    return FRUIT_SLICE_STAGES[idx]?.label ?? FRUIT_SLICE_STAGES[0]!.label;
+  }
+
   private async startRoundFromCheckpointByAd(checkpoint: number, source: FruitSliceStartChoiceSource): Promise<void> {
     if (this.resumeStartAdBusy) return;
     this.resumeStartAdBusy = true;
@@ -2189,12 +1599,7 @@ export class FruitSliceEndlessScene implements Scene {
         extra: { checkpoint, bestScore: best, source },
       }, FRUIT_SLICE_REWARDED_AD_UNIT_ID);
       if (result === 'completed') {
-        analytics.track('fruit_slice_checkpoint_start', {
-          mode: 'fruit_slice',
-          checkpoint,
-          best_score: best,
-          source,
-        });
+        analytics.track('fruit_slice_checkpoint_start', { mode: 'fruit_slice', checkpoint, best_score: best, source });
         this.startRound(checkpoint, 'checkpoint');
         this.spawnCenterBanner(`已从 ${checkpoint} 分起跑!`);
         return;
@@ -2209,7 +1614,6 @@ export class FruitSliceEndlessScene implements Scene {
     const normalizedInitialScore = Number.isFinite(initialScore) ? Math.max(0, Math.floor(initialScore)) : 0;
     this.dismissGoalCelebration(true);
     this.clearRound();
-    this.resetFruitSpawnBounds();
     this.score = normalizedInitialScore;
     this.lastCoinReward = null;
     this.combo = 0;
@@ -2239,8 +1643,8 @@ export class FruitSliceEndlessScene implements Scene {
     this.matchCountThisRound = 0;
     this.maxMilestoneThisRound = normalizedInitialScore;
     this.pipeBlockRemoved = false;
-    this.pipePlugRoot.visible = true;
-    this.layoutPipeProps();
+    this.plankRoot.visible = true;
+    this.layoutCanyonProps();
     this.warningLine.alpha = 0;
     this.gridWarningLine.alpha = 0;
     this.warningPulseT = 0;
@@ -2256,7 +1660,7 @@ export class FruitSliceEndlessScene implements Scene {
     this.scoreLabelPulseDur = 0;
     this.scoreLabel.scale.set(1);
     this.bestScore = getFruitSliceBestScore();
-    this.generateInitialFruits();
+    this.generateOrganicSkyFruits();
     this.updateHud();
     if (normalizedInitialScore <= 0) {
       this.startTutorialIfNeeded();
@@ -2267,12 +1671,6 @@ export class FruitSliceEndlessScene implements Scene {
       initial_score: normalizedInitialScore,
       best_score: this.bestScore,
     });
-  }
-
-  private resetFruitSpawnBounds(): void {
-    this.fruitTopY = this.initialFruitTopY;
-    this.fruitBottomY = this.initialFruitBottomY;
-    this.redrawGridWarningLine();
   }
 
   private clearRound(): void {
@@ -2294,31 +1692,51 @@ export class FruitSliceEndlessScene implements Scene {
     this.hideTutorialOverlay();
   }
 
-  private generateInitialFruits(): void {
+  /**
+   * 满屏晴空有机错落水果云（复刻图二《消个水果》饱满紧密、自然留缝、底部 V 形贴合草坡的视觉魅力！）
+   */
+  private generateOrganicSkyFruits(): void {
     const L = this.layout;
     const W = L.width;
-    const rows = L.fruitRows;
-    const cols = L.fruitCols;
-    const padX = L.rackX + 54;
-    const cellW = (W - padX * 2) / Math.max(1, cols - 1);
-    const cellH = (this.fruitBottomY - this.fruitTopY) / Math.max(1, rows - 1);
     const activeIds = getFruitSliceActiveFruitIds(this.score);
-    const targetCount = Math.min(FRUIT_SLICE_PHYSICS.fruitCount, rows * cols);
+    const targetCount = L.fruitTargetCount;
     const balancedIds = pickBalancedRefillIds(targetCount, activeIds, null, []);
-    let created = 0;
     const placed: FruitSliceNode[] = [];
 
+    // 采用紧密有机蜂窝错位 + 自然扰动，满屏铺开 60+ 颗饱满大果，高度还原图二丰盈堆叠张力！
+    const cols = 8;
+    const rows = L.compact ? 9 : 11;
+    const padX = L.fruitSidePad;
+    const spanX = W - padX * 2;
+    const cellW = spanX / (cols - 1);
+    const maxBottom = L.cliffInnerTopY - 38;
+    const cellH = (maxBottom - L.fruitTopY) / Math.max(1, rows - 1);
+
+    let created = 0;
     for (let r = 0; r < rows && created < targetCount; r += 1) {
+      const stagger = r % 2 === 1 ? cellW * 0.44 : 0;
       for (let c = 0; c < cols && created < targetCount; c += 1) {
         const fruitId = balancedIds[created] ?? activeIds[Math.floor(Math.random() * activeIds.length)]!;
         const radius = this.getFruitRadius(fruitId);
-        const baseY = this.fruitTopY + r * cellH;
-        const spot = this.findFruitGridSpot(c, r, cols, padX, cellW, W, baseY, radius, placed);
+        let spot: { x: number; y: number } | null = null;
+        for (let attempt = 0; attempt < 28; attempt += 1) {
+          const rawX = padX + c * cellW + stagger + (Math.random() - 0.5) * 34;
+          const x = Math.max(padX, Math.min(W - padX, rawX));
+          const maxYAtX = getSkyFruitMaxYAtX(L, x);
+          const rawY = L.fruitTopY + r * cellH + (Math.random() - 0.5) * 24;
+          if (rawY > maxYAtX) continue;
+          // 轻微避开左上极小返回钮与金币数字区
+          if (x < 188 && rawY < L.backBtnY + 38) continue;
+          if (this.isSkySpotFree(x, rawY, radius, placed)) {
+            spot = { x, y: rawY };
+            break;
+          }
+        }
         if (!spot) continue;
         const specialKind = rollSpecialFruitKind(this.score);
         const node = this.createFruitNode(fruitId, radius, specialKind);
         node.position.set(spot.x, spot.y);
-        node.rotation = (Math.random() - 0.5) * 0.28;
+        node.rotation = (Math.random() - 0.5) * 0.45;
         this.fruitLayer.addChild(node);
         this.fruits.push(node);
         placed.push(node);
@@ -2326,6 +1744,19 @@ export class FruitSliceEndlessScene implements Scene {
       }
     }
     this.refreshFruitDepth();
+  }
+
+  private isSkySpotFree(x: number, y: number, radius: number, placed: FruitSliceNode[]): boolean {
+    for (const other of [...this.fruits, ...placed]) {
+      if (other.state !== 'fixed' && other.state !== 'settled') continue;
+      const otherY = other.__slideTo ?? other.y;
+      const dx = x - other.x;
+      const dy = y - otherY;
+      // 0.89 饱满紧密堆叠系数，塑造图二满天鲜果的丰盈感与真实穿缝解谜感
+      const need = (radius + other.radius) * 0.89;
+      if (dx * dx + dy * dy < need * need) return false;
+    }
+    return true;
   }
 
   private createFruitNode(
@@ -2343,16 +1774,16 @@ export class FruitSliceEndlessScene implements Scene {
     wrap.stableFrames = 0;
     wrap.specialKind = specialKind;
 
-    // 柔和壁面落地影（让整果从浅薄荷底板立体浮出）
+    // 轻柔蓝天立体底影（柔和托底不露生硬圆晕，香蕉/黄瓜等细长果同样自然）
     const shadow = new PIXI.Graphics();
-    shadow.beginFill(0x28452a, 0.17);
-    shadow.drawEllipse(2, 5, radius * 0.88, radius * 0.78);
+    shadow.beginFill(0x13426e, 0.13);
+    shadow.drawEllipse(1, 5, radius * 0.7, radius * 0.58);
     shadow.endFill();
     wrap.addChild(shadow);
 
-    // 若为特色鲜果，挂一层轻柔旋转光环
+    // 极简融景特色鲜果光效（纯微光环 + 细微星芒，零文字标签，画面干净高级！）
     if (specialKind) {
-      const aura = this.buildSpecialFruitAura(specialKind, radius);
+      const aura = this.buildMinimalSpecialAura(specialKind, radius);
       wrap.specialAura = aura;
       wrap.addChild(aura);
     }
@@ -2372,56 +1803,49 @@ export class FruitSliceEndlessScene implements Scene {
       wrap.addChild(g);
     }
 
-    if (specialKind) {
-      wrap.addChild(this.buildSpecialCornerChip(specialKind, radius));
-    }
-
     wrap.eventMode = 'static';
     wrap.cursor = 'pointer';
-    wrap.hitArea = new PIXI.Circle(0, 0, radius * 1.12);
+    wrap.hitArea = new PIXI.Circle(0, 0, radius * 1.08);
     wrap.on('pointertap', () => this.onFruitTap(wrap));
     return wrap;
   }
 
-  private buildSpecialFruitAura(kind: FruitSliceSpecialKind, radius: number): PIXI.Container {
+  /** 极简特色鲜果微光环（无文字角标，靠柔和暖金/橘红/冰蓝光晕与 2 颗微星辨识） */
+  private buildMinimalSpecialAura(kind: FruitSliceSpecialKind, radius: number): PIXI.Container {
     const meta = FRUIT_SLICE_SPECIAL_META[kind];
     const aura = new PIXI.Container();
-    const glow = createSoftWarmAuraSprite(radius * 2.55, meta.glowColor, 0.56);
+    const glow = createSoftWarmAuraSprite(radius * 2.55, meta.glowColor, 0.52);
     aura.addChild(glow);
 
-    const ring = new PIXI.Graphics();
-    ring.lineStyle(2.6, meta.ringColor, 0.85);
-    const segs = 6;
-    for (let i = 0; i < segs; i += 1) {
-      const a0 = (Math.PI * 2 * i) / segs;
-      const a1 = a0 + 0.55;
-      ring.moveTo(Math.cos(a0) * (radius + 3), Math.sin(a0) * (radius + 3));
-      ring.arc(0, 0, radius + 3, a0, a1);
+    const g = new PIXI.Graphics();
+    g.lineStyle(2.4, meta.ringColor, 0.76);
+    for (let i = 0; i < 4; i += 1) {
+      const a0 = (Math.PI * 2 * i) / 4;
+      const a1 = a0 + 0.72;
+      g.moveTo(Math.cos(a0) * (radius + 3), Math.sin(a0) * (radius + 3));
+      g.arc(0, 0, radius + 3, a0, a1);
     }
-    aura.addChild(ring);
+    // 两颗极小四角闪光星芒点缀
+    g.lineStyle(0);
+    g.beginFill(0xffffff, 0.94);
+    for (const ang of [-Math.PI * 0.25, Math.PI * 0.75]) {
+      const sx = Math.cos(ang) * (radius + 4);
+      const sy = Math.sin(ang) * (radius + 4);
+      const rO = 6.5;
+      const rI = 2.1;
+      g.moveTo(sx, sy - rO);
+      g.lineTo(sx + rI, sy - rI);
+      g.lineTo(sx + rO, sy);
+      g.lineTo(sx + rI, sy + rI);
+      g.lineTo(sx, sy + rO);
+      g.lineTo(sx - rI, sy + rI);
+      g.lineTo(sx - rO, sy);
+      g.lineTo(sx - rI, sy - rI);
+      g.closePath();
+    }
+    g.endFill();
+    aura.addChild(g);
     return aura;
-  }
-
-  private buildSpecialCornerChip(kind: FruitSliceSpecialKind, radius: number): PIXI.Container {
-    const meta = FRUIT_SLICE_SPECIAL_META[kind];
-    const chip = new PIXI.Container();
-    chip.position.set(radius * 0.62, -radius * 0.62);
-    const bg = new PIXI.Graphics();
-    bg.beginFill(meta.ringColor, 1);
-    bg.lineStyle(2.2, 0xfffef4, 1);
-    bg.drawCircle(0, 0, 12);
-    bg.endFill();
-    const sym = kind === 'gold' ? '金' : kind === 'bomb' ? '爆' : '冰';
-    const txt = new PIXI.Text(sym, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 13,
-      fill: 0xfffef8,
-      fontWeight: '900',
-    });
-    txt.anchor.set(0.5);
-    txt.resolution = 2;
-    chip.addChild(bg, txt);
-    return chip;
   }
 
   private collectStaticFruitBodies(exclude?: FruitSliceNode): FruitSliceNode[] {
@@ -2430,236 +1854,57 @@ export class FruitSliceEndlessScene implements Scene {
     for (let i = 0; i < this.fruits.length; i += 1) {
       const f = this.fruits[i]!;
       if (f === exclude || f.destroyed) continue;
-      if (f.state === 'fixed' || f.state === 'settled') {
-        out.push(f);
-      }
+      if (f.state === 'fixed' || f.state === 'settled') out.push(f);
     }
     return out;
   }
 
+  /**
+   * 还原《消个水果》真实点击掉落手感：
+   * - 点击任何 fixed 水果立即解除定身进入真 2D 物理下落（有空隙顺肩滚落草坡进峡谷，被挡则真实碰撞轻弹后卡在凹槽里！）
+   * - 点击已卡住的 settled 水果给一次轻巧物理小跳，若下方已腾空则滑走，仍被挡则再轻弹并轻闪下方阻挡果！
+   */
   private onFruitTap(node: FruitSliceNode): void {
-    if (this.gameOver || node.state === 'enteringPipe' || node.state === 'pipe') {
-      return;
-    }
+    if (this.gameOver || node.state === 'enteringPipe' || node.state === 'pipe') return;
     if (this.isTutorialActive()) {
       this.handleTutorialFruitTap(node);
       return;
     }
 
-    const minX = WALL_PADDING + node.radius;
-    const maxX = Game.logicWidth - WALL_PADDING - node.radius;
-    const staticBodies = this.collectStaticFruitBodies(node);
-    const immediateBlockers = findImmediateBlockers(node, staticBodies, minX, maxX);
-
-    // 结合型物理：若正下方完全被下排水果封死无空隙，先轻震阻挡果提示「移走下面腾空位」
-    if (immediateBlockers.length > 0) {
-      Haptics.light();
-      AudioManager.playButtonSound();
-      this.triggerBlockedWiggle(node, immediateBlockers);
-      return;
-    }
-
     Haptics.light();
     AudioManager.playScoopSound();
-    node.releaseX = node.x;
-    node.releaseY = node.y;
+    const wasSettled = node.state === 'settled';
     const originX = node.x;
     const originY = node.y;
     const originR = node.radius;
-    this.releaseFruit(node, (Math.random() - 0.5) * 44);
-    // 移走下方阻挡后，立刻唤醒上方曾被卡住的 settled 水果让它们顺缝自然滑落！
+
+    this.releaseFruit(
+      node,
+      (Math.random() - 0.5) * 48,
+      wasSettled ? -145 : 120,
+    );
+    // 移走这颗水果后，立即唤醒上方曾经被卡停的 settled 水果，产生顺缝连锁滑落！
     this.wakeSettledFruitsAbove(originX, originY, originR);
   }
 
-  /** 当某颗阻挡果被移走腾出空位时，自动唤醒正上方曾经被卡停的 settled 水果顺着新空隙滑落 */
   private wakeSettledFruitsAbove(vacatedX: number, vacatedY: number, vacatedR: number): void {
     for (let i = 0; i < this.fruits.length; i += 1) {
-      const candidate = this.fruits[i]!;
-      if (candidate.destroyed || candidate.state !== 'settled') continue;
-      if (candidate.y >= vacatedY + 8) continue;
-      const dx = Math.abs(candidate.x - vacatedX);
-      const dy = vacatedY - candidate.y;
-      if (dx <= (candidate.radius + vacatedR) * 1.45 && dy <= (candidate.radius + vacatedR) * 3.2) {
-        const pullDir = vacatedX >= candidate.x ? 1 : -1;
-        this.releaseFruit(candidate, pullDir * 72);
+      const cand = this.fruits[i]!;
+      if (cand.destroyed || cand.state !== 'settled') continue;
+      if (cand.y >= vacatedY + 12) continue;
+      const dx = Math.abs(cand.x - vacatedX);
+      const dy = vacatedY - cand.y;
+      if (dx <= (cand.radius + vacatedR) * 2.2 && dy <= (cand.radius + vacatedR) * 4.2) {
+        const pullDir = vacatedX >= cand.x ? 1 : -1;
+        this.releaseFruit(cand, pullDir * 64, 90);
       }
     }
   }
 
-  private isTutorialActive(): boolean {
-    return this.tutorialStep !== 'idle' && this.tutorialStep !== 'done';
-  }
-
-  private handleTutorialFruitTap(node: FruitSliceNode): void {
-    if (node !== this.tutorialTarget || (this.tutorialStep !== 'first' && this.tutorialStep !== 'second')) {
-      this.pulseTutorialTarget();
-      return;
-    }
-    Haptics.light();
-    AudioManager.playScoopSound();
-    node.releaseX = node.x;
-    node.releaseY = node.y;
-    this.releaseFruit(node, (Math.random() - 0.5) * 40);
-    if (this.tutorialStep === 'first') {
-      this.tutorialStep = 'second';
-      this.tutorialTarget = this.tutorialTargets[1] ?? null;
-      this.scheduleTutorial(() => {
-        if (this.tutorialStep === 'second' && this.tutorialTarget) {
-          this.showTutorialFruitStep(this.tutorialTarget, '再点一颗相同鲜果，落入切果筒即刻切开!');
-        }
-      }, 360);
-      return;
-    }
-    this.tutorialStep = 'waitingMatch';
-    this.tutorialTarget = null;
-    this.showTutorialMessage('有空隙会自然滑落，被挡住需先移走下方腾空位');
-  }
-
-  private startTutorialIfNeeded(): void {
-    if (this.isTutorialActive() || this.tutorialStep === 'done' || isFruitSliceTutorialDone()) {
-      return;
-    }
-    const pair = this.findTutorialPair();
-    if (!pair) return;
-    this.tutorialTargets = pair;
-    this.tutorialStep = 'first';
-    this.tutorialTarget = pair[0];
-    this.showTutorialFruitStep(pair[0], '先点最下排鲜果，让它顺滑道滚进切果筒');
-  }
-
-  private findTutorialPair(): [FruitSliceNode, FruitSliceNode] | null {
-    const fixedFruits = this.fruits
-      .filter((node) => node.state === 'fixed')
-      .sort((a, b) => b.y - a.y);
-    if (fixedFruits.length < 2) return null;
-    const bottomY = fixedFruits[0]!.y;
-    const bottomRow = fixedFruits.filter((node) => node.y >= bottomY - 76);
-    const pairInBottomRow = this.findSameFruitPair(bottomRow);
-    if (pairInBottomRow) return pairInBottomRow;
-    const nearbyPair = this.findSameFruitPair(fixedFruits.slice(0, Math.min(12, fixedFruits.length)));
-    if (nearbyPair) return nearbyPair;
-    const fallback: [FruitSliceNode, FruitSliceNode] = [fixedFruits[0]!, fixedFruits[1]!];
-    this.setFruitNodeVisual(fallback[1], fallback[0].fruitId);
-    return fallback;
-  }
-
-  private findSameFruitPair(nodes: FruitSliceNode[]): [FruitSliceNode, FruitSliceNode] | null {
-    const groups = new Map<FruitId, FruitSliceNode[]>();
-    for (const node of nodes) {
-      const group = groups.get(node.fruitId) || [];
-      group.push(node);
-      groups.set(node.fruitId, group);
-    }
-    const candidates = [...groups.values()]
-      .filter((group) => group.length >= 2)
-      .map((group) => group.sort((a, b) => b.y - a.y).slice(0, 2) as [FruitSliceNode, FruitSliceNode])
-      .sort((a, b) => b[0].y + b[1].y - (a[0].y + a[1].y));
-    return candidates[0] || null;
-  }
-
-  private setFruitNodeVisual(node: FruitSliceNode, fruitId: FruitId): void {
-    node.fruitId = fruitId;
-    node.radius = this.getFruitRadius(fruitId);
-    node.hitArea = new PIXI.Circle(0, 0, node.radius * 1.12);
-    const tex = TextureCache.get(fruitSliceV2TextureKey(fruitId));
-    if (tex && tex !== PIXI.Texture.EMPTY && node.fruitSprite) {
-      node.fruitSprite.texture = tex;
-      node.fruitSprite.scale.set(this.getFruitSpriteScale(fruitId, node.radius, tex));
-    }
-  }
-
-  private ensureTutorialOverlay(): void {
-    this.tutorialGuideOverlay.setHandTexture(TextureCache.get('fruit_slice_ui_tutorial_hand'));
-    this.tutorialGuideOverlay.show();
-  }
-
-  private showTutorialFruitStep(target: FruitSliceNode, message: string): void {
-    if (target.destroyed || !target.parent) return;
-    this.tutorialTarget = target;
-    this.tutorialGuideOverlay.setCaption(message);
-    this.tutorialGuideOverlay.setHandFacing('down');
-    this.tutorialGuideOverlay.enableTapCatcher(null);
-    this.tutorialGuideOverlay.setHighlight({
-      kind: 'circle',
-      cx: target.x,
-      cy: target.y,
-      r: target.radius + 14,
-    });
-    this.ensureTutorialOverlay();
-  }
-
-  private showTutorialMessage(message: string, x = Game.logicWidth / 2, y = Game.logicHeight * 0.45): void {
-    const safeX = Math.min(Game.logicWidth - 180, Math.max(180, x));
-    const safeY = Math.min(Game.logicHeight - 120, Math.max(120, y));
-    this.tutorialGuideOverlay.setCaption(message);
-    this.tutorialGuideOverlay.setHandFacing(safeY < Game.logicHeight * 0.34 ? 'up' : 'down');
-    this.tutorialGuideOverlay.enableTapCatcher(null);
-    this.tutorialGuideOverlay.setHighlight({
-      kind: 'rect',
-      cx: safeX,
-      cy: safeY,
-      w: Math.min(370, Game.logicWidth - 84),
-      h: 84,
-      cornerR: 28,
-    });
-    this.ensureTutorialOverlay();
-  }
-
-  private pulseTutorialTarget(): void {
-    const target = this.tutorialTarget;
-    if (!target) return;
-    this.showTutorialFruitStep(target, this.tutorialStep === 'second'
-      ? '请点击高亮的相同鲜果'
-      : '先点击高亮的下排鲜果');
-  }
-
-  private onTutorialScoreAdded(): void {
-    if (this.tutorialStep !== 'waitingMatch') return;
-    this.tutorialStep = 'score';
-    this.tutorialTarget = null;
-    this.showTutorialMessage('连切满 5 次自动触发「必杀横斩」清空筒顶孤果!', this.layout.alcoveLeftX, this.layout.alcoveY);
-    this.scheduleTutorial(() => this.completeTutorial(), 2600);
-  }
-
-  private completeTutorial(): void {
-    if (this.tutorialStep === 'done' || this.tutorialStep === 'idle') return;
-    markFruitSliceTutorialDone();
-    this.tutorialStep = 'done';
-    this.tutorialTargets = [];
-    this.tutorialTarget = null;
-    this.hideTutorialOverlay();
-  }
-
-  private scheduleTutorial(callback: () => void, delayMs: number): void {
-    const timer = setTimeout(() => {
-      const index = this.tutorialTimers.indexOf(timer);
-      if (index >= 0) this.tutorialTimers.splice(index, 1);
-      callback();
-    }, delayMs);
-    this.tutorialTimers.push(timer);
-  }
-
-  private clearTutorialTimers(): void {
-    while (this.tutorialTimers.length > 0) {
-      const timer = this.tutorialTimers.pop();
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  }
-
-  private hideTutorialOverlay(): void {
-    this.clearTutorialTimers();
-    this.tutorialGuideOverlay.hide();
-    this.tutorialTargets = [];
-    this.tutorialTarget = null;
-    if (this.tutorialStep !== 'done') {
-      this.tutorialStep = 'idle';
-    }
-  }
-
-  private releaseFruit(node: FruitSliceNode, vx = 0): void {
+  private releaseFruit(node: FruitSliceNode, vx = 0, vy = 120): void {
     node.state = 'falling';
     node.vx = vx;
-    node.vy = Math.max(node.vy, 140);
+    node.vy = vy;
     node.stableFrames = 0;
     node.eventMode = 'none';
     node.cursor = 'default';
@@ -2667,69 +1912,77 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private updateFallingFruit(node: FruitSliceNode, dt: number): void {
-    node.vy = Math.min(FRUIT_SLICE_PHYSICS.maxFallSpeed, node.vy + FRUIT_SLICE_PHYSICS.gravity * dt);
-    node.x += node.vx * dt;
-    node.y += node.vy * dt;
-    node.rotation += (node.vx * 0.0014 + 0.8) * dt;
-
     const minX = WALL_PADDING + node.radius;
     const maxX = Game.logicWidth - WALL_PADDING - node.radius;
-    if (node.x < minX) {
-      node.x = minX;
-      node.vx = Math.abs(node.vx) * FRUIT_SLICE_PHYSICS.bounce;
-    } else if (node.x > maxX) {
-      node.x = maxX;
-      node.vx = -Math.abs(node.vx) * FRUIT_SLICE_PHYSICS.bounce;
-    }
+    const staticBodies = this.collectStaticFruitBodies(node);
+
+    const stepRes = stepCircleFruitPhysics(node, dt, staticBodies, {
+      gravity: FRUIT_SLICE_PHYSICS.gravity,
+      maxFallSpeed: FRUIT_SLICE_PHYSICS.maxFallSpeed,
+      bounce: FRUIT_SLICE_PHYSICS.bounce,
+      minX,
+      maxX,
+      canyonCenterX: this.layout.canyonCenterX,
+      rollAccel: BOARD_ROLL_ACCEL,
+      rollMaxSpeed: BOARD_ROLL_MAX_SPEED,
+      getSlopeYAt: (x) => this.boardSurfaceYAt(x),
+    });
 
     if (this.tryEnterPipe(node)) {
       return;
     }
 
-    // 结合型空隙判定：有缝则顺肩自然滑落，被下方两果/满排挡死则真实卡停
-    const staticBodies = this.collectStaticFruitBodies(node);
-    const col = resolveGapAwareFruitCollisions(node, staticBodies, minX, maxX, FRUIT_SLICE_PHYSICS.bounce);
-    if (col.blocked) {
+    if (stepRes.settled) {
       this.settleFruit(node);
-      this.triggerBlockedWiggle(node, col.blockers);
+      // 柔和脉冲提示下方阻挡它的水果（玩家立刻明白先移走下面就能滚下去！）
+      for (const b of stepRes.blockers) {
+        this.spawnBlockerHintRing(b.x, b.y, b.radius + 3);
+      }
       return;
     }
 
-    if (this.resolveBoardRoll(node, dt)) {
-      return;
-    }
-
-    const geometry = this.boardGeometry;
-    const fallThroughY = geometry ? geometry.surfaceInnerY + node.radius * 1.8 : this.layout.tubeTopY + 80;
+    // 兜底防穿底
+    const geom = this.cliffGeometry;
+    const fallThroughY = geom ? geom.surfaceInnerY + node.radius * 2.2 : this.layout.cliffInnerTopY + 120;
     if (node.y + node.radius >= fallThroughY) {
-      node.y = this.boardSurfaceYAt(node.x) ?? ((geometry?.surfaceInnerY ?? this.layout.tubeTopY) - node.radius);
-      this.releaseFruit(node, node.x < this.pipeStackCenterX() ? BOARD_ROLL_MAX_SPEED : -BOARD_ROLL_MAX_SPEED);
+      const dir = node.x < this.layout.canyonCenterX ? 1 : -1;
+      node.y = this.boardSurfaceYAt(node.x) ?? ((geom?.surfaceInnerY ?? this.layout.cliffInnerTopY) - node.radius);
+      node.vx = dir * BOARD_ROLL_MAX_SPEED * 0.85;
+      node.vy = 0;
     }
   }
 
-  private resolveBoardRoll(node: FruitSliceNode, dt: number): boolean {
-    const surfaceY = this.boardSurfaceYAt(node.x);
-    if (surfaceY === null || node.y + node.radius < surfaceY) {
-      return false;
-    }
-    const centerX = this.pipeStackCenterX();
-    const dir = node.x < centerX ? 1 : -1;
-    node.y = surfaceY - node.radius;
-    node.vy = Math.max(0, Math.min(70, node.vy * FRUIT_SLICE_PHYSICS.bounce));
-    node.vx = Math.max(
-      -BOARD_ROLL_MAX_SPEED,
-      Math.min(BOARD_ROLL_MAX_SPEED, node.vx + dir * BOARD_ROLL_ACCEL * dt),
-    );
-    node.rotation += dir * Math.max(0.08, Math.abs(node.vx) * 0.0036) * dt * 60;
-    return true;
+  private spawnBlockerHintRing(x: number, y: number, radius: number): void {
+    const ring = new PIXI.Graphics();
+    ring.lineStyle(3.5, 0xfff099, 0.88);
+    ring.drawCircle(0, 0, radius);
+    ring.position.set(x, y);
+    this.effectLayer.addChild(ring);
+    let elapsed = 0;
+    const tick = (): void => {
+      if (ring.destroyed) {
+        this.removeTransientTicker(tick);
+        return;
+      }
+      elapsed += Game.ticker.deltaMS / 1000;
+      const p = Math.min(1, elapsed / 0.3);
+      ring.scale.set(1 + p * 0.18);
+      ring.alpha = 1 - p;
+      if (p >= 1) {
+        this.removeTransientTicker(tick);
+        ring.parent?.removeChild(ring);
+        ring.destroy();
+      }
+    };
+    this.addTransientTicker(tick);
   }
 
   private tryEnterPipe(node: FruitSliceNode): boolean {
-    const geometry = this.boardGeometry;
-    if (!geometry) return false;
-    const enterPad = node.radius * 0.42;
-    const withinGap = node.x > geometry.leftInnerX - enterPad && node.x < geometry.rightInnerX + enterPad;
-    if (!withinGap || node.y + node.radius < geometry.surfaceInnerY - node.radius * 0.35) {
+    const geom = this.cliffGeometry;
+    if (!geom) return false;
+    const enterPad = node.radius * 0.36;
+    const withinGap = node.x > geom.leftInnerX - enterPad && node.x < geom.rightInnerX + enterPad;
+    if (!withinGap || node.y + node.radius < geom.surfaceInnerY - node.radius * 0.25) {
       return false;
     }
     this.animateFruitIntoPipe(node, () => {
@@ -2742,7 +1995,6 @@ export class FruitSliceEndlessScene implements Scene {
     node.state = 'settled';
     node.vx = 0;
     node.vy = 0;
-    node.stableFrames += 1;
     node.eventMode = 'static';
     node.cursor = 'pointer';
     node.zIndex = Math.round(node.y);
@@ -2778,7 +2030,7 @@ export class FruitSliceEndlessScene implements Scene {
       const p = Math.min(elapsed / duration, 1);
       const e = 1 - (1 - p) * (1 - p);
       node.x = startX + (slot.x - startX) * e;
-      node.y = startY + (slot.y - startY) * e + Math.sin(p * Math.PI) * 10;
+      node.y = startY + (slot.y - startY) * e + Math.sin(p * Math.PI) * 8;
       node.scale.set(startScale + (targetScale - startScale) * e);
       node.rotation = startRot + (slot.rotation - startRot) * e;
       if (p >= 1) {
@@ -2796,7 +2048,7 @@ export class FruitSliceEndlessScene implements Scene {
     if (top && top.fruitId === fruitId) {
       this.pipeStack.pop();
       const sliceY = top.node.y;
-      const sliceX = this.pipeStackCenterX();
+      const sliceX = this.layout.canyonCenterX;
       const specialA = top.specialKind;
       const specialB = node.specialKind;
 
@@ -2805,7 +2057,7 @@ export class FruitSliceEndlessScene implements Scene {
       node.destroy({ children: true });
 
       this.hitStopRemaining = 0.028;
-      this.triggerScreenShake(3.8, 0.13);
+      this.triggerScreenShake(4.2, 0.14);
       this.spawnSliceBurst(fruitId, sliceX, sliceY, false);
 
       const isGold = specialA === 'gold' || specialB === 'gold';
@@ -2815,15 +2067,8 @@ export class FruitSliceEndlessScene implements Scene {
       this.addScore(fruitId, { multiplier: isGold ? 2 : 1, tag: isGold ? '鎏金双倍' : undefined });
       AudioManager.playOrderCompleteSound();
 
-      // 特色鲜果触发效果
-      if (isGold) {
-        this.triggerGoldFruitBonus(sliceX, sliceY);
-      }
-      if (isBomb) {
-        this.triggerBombFruitBlast(sliceX, sliceY);
-      }
-
-      // 连切刀气充能（普通 +1，冰爽果额外 +2！）
+      if (isGold) this.triggerGoldFruitBonus(sliceX, sliceY);
+      if (isBomb) this.triggerBombFruitBlast(sliceX, sliceY);
       this.advanceFeverCharge(isIce ? 3 : 1, isIce, sliceX, sliceY);
 
       this.refillIfNeeded();
@@ -2852,24 +2097,18 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private triggerGoldFruitBonus(x: number, y: number): void {
-    if (this.goldCoinsEarnedThisRound >= FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND) {
-      return;
-    }
+    if (this.goldCoinsEarnedThisRound >= FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND) return;
     const grant = Math.min(
       FRUIT_SLICE_GOLD_COINS_PER_SLICE,
       FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND - this.goldCoinsEarnedThisRound,
     );
     this.goldCoinsEarnedThisRound += grant;
     addCoins(grant);
-    this.spawnFloatingMiniCoin(x, y, grant);
-  }
-
-  private spawnFloatingMiniCoin(fromX: number, fromY: number, amount: number): void {
     const wrap = new PIXI.Container();
     const icon = createCoinIcon(26);
-    const txt = new PIXI.Text(`+${amount}`, {
+    const txt = new PIXI.Text(`+${grant}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
+      fontSize: 21,
       fill: 0xffe44d,
       fontWeight: '900',
       stroke: 0x6e2c0a,
@@ -2878,13 +2117,13 @@ export class FruitSliceEndlessScene implements Scene {
     txt.anchor.set(0, 0.5);
     txt.position.set(16, 0);
     wrap.addChild(icon, txt);
-    wrap.position.set(fromX, fromY);
+    wrap.position.set(x, y);
     this.textEffectLayer.addChild(wrap);
 
-    const targetX = this.coinBar.x + 24;
-    const targetY = this.coinBar.y;
+    const targetX = this.layout.coinX;
+    const targetY = this.layout.coinY;
     let elapsed = 0;
-    const dur = 0.65;
+    const dur = 0.64;
     const tick = (): void => {
       if (wrap.destroyed) {
         this.removeTransientTicker(tick);
@@ -2893,23 +2132,21 @@ export class FruitSliceEndlessScene implements Scene {
       elapsed += Game.ticker.deltaMS / 1000;
       const p = Math.min(1, elapsed / dur);
       const e = p * p;
-      wrap.x = fromX + (targetX - fromX) * e;
-      wrap.y = fromY + (targetY - fromY) * e - Math.sin(p * Math.PI) * 72;
+      wrap.x = x + (targetX - x) * e;
+      wrap.y = y + (targetY - y) * e - Math.sin(p * Math.PI) * 72;
       wrap.scale.set(1.1 - 0.35 * p);
       if (p >= 1) {
         this.removeTransientTicker(tick);
         wrap.parent?.removeChild(wrap);
         wrap.destroy({ children: true });
-        this.coinBar.refresh();
-        this.coinBar.bump();
+        this.bumpTopCoin();
       }
     };
     this.addTransientTicker(tick);
   }
 
-  /** 爆汁炸弹果：顺带炸消通道内最顶端的 1 颗异类孤果！ */
   private triggerBombFruitBlast(x: number, y: number): void {
-    this.spawnShockwave(x, y, 0xff6b35, 24, 152, 0.42);
+    this.spawnShockwave(x, y, 0xff6b35, 24, 156, 0.42);
     this.triggerScreenShake(6.5, 0.16);
     const victim = this.pipeStack.pop();
     if (!victim) return;
@@ -2921,14 +2158,13 @@ export class FruitSliceEndlessScene implements Scene {
     this.addScore(victim.fruitId, { multiplier: 1, tag: '爆汁连消', countCombo: false });
   }
 
-  /** 连切刀气充能（满 5 自动释放主厨横刀「必杀月牙横斩」！） */
   private advanceFeverCharge(amount: number, isIceBoost: boolean, fxX: number, fxY: number): void {
     if (isIceBoost) {
-      this.spawnShockwave(fxX, fxY, 0x62e6ff, 18, 126, 0.36);
-      this.spawnCenterBanner('冰爽急充 · 刀气 +3!');
+      this.spawnShockwave(fxX, fxY, 0x62e6ff, 18, 128, 0.36);
+      this.spawnCenterBanner('冰爽急充 · 必杀蓄力 +3!');
     }
     this.feverCharge = Math.min(FRUIT_SLICE_FEVER_CHARGE_MAX, this.feverCharge + amount);
-    this.refreshFeverGauge();
+    this.renderBasketFeverStars();
     if (this.feverCharge >= FRUIT_SLICE_FEVER_CHARGE_MAX && !this.feverTriggerBusy) {
       this.feverTriggerBusy = true;
       const t = this.trackTimer(setTimeout(() => {
@@ -2938,12 +2174,11 @@ export class FruitSliceEndlessScene implements Scene {
     }
   }
 
-  /** 自动必杀月牙横斩：主厨横刀蓄满金焰自动挥斩，清掉通道顶层最多 2 颗孤果（无孤果则斩架底鲜果）+ 双倍分！ */
   private triggerAutoFeverMegaSlash(): void {
     this.feverTriggerBusy = false;
     if (this.gameOver) return;
     this.feverCharge = 0;
-    this.refreshFeverGauge();
+    this.renderBasketFeverStars();
 
     const L = this.layout;
     this.hitStopRemaining = 0.048;
@@ -2952,20 +2187,17 @@ export class FruitSliceEndlessScene implements Scene {
     AudioManager.playBadgeUnlockSound();
     this.spawnCenterBanner('必杀月牙横斩!');
 
-    // 底部主厨横刀金焰挥扫 + 巨型金色月牙刀气波直冲切果筒顶！
-    this.playPipeKnifeSlash(L.tubeCenterX, L.tubeTopY + 60, 0xffc838, true);
     spawnFeverSweepWave(
       this.effectLayer,
       this.vfxFrames,
-      L.tubeCenterX,
-      L.knifeY - 24,
-      L.tubeTopY - 20,
+      L.canyonCenterX,
+      L.basketCenterY - 24,
+      L.cliffInnerTopY - 30,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
 
     let cleared = 0;
-    // 1. 优先斩碎切果筒内顶层最多 2 颗孤果解围！
     while (cleared < 2 && this.pipeStack.length > 0) {
       const victim = this.pipeStack.pop()!;
       const vx = victim.node.x;
@@ -2977,7 +2209,6 @@ export class FruitSliceEndlessScene implements Scene {
       cleared += 1;
     }
 
-    // 2. 若筒内原本不足 2 颗，顺势斩碎备料架最底排鲜果，保证必杀永不落空！
     if (cleared < 2) {
       const bottomTargets = this.fruits
         .filter((n) => n.state === 'fixed' || n.state === 'settled')
@@ -3032,16 +2263,13 @@ export class FruitSliceEndlessScene implements Scene {
     const gain = Math.round(baseGain * multiplier);
     this.score += gain;
 
-    const popupX = this.pipeStackCenterX();
-    const popupY = this.pipeStackY(Math.max(0, this.pipeStack.length)) - 30;
+    const popupX = this.layout.canyonCenterX;
+    const popupY = this.pipeStackY(Math.max(0, this.pipeStack.length)) - 26;
     const tagText = opts?.tag ?? (unlocked ? '图鉴加成' : undefined);
-    // 得分固定在切果筒右侧，连击固定在切果筒左侧，左右分列绝不互叠！
     this.spawnScoreGain(gain, popupX, popupY, tagText);
     if (countCombo && this.combo >= 2) {
-      const comboX = Math.max(122, popupX - 154);
-      this.spawnComboBanner(this.combo, comboX, popupY - 12);
+      this.spawnComboBanner(this.combo, Math.max(120, popupX - 154), popupY - 12);
     }
-    this.refreshComboAlcove();
     this.checkStageChange();
     this.checkMilestones();
     this.onTutorialScoreAdded();
@@ -3053,9 +2281,7 @@ export class FruitSliceEndlessScene implements Scene {
       const prevIndex = this.currentStageIndex;
       this.currentStageIndex = nextStage;
       const stage = FRUIT_SLICE_STAGES[nextStage]!;
-      const prevUnion = new Set(
-        FRUIT_SLICE_STAGES.slice(0, prevIndex + 1).flatMap((s) => s.fruitIds),
-      );
+      const prevUnion = new Set(FRUIT_SLICE_STAGES.slice(0, prevIndex + 1).flatMap((s) => s.fruitIds));
       const newFruitIds = stage.fruitIds.filter((id) => !prevUnion.has(id));
       this.enqueueGoalCelebration({ kind: 'newFruits', stageLabel: stage.label, fruitIds: newFruitIds });
       this.refillIfNeeded(true);
@@ -3084,33 +2310,15 @@ export class FruitSliceEndlessScene implements Scene {
   private refillIfNeeded(force = false): void {
     const activeNodes = this.fruits.filter((node) => node.state === 'fixed' || node.state === 'settled');
     const activeCount = activeNodes.length;
-    if (!force && activeCount > FRUIT_SLICE_PHYSICS.fruitCount * 0.72) {
-      return;
-    }
-    const shouldForceDrop = activeCount < REFILL_MIN_ACTIVE_FRUITS;
-    const rowsCompacted = this.compactFruitsDownByRows(shouldForceDrop ? 1 : 0);
-    if (rowsCompacted > 0) {
-      this.gridWarningArmed = true;
-    }
+    const targetCount = this.layout.fruitTargetCount;
+    if (!force && activeCount > targetCount * 0.72) return;
+
     const L = this.layout;
-    const W = L.width;
-    const cols = L.fruitCols;
-    const padX = L.rackX + 54;
-    const cellW = (W - padX * 2) / Math.max(1, cols - 1);
-    const rowStep = this.gridRowStep();
+    const shouldForceDrop = activeCount < REFILL_MIN_ACTIVE_FRUITS;
+    const shiftRows = this.compactFruitsDown(shouldForceDrop ? 1 : 0);
+    if (shiftRows > 0) this.gridWarningArmed = true;
 
-    let topMostY = Infinity;
-    for (const node of activeNodes) {
-      const y = node.__slideTo ?? node.y;
-      if (y < topMostY) topMostY = y;
-    }
-    if (!Number.isFinite(topMostY)) topMostY = this.fruitBottomY;
-
-    const remainingCapacity = Math.max(0, FRUIT_SLICE_PHYSICS.fruitCount - this.fruits.length);
-    const lowStockNeed = shouldForceDrop ? REFILL_MIN_ACTIVE_FRUITS - activeCount : 0;
-    const need = force
-      ? Math.min(remainingCapacity, Math.max(rowsCompacted, 1) * cols)
-      : Math.min(remainingCapacity, Math.max(rowsCompacted * cols, lowStockNeed));
+    const need = Math.min(Math.max(0, targetCount - this.fruits.length), Math.max(10, shiftRows * 7));
     if (need <= 0) return;
 
     const activeIds = getFruitSliceActiveFruitIds(this.score);
@@ -3118,35 +2326,68 @@ export class FruitSliceEndlessScene implements Scene {
     const bottomIds = this.getBottomFruitRow(activeNodes).map((n) => n.fruitId);
     const refillIds = pickBalancedRefillIds(need, activeIds, pipeTopId, bottomIds);
 
-    let placed = 0;
+    const W = L.width;
+    const padX = L.fruitSidePad;
     const placedNodes: FruitSliceNode[] = [];
-    let row = 0;
-    while (placed < need && row < 12) {
-      const yBase = lowStockNeed > 0 && rowsCompacted === 0
-        ? this.fruitTopY + row * rowStep
-        : topMostY - (row + 1) * rowStep;
-      if (yBase < this.fruitTopY - rowStep * 0.4 || yBase > this.fruitBottomY - rowStep * 0.35) {
-        break;
+    for (let i = 0; i < need; i += 1) {
+      const fruitId = refillIds[i] ?? activeIds[Math.floor(Math.random() * activeIds.length)]!;
+      const radius = this.getFruitRadius(fruitId);
+      let spot: { x: number; y: number } | null = null;
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const x = padX + Math.random() * (W - padX * 2);
+        const maxY = Math.min(getSkyFruitMaxYAtX(L, x), L.fruitTopY + 260);
+        const y = L.fruitTopY + Math.random() * Math.max(40, maxY - L.fruitTopY);
+        if (x < 192 && y < L.backBtnY + 42) continue;
+        if (this.isSkySpotFree(x, y, radius, placedNodes)) {
+          spot = { x, y };
+          break;
+        }
       }
-      const rowStaggerSign = row % 2 === 0 ? 1 : -1;
-      for (let c = 0; c < cols && placed < need; c += 1) {
-        const fruitId = refillIds[placed] ?? activeIds[Math.floor(Math.random() * activeIds.length)]!;
-        const radius = this.getFruitRadius(fruitId);
-        const baseY = yBase + rowStaggerSign * (c % 2 === 0 ? 0 : 5);
-        const spot = this.findFruitGridSpot(c, row, cols, padX, cellW, W, baseY, radius, placedNodes);
-        if (!spot) continue;
-        const specialKind = rollSpecialFruitKind(this.score);
-        const node = this.createFruitNode(fruitId, radius, specialKind);
-        node.position.set(spot.x, spot.y);
-        node.rotation = (Math.random() - 0.5) * 0.4;
-        this.fruitLayer.addChild(node);
-        this.fruits.push(node);
-        placedNodes.push(node);
-        placed += 1;
-      }
-      row += 1;
+      if (!spot) continue;
+      const specialKind = rollSpecialFruitKind(this.score);
+      const node = this.createFruitNode(fruitId, radius, specialKind);
+      node.position.set(spot.x, spot.y - 36);
+      node.__slideTo = spot.y;
+      node.rotation = (Math.random() - 0.5) * 0.45;
+      this.fruitLayer.addChild(node);
+      this.fruits.push(node);
+      placedNodes.push(node);
     }
     this.refreshFruitDepth();
+  }
+
+  private compactFruitsDown(minRows = 0): number {
+    if (this.fruits.length === 0) return 0;
+    const L = this.layout;
+    let lowestBottom = -Infinity;
+    for (const node of this.fruits) {
+      if (node.state !== 'fixed' && node.state !== 'settled') continue;
+      const bottom = (node.__slideTo ?? node.y) + node.radius;
+      if (bottom > lowestBottom) lowestBottom = bottom;
+    }
+    if (!Number.isFinite(lowestBottom)) return 0;
+    const step = 76;
+    const roomRows = Math.max(0, Math.floor((L.cliffOuterTopY - 40 - lowestBottom) / step));
+    const rows = Math.max(roomRows, minRows);
+    if (rows <= 0) return 0;
+    const shift = rows * step;
+    for (const node of this.fruits) {
+      if (node.state !== 'fixed' && node.state !== 'settled') continue;
+      node.__slideTo = (node.__slideTo ?? node.y) + shift;
+    }
+    return rows;
+  }
+
+  private updateSlidingFruit(node: FruitSliceNode, dt: number): void {
+    const target = node.__slideTo;
+    if (target === undefined) return;
+    const dy = target - node.y;
+    if (Math.abs(dy) < 0.6) {
+      node.y = target;
+      node.__slideTo = undefined;
+      return;
+    }
+    node.y += dy * Math.min(1, dt * 10);
   }
 
   private getFruitRadius(fruitId: FruitId): number {
@@ -3163,8 +2404,145 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private getFruitSpriteScale(fruitId: FruitId, radius: number, tex: PIXI.Texture): number {
-    const base = (radius * 2.04) / Math.max(1, Math.max(tex.width, tex.height));
+    const base = (radius * 2.12) / Math.max(1, Math.max(tex.width, tex.height));
     return base * (FRUIT_SLICE_VISUAL_SCALE[fruitId] ?? 1);
+  }
+
+  private setFruitNodeVisual(node: FruitSliceNode, fruitId: FruitId): void {
+    node.fruitId = fruitId;
+    node.radius = this.getFruitRadius(fruitId);
+    node.hitArea = new PIXI.Circle(0, 0, node.radius * 1.08);
+    const tex = TextureCache.get(fruitSliceV2TextureKey(fruitId));
+    if (tex && tex !== PIXI.Texture.EMPTY && node.fruitSprite) {
+      node.fruitSprite.texture = tex;
+      node.fruitSprite.scale.set(this.getFruitSpriteScale(fruitId, node.radius, tex));
+    }
+  }
+
+  private isTutorialActive(): boolean {
+    return this.tutorialStep !== 'idle' && this.tutorialStep !== 'done';
+  }
+
+  private handleTutorialFruitTap(node: FruitSliceNode): void {
+    if (node !== this.tutorialTarget || (this.tutorialStep !== 'first' && this.tutorialStep !== 'second')) {
+      this.pulseTutorialTarget();
+      return;
+    }
+    Haptics.light();
+    AudioManager.playScoopSound();
+    this.releaseFruit(node, (Math.random() - 0.5) * 40, 120);
+    if (this.tutorialStep === 'first') {
+      this.tutorialStep = 'second';
+      this.tutorialTarget = this.tutorialTargets[1] ?? null;
+      this.scheduleTutorial(() => {
+        if (this.tutorialStep === 'second' && this.tutorialTarget) {
+          this.showTutorialFruitStep(this.tutorialTarget, '再点一颗相同鲜果，落进峡谷槽即刻切消!');
+        }
+      }, 360);
+      return;
+    }
+    this.tutorialStep = 'waitingMatch';
+    this.tutorialTarget = null;
+    this.showTutorialMessage('有空隙会自然滚落，被挡住需先移走下方腾空位');
+  }
+
+  private startTutorialIfNeeded(): void {
+    if (this.isTutorialActive() || this.tutorialStep === 'done' || isFruitSliceTutorialDone()) return;
+    const fixedFruits = this.fruits.filter((n) => n.state === 'fixed').sort((a, b) => b.y - a.y);
+    if (fixedFruits.length < 2) return;
+    const groups = new Map<FruitId, FruitSliceNode[]>();
+    for (const n of fixedFruits.slice(0, 14)) {
+      const g = groups.get(n.fruitId) ?? [];
+      g.push(n);
+      groups.set(n.fruitId, g);
+    }
+    let pair: [FruitSliceNode, FruitSliceNode] | null = null;
+    for (const g of groups.values()) {
+      if (g.length >= 2) {
+        pair = [g[0]!, g[1]!];
+        break;
+      }
+    }
+    if (!pair) {
+      pair = [fixedFruits[0]!, fixedFruits[1]!];
+      this.setFruitNodeVisual(pair[1], pair[0].fruitId);
+    }
+    this.tutorialTargets = pair;
+    this.tutorialStep = 'first';
+    this.tutorialTarget = pair[0];
+    this.showTutorialFruitStep(pair[0], '先点下方鲜果，让它顺青草坡滚进峡谷槽');
+  }
+
+  private showTutorialFruitStep(target: FruitSliceNode, message: string): void {
+    if (target.destroyed || !target.parent) return;
+    this.tutorialTarget = target;
+    this.tutorialGuideOverlay.setCaption(message);
+    this.tutorialGuideOverlay.setHandFacing('down');
+    this.tutorialGuideOverlay.enableTapCatcher(null);
+    this.tutorialGuideOverlay.setHighlight({ kind: 'circle', cx: target.x, cy: target.y, r: target.radius + 14 });
+    this.tutorialGuideOverlay.setHandTexture(TextureCache.get('fruit_slice_ui_tutorial_hand'));
+    this.tutorialGuideOverlay.show();
+  }
+
+  private showTutorialMessage(message: string, x = Game.logicWidth / 2, y = Game.logicHeight * 0.44): void {
+    this.tutorialGuideOverlay.setCaption(message);
+    this.tutorialGuideOverlay.setHandFacing('down');
+    this.tutorialGuideOverlay.enableTapCatcher(null);
+    this.tutorialGuideOverlay.setHighlight({
+      kind: 'rect',
+      cx: Math.min(Game.logicWidth - 180, Math.max(180, x)),
+      cy: Math.min(Game.logicHeight - 120, Math.max(120, y)),
+      w: Math.min(370, Game.logicWidth - 84),
+      h: 82,
+      cornerR: 28,
+    });
+    this.tutorialGuideOverlay.setHandTexture(TextureCache.get('fruit_slice_ui_tutorial_hand'));
+    this.tutorialGuideOverlay.show();
+  }
+
+  private pulseTutorialTarget(): void {
+    if (!this.tutorialTarget) return;
+    this.showTutorialFruitStep(
+      this.tutorialTarget,
+      this.tutorialStep === 'second' ? '请点击高亮的相同鲜果' : '先点击高亮的下方鲜果',
+    );
+  }
+
+  private onTutorialScoreAdded(): void {
+    if (this.tutorialStep !== 'waitingMatch') return;
+    this.tutorialStep = 'score';
+    this.tutorialTarget = null;
+    this.showTutorialMessage('连切满 5 次，果篮蓄满金星自动触发「必杀月牙横斩」!');
+    this.scheduleTutorial(() => this.completeTutorial(), 2400);
+  }
+
+  private completeTutorial(): void {
+    if (this.tutorialStep === 'done' || this.tutorialStep === 'idle') return;
+    markFruitSliceTutorialDone();
+    this.tutorialStep = 'done';
+    this.tutorialTargets = [];
+    this.tutorialTarget = null;
+    this.hideTutorialOverlay();
+  }
+
+  private scheduleTutorial(callback: () => void, delayMs: number): void {
+    const timer = setTimeout(() => {
+      const idx = this.tutorialTimers.indexOf(timer);
+      if (idx >= 0) this.tutorialTimers.splice(idx, 1);
+      callback();
+    }, delayMs);
+    this.tutorialTimers.push(timer);
+  }
+
+  private hideTutorialOverlay(): void {
+    while (this.tutorialTimers.length > 0) {
+      const timer = this.tutorialTimers.pop();
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    this.tutorialGuideOverlay.hide();
+    this.tutorialTargets = [];
+    this.tutorialTarget = null;
+    if (this.tutorialStep !== 'done') this.tutorialStep = 'idle';
   }
 
   private finishRound(failReason: FruitSliceFailReason): void {
@@ -3185,9 +2563,7 @@ export class FruitSliceEndlessScene implements Scene {
       this.reviveUsed = true;
       failReason = 'abandon_revive';
     }
-    if (this.score > 0) {
-      recordDailySideModePlay();
-    }
+    if (this.score > 0) recordDailySideModePlay();
     this.lastCoinReward = settleFruitSliceCoinReward(this.score);
     const isNewBest = this.score > 0 ? recordFruitSliceRun(this.score) : false;
     this.bestScore = getFruitSliceBestScore();
@@ -3293,11 +2669,8 @@ export class FruitSliceEndlessScene implements Scene {
     const burstRoot = new PIXI.Container();
     burstRoot.position.set(centerX, centerY);
     root.addChild(burstRoot);
-
     const rays = this.buildRewardRays(20, 84, 220, 0xffe27a, 0.42);
-    const ringRays = this.buildRewardRays(14, 110, 178, 0xffffff, 0.22);
-    ringRays.rotation = Math.PI / 14;
-    burstRoot.addChild(rays, ringRays);
+    burstRoot.addChild(rays);
 
     const title = new PIXI.Text('获得金币', {
       fontFamily: STORYBOOK_FONT_FAMILY,
@@ -3331,25 +2704,6 @@ export class FruitSliceEndlessScene implements Scene {
     amount.resolution = 2;
     root.addChild(amount);
 
-    const lines: string[] = [];
-    if (reward.firstRunCoins > 0) lines.push(`每日首局挑战 +${reward.firstRunCoins}`);
-    if (reward.scoreCoins > 0) lines.push(`达到 ${reward.scoreTierMinScore} 分档位奖励 +${reward.scoreCoins}`);
-    if (lines.length === 0) lines.push('果切挑战奖励');
-    const detail = new PIXI.Text(lines.join('\n'), {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 23,
-      fill: 0xfff1d0,
-      fontWeight: '900',
-      stroke: 0x3b2316,
-      strokeThickness: 4,
-      align: 'center',
-      lineHeight: 32,
-    });
-    detail.anchor.set(0.5);
-    detail.position.set(centerX, centerY + 206);
-    detail.resolution = 2;
-    root.addChild(detail);
-
     const closeHint = new PIXI.Text('点击任意处入账', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 23,
@@ -3359,7 +2713,7 @@ export class FruitSliceEndlessScene implements Scene {
       strokeThickness: 4,
     });
     closeHint.anchor.set(0.5);
-    closeHint.position.set(centerX, H * 0.78);
+    closeHint.position.set(centerX, H * 0.76);
     closeHint.resolution = 2;
     root.addChild(closeHint);
 
@@ -3372,12 +2726,10 @@ export class FruitSliceEndlessScene implements Scene {
         return;
       }
       elapsed += delta / 60;
-      const t = elapsed;
       rays.rotation += delta * 0.012;
-      ringRays.rotation -= delta * 0.0065;
-      const settle = 1 - Math.pow(1 - Math.min(1, t * 4), 3);
-      coin.scale.set(0.75 * settle + Math.sin(t * 4.6) * 0.05 * settle);
-      closeHint.alpha = 0.6 + Math.sin(t * 4.2) * 0.4;
+      const settle = 1 - Math.pow(1 - Math.min(1, elapsed * 4), 3);
+      coin.scale.set(0.75 * settle + Math.sin(elapsed * 4.6) * 0.05 * settle);
+      closeHint.alpha = 0.6 + Math.sin(elapsed * 4.2) * 0.4;
     };
     this.addTransientTicker(tick);
 
@@ -3386,11 +2738,9 @@ export class FruitSliceEndlessScene implements Scene {
       closing = true;
       this.removeTransientTicker(tick);
       AudioManager.playButtonSound();
-      title.visible = amount.visible = detail.visible = closeHint.visible = burstRoot.visible = coin.visible = false;
-      this.playCoinDepositEffect(centerX, centerY, () => {
-        this.hideEndOverlay();
-        this.showEndOverlay(isNewBest);
-      });
+      this.bumpTopCoin();
+      this.hideEndOverlay();
+      this.showEndOverlay(isNewBest);
     });
 
     this.overlayLayer.addChild(root);
@@ -3425,44 +2775,6 @@ export class FruitSliceEndlessScene implements Scene {
     return '1000 分起每局结算领金币';
   }
 
-  private playCoinDepositEffect(fromX: number, fromY: number, done: () => void): void {
-    const targetX = this.coinBar.x + 8;
-    const targetY = this.coinBar.y;
-    const coin = createCoinIcon(28);
-    coin.position.set(fromX, fromY);
-    coin.scale.set(1.4);
-    this.overlayLayer.addChild(coin);
-
-    let elapsed = 0;
-    const duration = 0.68;
-    const tick = (): void => {
-      if (coin.destroyed) {
-        this.removeTransientTicker(tick);
-        return;
-      }
-      elapsed += Game.ticker.deltaMS / 1000;
-      const p = Math.min(elapsed / duration, 1);
-      const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-      coin.x = fromX + (targetX - fromX) * ease;
-      coin.y = fromY + (targetY - fromY) * ease - Math.sin(p * Math.PI) * 86;
-      coin.scale.set(1.4 - 0.7 * p);
-      coin.rotation += 0.18;
-      if (p >= 1) {
-        this.removeTransientTicker(tick);
-        coin.parent?.removeChild(coin);
-        coin.destroy({ children: true });
-        this.coinBar.refresh();
-        this.coinBar.bump();
-        this.spawnCenterBanner('金币已入账!');
-        const t = this.trackTimer(setTimeout(() => {
-          this.finishTimer(t);
-          done();
-        }, 260));
-      }
-    };
-    this.addTransientTicker(tick);
-  }
-
   private async reviveFromFailByAd(): Promise<void> {
     if (this.reviveUsed || this.reviveAdBusy) return;
     this.reviveAdBusy = true;
@@ -3489,28 +2801,11 @@ export class FruitSliceEndlessScene implements Scene {
         entry.node.destroy({ children: true });
       }
       this.pipeStack.length = 0;
-      this.clearGridOverflowFruitsForRevive();
       this.updateHud();
       this.spawnCenterBanner('满血复活 · 继续冲分!');
     } finally {
       this.reviveAdBusy = false;
     }
-  }
-
-  private clearGridOverflowFruitsForRevive(): void {
-    const lineY = this.gridWarningLineY();
-    const overflowNodes = this.fruits.filter((node) => {
-      if (node.state !== 'fixed' && node.state !== 'settled') return false;
-      return Math.max(node.y + node.radius, (node.__slideTo ?? node.y) + node.radius) >= lineY;
-    });
-    for (const node of overflowNodes) {
-      const idx = this.fruits.indexOf(node);
-      if (idx >= 0) this.fruits.splice(idx, 1);
-      this.spawnSliceBurst(node.fruitId, node.x, node.y, false);
-      node.parent?.removeChild(node);
-      node.destroy({ children: true });
-    }
-    this.refreshFruitDepth();
   }
 
   private hideEndOverlay(): void {
@@ -3520,41 +2815,13 @@ export class FruitSliceEndlessScene implements Scene {
     this.endOverlay = null;
   }
 
-  /** 底部主厨横刀上挑挥斩动效 */
-  private playPipeKnifeSlash(targetX: number, targetY: number, _fruitColor: number, isMega = false): void {
-    const baseKnifeX = this.layout.tubeCenterX;
-    const baseKnifeY = this.layout.knifeY;
-    const dir = this.matchCountThisRound % 2 === 0 ? 1 : -1;
-    let elapsed = 0;
-    const duration = isMega ? 0.34 : 0.22;
-
-    const tick = (): void => {
-      elapsed += Game.ticker.deltaMS / 1000;
-      const t = Math.min(1, elapsed / duration);
-      const sweep = Math.sin(t * Math.PI);
-      if (!this.pipeKnifeSprite.destroyed) {
-        this.pipeKnifeSprite.x = baseKnifeX + dir * sweep * (isMega ? 46 : 30);
-        this.pipeKnifeSprite.y = baseKnifeY - sweep * (isMega ? 72 : Math.min(48, Math.max(18, baseKnifeY - targetY) * 0.22));
-        this.pipeKnifeSprite.rotation = dir * sweep * (isMega ? 0.32 : 0.2);
-      }
-      if (t >= 1) {
-        this.removeTransientTicker(tick);
-        if (!this.pipeKnifeSprite.destroyed) {
-          this.pipeKnifeSprite.position.set(baseKnifeX, baseKnifeY);
-          this.pipeKnifeSprite.rotation = 0;
-        }
-      }
-    };
-    this.addTransientTicker(tick);
-  }
-
-  /** 手绘弯月刀气 + 水彩果汁泼溅 + 真实果肉对半切开飞散！ */
   private spawnSliceBurst(fruitId: FruitId, x: number, y: number, isMegaFever = false): void {
     const fruitColor = FRUIT_MAP[fruitId]?.color ?? 0xffcc66;
-    this.playPipeKnifeSlash(x, y, fruitColor, isMegaFever);
     Haptics.medium();
 
-    // 1. 真实对半切开整果飞散
+    // 编织果篮弹性接果小弹跳！
+    this.pulseBasketBounce(isMegaFever ? 0.18 : 0.1);
+
     const wholeTex = TextureCache.get(fruitSliceV2TextureKey(fruitId));
     spawnHalfSplitFruit(
       this.effectLayer,
@@ -3567,7 +2834,6 @@ export class FruitSliceEndlessScene implements Scene {
       (fn) => this.removeTransientTicker(fn),
     );
 
-    // 2. 手绘弯月刀气 + 可着色水彩果汁渍 + 四角星芒
     spawnPainterlySliceVfx(
       this.effectLayer,
       this.vfxFrames,
@@ -3580,7 +2846,6 @@ export class FruitSliceEndlessScene implements Scene {
       (fn) => this.removeTransientTicker(fn),
     );
 
-    // 3. 轻盈果肉切片飞溅（复用已加载切片贴图）
     const keys = [fruitId, `${fruitId}__b2`];
     const pieceCount = isMegaFever ? 8 : 5;
     for (let i = 0; i < pieceCount; i += 1) {
@@ -3588,19 +2853,17 @@ export class FruitSliceEndlessScene implements Scene {
       if (!tex || tex === PIXI.Texture.EMPTY) continue;
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);
-      const sizeBase = (isMegaFever ? 38 : 30) + Math.random() * 14;
-      sp.scale.set(sizeBase / Math.max(1, Math.max(tex.width, tex.height)));
+      sp.scale.set(((isMegaFever ? 40 : 32) + Math.random() * 14) / Math.max(1, Math.max(tex.width, tex.height)));
       sp.position.set(x, y);
       this.effectLayer.addChild(sp);
       const angle = -Math.PI / 2 + ((i / pieceCount) - 0.5) * Math.PI * 1.5 + (Math.random() - 0.5) * 0.3;
-      const speed = (isMegaFever ? 165 : 125) + Math.random() * 75;
+      const speed = (isMegaFever ? 165 : 130) + Math.random() * 75;
       this.animateEffect(sp, Math.cos(angle) * speed, Math.sin(angle) * speed - 48, 0.72 + Math.random() * 0.2, 0.19);
     }
 
-    // 4. 少量晶莹果汁液滴
     for (let i = 0; i < (isMegaFever ? 14 : 9); i += 1) {
       const drop = new PIXI.Graphics();
-      drop.beginFill(isMegaFever ? 0xffd54a : fruitColor, 0.9);
+      drop.beginFill(isMegaFever ? 0xffd54a : fruitColor, 0.92);
       drop.drawEllipse(0, 0, 3.5 + Math.random() * 3, 6 + Math.random() * 4);
       drop.endFill();
       drop.position.set(x, y);
@@ -3610,6 +2873,31 @@ export class FruitSliceEndlessScene implements Scene {
       const speed = 110 + Math.random() * 110;
       this.animateEffect(drop, Math.cos(angle) * speed, Math.sin(angle) * speed - 35, 0.58 + Math.random() * 0.2, 0.26);
     }
+  }
+
+  private pulseBasketBounce(strength: number): void {
+    const baseW = this.layout.basketW;
+    const bTex = this.basketSprite.texture;
+    if (!bTex || bTex === PIXI.Texture.EMPTY) return;
+    const baseH = baseW / Math.max(0.2, bTex.width / bTex.height);
+    let t = 0;
+    const tick = (): void => {
+      if (this.basketSprite.destroyed) {
+        this.removeTransientTicker(tick);
+        return;
+      }
+      t += Game.ticker.deltaMS / 1000;
+      const p = Math.min(1, t / 0.24);
+      const wave = Math.sin(p * Math.PI) * strength;
+      this.basketSprite.width = baseW * (1 + wave);
+      this.basketSprite.height = baseH * (1 - wave * 0.6);
+      if (p >= 1) {
+        this.basketSprite.width = baseW;
+        this.basketSprite.height = baseH;
+        this.removeTransientTicker(tick);
+      }
+    };
+    this.addTransientTicker(tick);
   }
 
   private spawnShockwave(x: number, y: number, color: number, startRadius: number, endRadius: number, duration: number): void {
@@ -3637,10 +2925,9 @@ export class FruitSliceEndlessScene implements Scene {
     this.addTransientTicker(tick);
   }
 
-  /** 暖金手绘飘分（去除旧版丑黑方框，清爽高对比字体直飘入计分牌！） */
   private spawnScoreGain(gain: number, x: number, y: number, tagText?: string): void {
     const root = new PIXI.Container();
-    const scoreX = Math.min(Game.logicWidth - 126, Math.max(126, x + 116));
+    const scoreX = Math.min(Game.logicWidth - 120, Math.max(120, x + 118));
     const scoreY = y - 16;
 
     const main = new PIXI.Text(`+${gain}`, {
@@ -3663,37 +2950,31 @@ export class FruitSliceEndlessScene implements Scene {
     root.addChild(main);
 
     if (tagText) {
-      const badge = new PIXI.Container();
-      const bBg = new PIXI.Graphics();
-      const bw = Math.max(96, tagText.length * 19 + 24);
-      bBg.beginFill(0xfff4d4, 0.96);
-      bBg.lineStyle(2.4, 0x7a3812, 1);
-      bBg.drawRoundedRect(-bw / 2, -13, bw, 26, 13);
-      bBg.endFill();
       const bonus = new PIXI.Text(tagText, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 16,
-        fill: 0xb83c0c,
+        fontSize: 18,
+        fill: 0xfff7c2,
         fontWeight: '900',
+        stroke: 0x7a2b0a,
+        strokeThickness: 4.5,
+        lineJoin: 'round',
       });
       bonus.anchor.set(0.5);
+      bonus.position.set(8, 24);
       bonus.resolution = 2;
-      badge.addChild(bBg, bonus);
-      badge.position.set(12, 26);
-      badge.rotation = -0.05;
-      root.addChild(badge);
+      root.addChild(bonus);
     }
 
     root.position.set(scoreX, scoreY);
     root.scale.set(0);
     this.textEffectLayer.addChild(root);
 
-    const targetGlobal = this.scoreLabel.parent?.toGlobal(this.scoreLabel.position) ?? new PIXI.Point(180, 120);
+    const targetGlobal = this.scoreLabel.parent?.toGlobal(this.scoreLabel.position) ?? new PIXI.Point(76, 1080);
     const targetLocal = this.textEffectLayer.toLocal(targetGlobal);
 
-    const popDur = 0.3;
-    const holdDur = 0.36;
-    const flyDur = 0.44;
+    const popDur = 0.28;
+    const holdDur = 0.34;
+    const flyDur = 0.42;
     const total = popDur + holdDur + flyDur;
     const peakY = scoreY - 28;
     let elapsed = 0;
@@ -3708,8 +2989,7 @@ export class FruitSliceEndlessScene implements Scene {
       elapsed += Game.ticker.deltaMS / 1000;
       if (elapsed < popDur) {
         const p = elapsed / popDur;
-        const s = p < 0.6 ? (p / 0.6) * 1.45 : 1.45 - ((p - 0.6) / 0.4) * 0.35;
-        root.scale.set(s);
+        root.scale.set(p < 0.6 ? (p / 0.6) * 1.45 : 1.45 - ((p - 0.6) / 0.4) * 0.35);
         root.alpha = Math.min(1, p * 3);
         root.y = scoreY - 28 * (p * p);
       } else if (elapsed < popDur + holdDur) {
@@ -3746,14 +3026,13 @@ export class FruitSliceEndlessScene implements Scene {
 
   private pulseScoreLabel(): void {
     this.scoreLabelPulseT = 0;
-    this.scoreLabelPulseDur = 0.42;
+    this.scoreLabelPulseDur = 0.38;
     const lbl = this.scoreLabel;
     if (this.scorePulseTicker) return;
     const tick = (): void => {
       this.scoreLabelPulseT += Game.ticker.deltaMS / 1000;
       const p = Math.min(1, this.scoreLabelPulseT / this.scoreLabelPulseDur);
-      const s = p < 0.4 ? 1 + (p / 0.4) * 0.42 : 1.42 - ((p - 0.4) / 0.6) * 0.42;
-      lbl.scale.set(s);
+      lbl.scale.set(p < 0.4 ? 1 + (p / 0.4) * 0.38 : 1.38 - ((p - 0.4) / 0.6) * 0.38);
       if (p >= 1) {
         lbl.scale.set(1);
         this.removeTransientTicker(tick);
@@ -3796,12 +3075,9 @@ export class FruitSliceEndlessScene implements Scene {
       }
       elapsed += Game.ticker.deltaMS / 1000;
       const p = Math.min(1, elapsed / total);
-      if (p < 0.25) {
-        const e = p / 0.25;
-        label.scale.set(e * 1.32);
-      } else if (p < 0.7) {
-        label.scale.set(1.16 + Math.sin(p * Math.PI * 4) * 0.06);
-      } else {
+      if (p < 0.25) label.scale.set((p / 0.25) * 1.32);
+      else if (p < 0.7) label.scale.set(1.16 + Math.sin(p * Math.PI * 4) * 0.06);
+      else {
         const fp = (p - 0.7) / 0.3;
         label.y = y - fp * 34;
         label.alpha = 1 - fp;
@@ -3815,10 +3091,9 @@ export class FruitSliceEndlessScene implements Scene {
     this.addTransientTicker(tick);
   }
 
-  /** 暖木羊皮纸丝带居中横幅（取代旧版黑底生硬框） */
   private spawnCenterBanner(text: string): void {
     const root = new PIXI.Container();
-    root.position.set(Game.logicWidth / 2, this.layout.rackTop + 56);
+    root.position.set(Game.logicWidth / 2, this.layout.cliffOuterTopY - 96);
     root.scale.set(0.75);
     this.textEffectLayer.addChild(root);
 
@@ -3835,7 +3110,7 @@ export class FruitSliceEndlessScene implements Scene {
     label.resolution = 2;
 
     const w = Math.max(240, Math.min(Game.logicWidth - 64, Math.ceil(label.width) + 64));
-    const h = 58;
+    const h = 56;
     const bg = createStorybookNineSlice(
       'titlePlaque',
       w,
@@ -3846,7 +3121,7 @@ export class FruitSliceEndlessScene implements Scene {
     root.addChild(bg, label);
 
     let elapsed = 0;
-    const duration = 1.65;
+    const duration = 1.6;
     const tick = (): void => {
       if (root.destroyed) {
         this.removeTransientTicker(tick);
@@ -3895,19 +3170,16 @@ export class FruitSliceEndlessScene implements Scene {
       this.goalCelebrateBanner?.destroy({ children: true });
       this.goalCelebrateBanner = null;
     }
-    if (clearQueue) {
-      this.goalCelebrationQueue.length = 0;
-    } else if (wasOpen) {
-      this.pumpGoalCelebrationQueue();
-    }
+    if (clearQueue) this.goalCelebrationQueue.length = 0;
+    else if (wasOpen) this.pumpGoalCelebrationQueue();
   }
 
   private createGoalBanner(): PIXI.Container {
     const root = new PIXI.Container();
     const card = createStorybookNineSlice(
       'cardHighlight',
-      412,
-      86,
+      400,
+      82,
       { left: 28, top: 24, right: 28, bottom: 24 },
       { fill: 0xfff5d4, stroke: 0x7c3e16, radius: 24, strokeWidth: 4 },
     );
@@ -3917,19 +3189,19 @@ export class FruitSliceEndlessScene implements Scene {
 
   private presentMilestoneGoalCelebration(points: number): void {
     const banner = this.createGoalBanner();
-    const title = new PIXI.Text('阶段里程碑达成!', {
+    const title = new PIXI.Text('里程碑达成!', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 24,
       fill: 0x7a3812,
       fontWeight: '900',
     });
     title.anchor.set(0, 0.5);
-    title.position.set(-174, 0);
+    title.position.set(-166, 0);
     title.resolution = 2;
 
     const score = new PIXI.Text(`${points} 分`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 36,
+      fontSize: 34,
       fill: 0xe85a14,
       fontWeight: '900',
       stroke: 0xfff9e2,
@@ -3937,10 +3209,9 @@ export class FruitSliceEndlessScene implements Scene {
       lineJoin: 'round',
     });
     score.anchor.set(1, 0.5);
-    score.position.set(172, 0);
+    score.position.set(164, 0);
     score.resolution = 2;
     banner.addChild(title, score);
-
     this.showGoalBanner(banner, GOAL_MILESTONE_AUTO_SECONDS);
   }
 
@@ -3957,28 +3228,28 @@ export class FruitSliceEndlessScene implements Scene {
       const icon = new PIXI.Sprite(tex);
       icon.anchor.set(0.5);
       icon.scale.set(Math.min(54 / Math.max(1, tex.width), 54 / Math.max(1, tex.height)));
-      icon.position.set(-154, 0);
+      icon.position.set(-148, 0);
       banner.addChild(icon);
     }
 
     const name = new PIXI.Text(`解锁新果 · ${FRUIT_MAP[id]?.label ?? id}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 25,
+      fontSize: 24,
       fill: 0x703410,
       fontWeight: '900',
     });
     name.anchor.set(0, 0.5);
-    name.position.set(-112, -13);
+    name.position.set(-106, -12);
     name.resolution = 2;
 
-    const sub = new PIXI.Text(`${stageLabel}  ·  ${inCatalog ? '图鉴加成生效中' : '新鲜上桌'}`, {
+    const sub = new PIXI.Text(`${stageLabel} · ${inCatalog ? '图鉴加成生效' : '新鲜入场'}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 16,
       fill: inCatalog ? 0x2e7d34 : 0x8f5b30,
       fontWeight: '800',
     });
     sub.anchor.set(0, 0.5);
-    sub.position.set(-112, 16);
+    sub.position.set(-106, 15);
     sub.resolution = 2;
     banner.addChild(name, sub);
 
@@ -3987,7 +3258,7 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private showGoalBanner(banner: PIXI.Container, staySeconds: number): void {
-    banner.position.set(Game.logicWidth + 240, this.layout.rackTop + 62);
+    banner.position.set(Game.logicWidth + 240, this.layout.cliffOuterTopY - 110);
     banner.eventMode = 'none';
     this.textEffectLayer.addChild(banner);
     this.goalCelebrateBanner = banner;
@@ -3995,60 +3266,24 @@ export class FruitSliceEndlessScene implements Scene {
     const startX = banner.x;
     const targetX = Game.logicWidth / 2;
     let t = 0;
-    const dur = 0.4;
     this.goalCelebrateIntroTicker = (): void => {
       t += Game.ticker.deltaMS / 1000;
-      const p = Math.min(t / dur, 1);
-      const e = 1 - Math.pow(1 - p, 3);
-      banner.x = startX + (targetX - startX) * e;
-      if (p >= 1) {
-        if (this.goalCelebrateIntroTicker) {
-          Game.ticker.remove(this.goalCelebrateIntroTicker);
-          this.goalCelebrateIntroTicker = null;
-        }
+      const p = Math.min(t / 0.38, 1);
+      banner.x = startX + (targetX - startX) * (1 - Math.pow(1 - p, 3));
+      if (p >= 1 && this.goalCelebrateIntroTicker) {
+        Game.ticker.remove(this.goalCelebrateIntroTicker);
+        this.goalCelebrateIntroTicker = null;
       }
     };
     Game.ticker.add(this.goalCelebrateIntroTicker);
 
     this.goalCelebrateAutoTimer = setTimeout(() => {
       this.goalCelebrateAutoTimer = null;
-      this.animateGoalBannerOut();
+      this.dismissGoalCelebration();
     }, Math.round(staySeconds * 1000));
   }
 
-  private animateGoalBannerOut(): void {
-    const root = this.goalCelebrateBanner;
-    if (!root) {
-      this.pumpGoalCelebrationQueue();
-      return;
-    }
-    const startX = root.x;
-    const targetX = -260;
-    let t = 0;
-    const dur = 0.36;
-    this.goalCelebrateIntroTicker = (): void => {
-      t += Game.ticker.deltaMS / 1000;
-      const p = Math.min(t / dur, 1);
-      root.x = startX + (targetX - startX) * (p * p);
-      root.alpha = 1 - Math.max(0, p - 0.5) / 0.5;
-      if (p >= 1) {
-        if (this.goalCelebrateIntroTicker) {
-          Game.ticker.remove(this.goalCelebrateIntroTicker);
-          this.goalCelebrateIntroTicker = null;
-        }
-        this.dismissGoalCelebration();
-      }
-    };
-    Game.ticker.add(this.goalCelebrateIntroTicker);
-  }
-
-  private animateEffect(
-    node: PIXI.DisplayObject,
-    dx: number,
-    dy: number,
-    duration: number,
-    spinSpeed = 0.16,
-  ): void {
+  private animateEffect(node: PIXI.DisplayObject, dx: number, dy: number, duration: number, spinSpeed = 0.16): void {
     const startX = node.x;
     const startY = node.y;
     let elapsed = 0;
@@ -4060,11 +3295,9 @@ export class FruitSliceEndlessScene implements Scene {
       elapsed += Game.ticker.deltaMS / 1000;
       const p = Math.min(elapsed / duration, 1);
       node.x = startX + dx * p;
-      node.y = startY + dy * p + 185 * p * p;
+      node.y = startY + dy * p + 210 * p * p;
       node.alpha = p < 0.65 ? 1 : 1 - (p - 0.65) / 0.35;
-      if ('rotation' in node && spinSpeed !== 0) {
-        node.rotation += spinSpeed;
-      }
+      if ('rotation' in node && spinSpeed !== 0) node.rotation += spinSpeed;
       if (p >= 1) {
         this.removeTransientTicker(tick);
         node.parent?.removeChild(node);
@@ -4076,11 +3309,11 @@ export class FruitSliceEndlessScene implements Scene {
 
   private updateHud(): void {
     this.scoreLabel.text = String(this.displayedScore);
-    this.bestLabel.text = String(Math.max(this.bestScore, this.displayedScore));
-    this.renderHudTitlePill();
-    this.renderMilestoneProgressBar();
-    this.refreshFeverGauge();
-    this.refreshComboAlcove();
+    this.bestLabel.text = `最高 ${Math.max(this.bestScore, this.displayedScore)}`;
+    const stage = FRUIT_SLICE_STAGES[this.currentStageIndex] ?? FRUIT_SLICE_STAGES[0]!;
+    this.topStageText.text = `果切无尽 · ${stage.label}`;
+    this.refreshRightSilhouetteProgress();
+    this.renderBasketFeverStars();
   }
 
   private refreshFruitDepth(): void {
@@ -4089,61 +3322,54 @@ export class FruitSliceEndlessScene implements Scene {
     }
   }
 
-  private pipeStackCenterX(): number {
-    return this.layout.tubeCenterX;
-  }
-
   private pipeStackY(stackIndex: number): number {
     const L = this.layout;
     const base = this.pipeBlockRemoved
-      ? L.tubeBottomY - L.pipeFruitRadius - 6
-      : L.plugTopY - L.pipeFruitRadius - 2;
+      ? L.canyonFloorY - L.pipeFruitRadius - 2
+      : L.plankTopY - L.pipeFruitRadius - 2;
     return base - stackIndex * L.pipeSlotStep;
   }
 
   private pipeSlot(stackIndex: number): { x: number; y: number; rotation: number } {
     const r = this.layout.pipeFruitRadius;
     const altSign = stackIndex % 2 === 0 ? 1 : -1;
-    const lateral = altSign * r * 0.14 + (Math.random() - 0.5) * r * 0.12;
-    const rotation = altSign * 0.18 + (Math.random() - 0.5) * 0.14;
+    const lateral = altSign * r * 0.2 + (Math.random() - 0.5) * r * 0.14;
+    const rotation = altSign * 0.22 + (Math.random() - 0.5) * 0.16;
     return {
-      x: this.pipeStackCenterX() + lateral,
+      x: this.layout.canyonCenterX + lateral,
       y: this.pipeStackY(stackIndex),
       rotation,
     };
   }
 
   private boardSurfaceYAt(x: number): number | null {
-    const geometry = this.boardGeometry;
-    if (!geometry) return null;
-    if (x < geometry.leftOuterX || x > geometry.rightOuterX) return null;
-    if (x > geometry.leftInnerX && x < geometry.rightInnerX) return null;
-    if (x <= geometry.leftInnerX) {
-      const t = Math.max(0, Math.min(1, (x - geometry.leftOuterX) / Math.max(1, geometry.boardW)));
-      const fromEdge = this.computeEdgeWorldY('left', t, geometry.boardH, geometry.baseY);
-      return fromEdge ?? (geometry.surfaceOuterY + (geometry.surfaceInnerY - geometry.surfaceOuterY) * t);
+    const geom = this.cliffGeometry;
+    if (!geom) return null;
+    if (x > geom.leftInnerX && x < geom.rightInnerX) return null;
+    if (x <= geom.leftInnerX) {
+      const t = Math.max(0, Math.min(1, (x - geom.leftOuterX) / Math.max(1, geom.leftW)));
+      return this.computeEdgeWorldY('left', t, geom.cliffH, geom.baseY)
+        ?? (geom.surfaceOuterY + (geom.surfaceInnerY - geom.surfaceOuterY) * t);
     }
-    const t = Math.max(0, Math.min(1, (geometry.rightOuterX - x) / Math.max(1, geometry.boardW)));
-    const fromEdge = this.computeEdgeWorldY('right', t, geometry.boardH, geometry.baseY);
-    return fromEdge ?? (geometry.surfaceOuterY + (geometry.surfaceInnerY - geometry.surfaceOuterY) * t);
+    const t = Math.max(0, Math.min(1, (geom.rightOuterX - x) / Math.max(1, geom.rightW)));
+    return this.computeEdgeWorldY('right', t, geom.cliffH, geom.baseY)
+      ?? (geom.surfaceOuterY + (geom.surfaceInnerY - geom.surfaceOuterY) * t);
   }
 
-  /** 旋风打乱道具：刷新所有静态水果并保底与筒顶凑对，附带跳跃洗牌手感 */
   private shuffleFruits(): void {
     if (this.gameOver) return;
     const activeIds = getFruitSliceActiveFruitIds(this.score);
-    const shuffleTargets = this.fruits.filter((node) => node.state === 'fixed' || node.state === 'settled');
+    const targets = this.fruits.filter((n) => n.state === 'fixed' || n.state === 'settled');
     const pipeTop = this.pipeStack[this.pipeStack.length - 1];
-    const nextIds = pickBalancedRefillIds(shuffleTargets.length, activeIds, pipeTop?.fruitId ?? null, []);
+    const nextIds = pickBalancedRefillIds(targets.length, activeIds, pipeTop?.fruitId ?? null, []);
 
-    for (let i = 0; i < shuffleTargets.length; i += 1) {
-      const node = shuffleTargets[i]!;
+    for (let i = 0; i < targets.length; i += 1) {
+      const node = targets[i]!;
       this.setFruitNodeVisual(node, nextIds[i] ?? activeIds[Math.floor(Math.random() * activeIds.length)]!);
-      node.rotation = (Math.random() - 0.5) * 0.35;
-      // 轻巧弹跳洗牌动画
+      node.rotation = (Math.random() - 0.5) * 0.45;
       node.scale.set(0.45);
       let t = 0;
-      const delay = (i % 7) * 0.02;
+      const delay = (i % 7) * 0.018;
       const tick = (): void => {
         if (node.destroyed) {
           this.removeTransientTicker(tick);
@@ -4151,8 +3377,7 @@ export class FruitSliceEndlessScene implements Scene {
         }
         t += Game.ticker.deltaMS / 1000;
         const p = Math.max(0, Math.min(1, (t - delay) / 0.24));
-        const s = 0.45 + 0.55 * (1 - Math.pow(1 - p, 3)) + Math.sin(p * Math.PI) * 0.14;
-        node.scale.set(s);
+        node.scale.set(0.45 + 0.55 * (1 - Math.pow(1 - p, 3)) + Math.sin(p * Math.PI) * 0.14);
         if (p >= 1) {
           node.scale.set(1);
           this.removeTransientTicker(tick);
@@ -4161,12 +3386,11 @@ export class FruitSliceEndlessScene implements Scene {
       this.addTransientTicker(tick);
     }
 
-    // 保证最底行也有与筒顶匹配的鲜果
-    if (pipeTop && shuffleTargets.length > 0) {
-      const bottomRow = this.getBottomFruitRow(shuffleTargets);
+    if (pipeTop && targets.length > 0) {
+      const bottomRow = this.getBottomFruitRow(targets);
       if (bottomRow.length > 0 && !bottomRow.some((n) => n.fruitId === pipeTop.fruitId)) {
-        const target = bottomRow[Math.floor(Math.random() * bottomRow.length)]!;
-        this.setFruitNodeVisual(target, pipeTop.fruitId);
+        const pick = bottomRow[Math.floor(Math.random() * bottomRow.length)]!;
+        this.setFruitNodeVisual(pick, pipeTop.fruitId);
       }
     }
     this.spawnCenterBanner('旋风洗牌完成!');
@@ -4179,20 +3403,18 @@ export class FruitSliceEndlessScene implements Scene {
       if (y > bottomY) bottomY = y;
     }
     if (!Number.isFinite(bottomY)) return [];
-    const rowThreshold = Math.max(46, this.gridRowStep() * 0.65);
-    return nodes.filter((node) => bottomY - (node.__slideTo ?? node.y) <= rowThreshold);
+    return nodes.filter((node) => bottomY - (node.__slideTo ?? node.y) <= 92);
   }
 
-  /** 切消道具：利落一刀斩碎切果筒最顶端孤果（并顺带消除场上 1 颗同果，本刀不计分） */
   private eliminatePipeTopPair(): void {
     if (this.gameOver) return;
     const top = this.pipeStack[this.pipeStack.length - 1];
     if (!top) {
-      this.spawnCenterBanner('切果筒现在是空的哦');
+      this.spawnCenterBanner('峡谷槽目前为空');
       return;
     }
-    const candidates = this.fruits.filter((node) =>
-      (node.state === 'fixed' || node.state === 'settled') && node.fruitId === top.fruitId);
+    const candidates = this.fruits.filter((n) =>
+      (n.state === 'fixed' || n.state === 'settled') && n.fruitId === top.fruitId);
     const fruitId = top.fruitId;
     const pipeX = top.node.x;
     const pipeY = top.node.y;
@@ -4215,7 +3437,7 @@ export class FruitSliceEndlessScene implements Scene {
       this.spawnSliceBurst(fruitId, bx, by, false);
       this.wakeSettledFruitsAbove(bx, by, br);
     }
-    this.spawnCenterBanner('一刀切消!');
+    this.spawnCenterBanner('炸弹消除!');
     AudioManager.playOrderCompleteSound();
     this.refillIfNeeded();
     this.updateHud();
