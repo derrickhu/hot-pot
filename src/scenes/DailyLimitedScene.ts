@@ -146,8 +146,10 @@ const DAILY_PLATES_TEXTURE_KEY = 'bowl_plates';
 const DAILY_PLATES_TEXTURE_PATH = 'subpackages/bowl_game/assets/images/bowl_plates.png';
 const DAILY_MEADOW_BG_TEXTURE_KEY = 'daily_limited_meadow_bg_v2';
 const DAILY_MEADOW_BG_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_meadow_bg_v2.jpg';
-const DAILY_BUFFER_TROUGH_TEXTURE_KEY = 'daily_limited_buffer_trough_v2';
-const DAILY_BUFFER_TROUGH_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_buffer_trough_v2.png';
+const DAILY_PICNIC_CLOTH_TEXTURE_KEY = 'daily_limited_picnic_cloth_v1';
+const DAILY_PICNIC_CLOTH_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_picnic_cloth_v1.png';
+const DAILY_WOOD_TRAY_TEXTURE_KEY = 'daily_limited_wood_tray_v1';
+const DAILY_WOOD_TRAY_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_wood_tray_v1.png';
 const DAILY_TOOL_BUTTONS_TEXTURE_KEY = 'daily_limited_tool_buttons_v3';
 const DAILY_TOOL_BUTTONS_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_tool_buttons_v3.png';
 const DAILY_TOOL_PANELS_TEXTURE_KEY = 'daily_limited_tool_panels_sheet';
@@ -544,7 +546,8 @@ export class DailyLimitedScene implements Scene {
     ]);
     await Promise.all([
       this.loadSceneTexture(DAILY_MEADOW_BG_TEXTURE_KEY, DAILY_MEADOW_BG_PATH),
-      this.loadSceneTexture(DAILY_BUFFER_TROUGH_TEXTURE_KEY, DAILY_BUFFER_TROUGH_PATH),
+      this.loadSceneTexture(DAILY_PICNIC_CLOTH_TEXTURE_KEY, DAILY_PICNIC_CLOTH_PATH),
+      this.loadSceneTexture(DAILY_WOOD_TRAY_TEXTURE_KEY, DAILY_WOOD_TRAY_PATH),
       TextureCache.load(DAILY_PLATES_TEXTURE_KEY, DAILY_PLATES_TEXTURE_PATH),
       this.loadSceneTexture(DAILY_BACK_BUTTON_TEXTURE_KEY, DAILY_BACK_BUTTON_PATH),
       this.loadSceneTexture(DAILY_TOOL_BUTTONS_TEXTURE_KEY, DAILY_TOOL_BUTTONS_PATH),
@@ -623,10 +626,10 @@ export class DailyLimitedScene implements Scene {
   private buildStaticUi(): void {
     this.container.addChild(
       this.bgLayer,
-      this.hudLayer,
-      this.orderPlateLayer,
-      this.progressLayer,
       this.boardFrameLayer,
+      this.hudLayer,
+      this.progressLayer,
+      this.orderPlateLayer,
       this.cardLayer,
       this.liftLayer,
       this.bufferLayer,
@@ -1072,6 +1075,32 @@ export class DailyLimitedScene implements Scene {
     }
 
     this.boardFrameLayer.addChild(g);
+
+    // 5. 复古珊瑚红白格子野餐布（位于主棋盘正下方，统一承托「上排5只白瓷圆碟 + 下排一体8槽暖木长托盘」，彻底汇聚下半视觉热区！）
+    const picnicX = Math.round((W - this.layout.picnicWidth) / 2);
+    const picnicY = this.layout.picnicTop;
+    const picnicShadow = new PIXI.Graphics();
+    picnicShadow.beginFill(0x134f2b, 0.28);
+    picnicShadow.drawRoundedRect(picnicX + 10, picnicY + 10, this.layout.picnicWidth - 20, this.layout.picnicHeight - 8, 26);
+    picnicShadow.endFill();
+    this.boardFrameLayer.addChild(picnicShadow);
+
+    const clothTex = TextureCache.get(DAILY_PICNIC_CLOTH_TEXTURE_KEY);
+    if (clothTex) {
+      const clothSp = new PIXI.Sprite(clothTex);
+      clothSp.anchor.set(0.5);
+      clothSp.width = this.layout.picnicWidth;
+      clothSp.height = this.layout.picnicHeight;
+      clothSp.position.set(frameCx, Math.round(picnicY + this.layout.picnicHeight / 2));
+      this.boardFrameLayer.addChild(clothSp);
+    } else {
+      const clothFallback = new PIXI.Graphics();
+      clothFallback.beginFill(0xe57a6e, 1);
+      clothFallback.lineStyle(4, 0xfff8eb, 1);
+      clothFallback.drawRoundedRect(picnicX + 8, picnicY, this.layout.picnicWidth - 16, this.layout.picnicHeight, 22);
+      clothFallback.endFill();
+      this.boardFrameLayer.addChild(clothFallback);
+    }
   }
 
   // ==================== 开局发牌 & 状态流转 ====================
@@ -1317,10 +1346,10 @@ export class DailyLimitedScene implements Scene {
     const root = new PIXI.Container();
     root.position.set(cx, cy);
 
-    // 草坪接地投影（让亮白陶瓷圆碟在清爽翡翠草坪上真实浮立、干净透亮）
+    // 野餐布上的柔和暖栗红布面接地投影（让 5 只亮白陶瓷圆碟在复古珊瑚红白格布上立体浮出、一眼锁焦！）
     const groundShadow = new PIXI.Graphics();
-    groundShadow.beginFill(0x16522e, 0.24);
-    groundShadow.drawEllipse(0, size * 0.42, size * 0.44, size * 0.14);
+    groundShadow.beginFill(0x5e1c14, 0.26);
+    groundShadow.drawEllipse(0, size * 0.42, size * 0.45, size * 0.14);
     groundShadow.endFill();
     root.addChild(groundShadow);
 
@@ -1886,7 +1915,7 @@ export class DailyLimitedScene implements Scene {
     PIXI.Ticker.shared.add(tick);
   }
 
-  // ==================== 手绘暖木栅栏暂存槽（参考《羊了个羊》视觉锚点，7+1 格同类归并） ====================
+  // ==================== 野餐布上一体雕刻 8 槽暖木长托盘（差异化果茶野餐主题，7+1 格同类归并） ====================
 
   private renderBuffer(): void {
     const W = Game.logicWidth;
@@ -1897,55 +1926,65 @@ export class DailyLimitedScene implements Scene {
     const startX = Math.round((W - totalW) / 2);
     const y = this.layout.bufferTopY;
     const activeSize = this.activeBufferSize();
-    const troughTex = TextureCache.get(DAILY_BUFFER_TROUGH_TEXTURE_KEY);
+    const trayTex = TextureCache.get(DAILY_WOOD_TRAY_TEXTURE_KEY);
 
-    const staticSig = `${totalSlots}|${activeSize}|${y}|${troughTex ? 1 : 0}`;
+    const staticSig = `${totalSlots}|${activeSize}|${y}|${trayTex ? 1 : 0}`;
     if (this.bufferStaticSignature !== staticSig || !this.bufferStaticView) {
       if (this.bufferStaticView && !this.bufferStaticView.destroyed) {
         this.bufferStaticView.destroy({ children: true });
       }
       const staticRoot = new PIXI.Container();
 
-      // 草坪接地投影 + 手绘暖栗木栅栏暂存槽（直接立于鲜亮翡翠草坪之上，对比强烈、质感饱满！）
+      // 野餐布上的暖红棕实木托盘投影 + 一体双耳暖胡桃木手绘长托盘
       const shadow = new PIXI.Graphics();
-      shadow.beginFill(0x134f2b, 0.30);
+      shadow.beginFill(0x591c12, 0.30);
       shadow.drawRoundedRect(
-        Math.round((W - this.layout.troughWidth) / 2) + 8,
-        Math.round(this.layout.troughCenterY + this.layout.troughHeight * 0.24),
-        this.layout.troughWidth - 16,
-        Math.round(this.layout.troughHeight * 0.30),
-        18,
+        Math.round((W - this.layout.troughWidth) / 2) + 14,
+        Math.round(this.layout.troughCenterY - this.layout.troughHeight / 2 + 8),
+        this.layout.troughWidth - 28,
+        this.layout.troughHeight - 4,
+        24,
       );
       shadow.endFill();
       staticRoot.addChild(shadow);
 
-      if (troughTex) {
-        const troughSp = new PIXI.Sprite(troughTex);
-        troughSp.anchor.set(0.5);
-        troughSp.width = this.layout.troughWidth;
-        troughSp.height = this.layout.troughHeight;
-        troughSp.position.set(Math.round(W / 2), this.layout.troughCenterY);
-        staticRoot.addChild(troughSp);
+      if (trayTex) {
+        const traySp = new PIXI.Sprite(trayTex);
+        traySp.anchor.set(0.5);
+        traySp.width = this.layout.troughWidth;
+        traySp.height = this.layout.troughHeight;
+        traySp.position.set(Math.round(W / 2), this.layout.troughCenterY);
+        staticRoot.addChild(traySp);
       } else {
         const fallback = new PIXI.Graphics();
-        fallback.beginFill(0x8c4b1e, 1);
+        fallback.beginFill(0x8a4b1f, 1);
         fallback.lineStyle(5, 0x46220e, 1);
-        fallback.drawRoundedRect(startX - 18, y - 16, totalW + 36, slotSize + 36, 20);
+        fallback.drawRoundedRect(startX - 24, y - 16, totalW + 48, slotSize + 32, 22);
         fallback.endFill();
         staticRoot.addChild(fallback);
       }
 
-      // 槽膛内优雅木刻暗格定位槽（空槽低调不抢眼，放入亮白水果牌后瞬间跳出如宝石！）
+      // 木托盘内一体精雕的 8 个圆角方形凹槽（精确亚像素对齐，上暗下亮真实木刻内倒角！）
       for (let i = 0; i < totalSlots; i += 1) {
         const sx = startX + i * (slotSize + gap);
         const locked = i >= activeSize;
         if (!locked) {
-          const guide = new PIXI.Graphics();
-          guide.beginFill(0x5c2c0e, 0.32);
-          guide.lineStyle(1.8, 0xb87439, 0.45);
-          guide.drawRoundedRect(sx + 3, y + 3, slotSize - 6, slotSize - 6, 12);
-          guide.endFill();
-          staticRoot.addChild(guide);
+          const pocket = new PIXI.Graphics();
+          // 凹槽底色
+          pocket.beginFill(0x4f230b, 0.48);
+          pocket.lineStyle(1.8, 0x3b1806, 0.65);
+          pocket.drawRoundedRect(sx + 2, y + 2, slotSize - 4, slotSize - 4, 11);
+          pocket.endFill();
+          // 凹槽顶内檐暗影
+          pocket.lineStyle(0);
+          pocket.beginFill(0x2e1103, 0.32);
+          pocket.drawRoundedRect(sx + 4, y + 3, slotSize - 8, 8, 6);
+          pocket.endFill();
+          // 凹槽底内檐受光暖木高光
+          pocket.lineStyle(1.6, 0xdf9c58, 0.56);
+          pocket.moveTo(sx + 10, y + slotSize - 2.5);
+          pocket.lineTo(sx + slotSize - 10, y + slotSize - 2.5);
+          staticRoot.addChild(pocket);
         }
       }
 
@@ -2002,19 +2041,19 @@ export class DailyLimitedScene implements Scene {
         view.position.set(x + slotSize / 2, y + slotSize / 2);
         const hs = slotSize / 2 - 2;
         const tile = new PIXI.Graphics();
-        // 与主棋盘一脉相承的 3D 象牙白立体水果牌，在深栗木栅栏槽中极具高对比质感！
+        // 与主棋盘一脉相承的 3D 象牙白立体水果牌，在深胡桃木凹槽中跳出如宝石！
         tile.beginFill(isPairSlot ? 0xeb861a : 0x67b836, 1);
-        tile.lineStyle(2.4, isPairSlot ? 0x8f3a08 : 0x3b210e, 1);
-        tile.drawRoundedRect(-hs, -hs + 2, hs * 2, hs * 2 - 2, 12);
+        tile.lineStyle(2.2, isPairSlot ? 0x8f3a08 : 0x3b210e, 1);
+        tile.drawRoundedRect(-hs, -hs + 2, hs * 2, hs * 2 - 2, 10);
         tile.endFill();
         tile.beginFill(isPairSlot ? 0xfff3b3 : 0xfffff8, 1);
-        tile.lineStyle(2.4, isPairSlot ? 0xd96e14 : 0x3b210e, 1);
-        tile.drawRoundedRect(-hs, -hs, hs * 2, hs * 2 - 7, 12);
+        tile.lineStyle(2.2, isPairSlot ? 0xd96e14 : 0x3b210e, 1);
+        tile.drawRoundedRect(-hs, -hs, hs * 2, hs * 2 - 6, 10);
         tile.endFill();
         view.addChild(tile);
 
-        const icon = this.createFruitIcon(fruitId, 54);
-        icon.position.set(0, -3);
+        const icon = this.createFruitIcon(fruitId, Math.round(slotSize * 0.72));
+        icon.position.set(0, -2.5);
         view.addChild(icon);
       } else {
         view = new PIXI.Container();
@@ -2091,15 +2130,19 @@ export class DailyLimitedScene implements Scene {
     }
     const ph = 30;
     const bg = new PIXI.Graphics();
-    bg.beginFill(isCritical ? 0xe64635 : 0xf08c28, 0.97);
-    bg.lineStyle(2.5, 0x522210, 1);
+    // 在复古红白野餐布上用深绛红/深焙橙 + 奶白外晕双边，确保 100% 醒目不融底
+    bg.beginFill(0x3a140c, 0.30);
+    bg.drawRoundedRect(-pw / 2, -ph / 2 + 3, pw, ph, ph / 2);
+    bg.endFill();
+    bg.beginFill(isCritical ? 0xb81c18 : 0xd97314, 0.98);
+    bg.lineStyle(3, 0xfff7e2, 1);
     bg.drawRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
     bg.endFill();
 
     this.bufferStatusPill.addChild(bg, txt);
-    const pillY = Math.round(
-      (this.layout.boardTop + this.layout.boardHeight + (this.layout.troughCenterY - this.layout.troughHeight * 0.44)) / 2,
-    );
+    const plateBottom = this.layout.plateCenterY + this.layout.plateSize / 2;
+    const trayTop = this.layout.troughCenterY - this.layout.troughHeight / 2;
+    const pillY = Math.round((plateBottom + trayTop) / 2);
     this.bufferStatusPill.position.set(Math.round(Game.logicWidth / 2), pillY);
   }
 
@@ -3555,7 +3598,7 @@ export class DailyLimitedScene implements Scene {
     modal.addChild(tipCard);
 
     const tipText = new PIXI.Text(
-      '★ 点击带金星的目标水果，直接飞入顶部圆碟\n✦ 牌堆次层微露果角可提前规划，凑满 3 个自动消除\n◆ 每日首通必得 50 金币 + 秘制配方，手账可补挑往日',
+      '★ 点击带金星的目标水果，直接飞入下方白瓷圆碟\n✦ 牌堆次层微露果角可提前规划，凑满 3 个自动消除\n◆ 每日首通必得 50 金币 + 秘制配方，手账可补挑往日',
       {
         fontFamily: FONT,
         fontSize: 18,
