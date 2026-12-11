@@ -24,8 +24,8 @@ export const FRUIT_SLICE_COMBO_WINDOW_MS = 2100;
 export const FRUIT_SLICE_COMBO_BONUS_STEP = 3;
 export const FRUIT_SLICE_COMBO_BONUS_MAX = 15;
 
-/** 场上同时活跃的水果种类上限：随阶段轮替旧果，避免后期 35 种水果混池导致无法凑对 */
-export const FRUIT_SLICE_MAX_ACTIVE_TYPES = 11;
+/** 场上同时活跃的水果种类上限：随阶段轮替旧果，平滑控制在 10 种以内保持节奏与可解性 */
+export const FRUIT_SLICE_MAX_ACTIVE_TYPES = 10;
 
 export const FRUIT_SLICE_MILESTONES = [
   300,
@@ -52,11 +52,11 @@ export const FRUIT_SLICE_MILESTONES = [
 
 export const FRUIT_SLICE_PHYSICS: FruitSlicePhysicsConfig = {
   fruitCount: 56,
-  minRadius: 40,
-  maxRadius: 48,
-  gravity: 1850,
-  maxFallSpeed: 1450,
-  bounce: 0.18,
+  minRadius: 36,
+  maxRadius: 41,
+  gravity: 2480,
+  maxFallSpeed: 1820,
+  bounce: 0.16,
   supportScanRadius: 150,
   pipeCapacity: 8,
 };
