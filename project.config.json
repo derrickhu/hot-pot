@@ -24,7 +24,9 @@
     "disableUseStrict": false,
     "minifyWXML": true,
     "useCompilerPlugins": false,
-    "disableSWC": true
+    "disableSWC": true,
+    "ignoreUploadUnusedFiles": false,
+    "ignoreDevUnusedFiles": false
   },
   "compileType": "game",
   "cloudfunctionRoot": "cloudfunctions/",
