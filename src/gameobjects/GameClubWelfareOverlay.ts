@@ -135,12 +135,12 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     }
   }
 
-  static preloadTextures(): Promise<void[]> {
+  static preloadTextures(): Promise<void> {
     return Promise.all([
       TextureCache.load(GAME_CLUB_WELFARE_PANEL_TEXTURE_KEY, GAME_CLUB_WELFARE_PANEL_TEXTURE_PATH),
       TextureCache.load(GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_KEY, GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
-    ]);
+    ]).then(() => undefined);
   }
 
   destroy(options?: PIXI.IDestroyOptions | boolean): void {

@@ -44,7 +44,7 @@ export async function fetchDailyPostCount(): Promise<GameClubDailyPostStatus> {
   }
 
   return new Promise((resolve) => {
-    api.getGameClubData({
+    api.getGameClubData!({
       dataTypeList: [{ type: DAILY_POST_DATA_TYPE }],
       success: (res) => {
         void (async () => {

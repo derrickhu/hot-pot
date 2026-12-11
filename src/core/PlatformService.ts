@@ -5,12 +5,13 @@ class PlatformServiceClass {
   private readonly api: any;
 
   constructor() {
-    if (typeof wx !== 'undefined') {
-      this.api = wx;
-      this.name = 'wechat';
-    } else if (typeof tt !== 'undefined') {
+    // 严格先检测 tt 再检测 wx（抖音宿主会注入 wx 兼容层）
+    if (typeof tt !== 'undefined') {
       this.api = tt;
       this.name = 'douyin';
+    } else if (typeof wx !== 'undefined') {
+      this.api = wx;
+      this.name = 'wechat';
     } else {
       this.api = null;
       this.name = 'unknown';

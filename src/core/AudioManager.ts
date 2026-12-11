@@ -388,7 +388,7 @@ class AudioManagerClass {
   }
 }
 
-const holder = typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis;
+const holder: Record<string, any> = typeof GameGlobal !== 'undefined' ? GameGlobal : (globalThis as Record<string, any>);
 if (!holder.__hotPotAudioManager) {
   holder.__hotPotAudioManager = new AudioManagerClass();
 }

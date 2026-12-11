@@ -1,15 +1,18 @@
 {
   "name": "hot-pot",
+  "version": "1.0.13",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
     "dev": "vite build --watch",
+    "typecheck": "tsc --noEmit",
+    "compose:loading": "/usr/bin/python3 ../game-skills/skills/10-dev/02-engine/minigame-ui-ux/scripts/compose_loading_cover.py --config loading-cover.json --skip-game-js",
     "compress:images": "python3 scripts/compress_game_images.py",
     "downscale:images": "python3 scripts/downscale_game_textures.py"
   },
   "dependencies": {
-    "@gp/analytics-sdk": "file:../game-analysis/packages/analytics-sdk",
+    "@gp/publish-sdk": "file:../publish_sdk/packages/sdk-ts",
     "@pixi/unsafe-eval": "^7.3.2",
     "pixi.js": "^7.3.2"
   },

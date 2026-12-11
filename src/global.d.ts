@@ -1,6 +1,9 @@
+declare const __APP_VERSION__: string;
+
 declare const wx: {
   createCanvas: () => HTMLCanvasElement;
   createImage: () => HTMLImageElement;
+  cloud?: any;
   getSystemInfoSync?: () => {
     screenWidth: number;
     screenHeight: number;
@@ -10,8 +13,25 @@ declare const wx: {
     windowHeight?: number;
     /** 开发者工具为 `devtools`，真机为 `ios` | `android` 等 */
     platform?: string;
+    brand?: string;
+    model?: string;
+    system?: string;
+    version?: string;
+    SDKVersion?: string;
+    benchmarkLevel?: number;
   };
-  getMenuButtonBoundingClientRect?: () => { top?: number };
+  getMenuButtonBoundingClientRect?: () => { top?: number; left?: number; right?: number; bottom?: number; width?: number; height?: number };
+  getLaunchOptionsSync?: () => { scene?: number | string; query?: Record<string, string>; referrerInfo?: { appId?: string; extraData?: Record<string, unknown> } };
+  getEnterOptionsSync?: () => { scene?: number | string; query?: Record<string, string>; referrerInfo?: { appId?: string; extraData?: Record<string, unknown> } };
+  showModal?: (options: {
+    title?: string;
+    content?: string;
+    showCancel?: boolean;
+    cancelText?: string;
+    confirmText?: string;
+    success?: (res: { confirm?: boolean; cancel?: boolean }) => void;
+    fail?: (err: unknown) => void;
+  }) => void;
   login?: (options: { success?: (res: { code?: string }) => void; fail?: (err: unknown) => void }) => void;
   getStorageSync: (key: string) => string | null;
   setStorageSync: (key: string, value: string) => void;
@@ -63,7 +83,7 @@ declare const wx: {
       iv?: string;
       cloudID?: string;
     }) => void;
-    fail?: (err: { errMsg?: string }) => void;
+    fail?: (err: { errMsg?: string; errno?: number; errNo?: number; err_code?: number }) => void;
     complete?: (res: unknown) => void;
   }) => void;
   showToast?: (options: { title: string; icon?: string; duration?: number; mask?: boolean }) => void;
@@ -132,7 +152,7 @@ declare const wx: {
    */
   requirePrivacyAuthorize?: (options: {
     success?: () => void;
-    fail?: (err: { errMsg?: string }) => void;
+    fail?: (err: { errMsg?: string; errno?: number; errNo?: number; err_code?: number }) => void;
     complete?: () => void;
   }) => void;
   /**
@@ -141,13 +161,13 @@ declare const wx: {
    */
   getPrivacySetting?: (options: {
     success?: (res: { needAuthorization: boolean; privacyContractName?: string }) => void;
-    fail?: (err: { errMsg?: string }) => void;
+    fail?: (err: { errMsg?: string; errno?: number; errNo?: number; err_code?: number }) => void;
     complete?: () => void;
   }) => void;
   /** 打开后台配置的隐私协议合约页面，用户点击"查看详细信息"时调用 */
   openPrivacyContract?: (options?: {
     success?: () => void;
-    fail?: (err: { errMsg?: string }) => void;
+    fail?: (err: { errMsg?: string; errno?: number; errNo?: number; err_code?: number }) => void;
   }) => void;
   /**
    * 小游戏获取微信用户头像 / 昵称的唯一可靠入口。
@@ -203,13 +223,13 @@ declare const wx: {
   setUserCloudStorage?: (options: {
     KVDataList: Array<{ key: string; value: string }>;
     success?: () => void;
-    fail?: (err: { errMsg?: string }) => void;
+    fail?: (err: { errMsg?: string; errno?: number; errNo?: number; err_code?: number }) => void;
     complete?: () => void;
   }) => void;
   removeUserCloudStorage?: (options: {
     keyList: string[];
     success?: () => void;
-    fail?: (err: { errMsg?: string }) => void;
+    fail?: (err: { errMsg?: string; errno?: number; errNo?: number; err_code?: number }) => void;
     complete?: () => void;
   }) => void;
   /**

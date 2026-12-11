@@ -1,10 +1,12 @@
 import '@/core/pixiUnsafeEvalPatch';
-import { analytics, EVENT_NAMES, initAnalytics, setAnalyticsUserId } from '@/analytics';
+import { defaultWxPrivacyGate } from '@gp/publish-sdk';
+import { analytics, initAnalytics, setAnalyticsUserId } from '@/analytics';
 import { AttributionManager } from '@/analytics/AttributionManager';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
-import { SceneManager } from '@/core/SceneManager';
 import { Platform } from '@/core/PlatformService';
+import { PublishHub } from '@/core/PublishHub';
+import { SceneManager } from '@/core/SceneManager';
 import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
 import { CloudSyncManager } from '@/managers/CloudSyncManager';
 import { BowlScene } from '@/scenes/BowlScene';
@@ -20,7 +22,7 @@ import { setupWechatShare } from '@/utils/wechatShare';
 async function main(): Promise<void> {
   try {
     const canvas = (typeof GameGlobal !== 'undefined' && GameGlobal.canvas)
-      || (typeof globalThis !== 'undefined' && (globalThis as any).canvas);
+      || (typeof globalThis !== 'undefined' && (globalThis as Record<string, any>).canvas);
 
     if (!canvas) {
       throw new Error('Canvas not found');
@@ -29,41 +31,41 @@ async function main(): Promise<void> {
     Game.init(canvas);
     setupWechatShare();
     initAnalytics();
+    analytics.trackBootMilestone('boot_start', 0);
     AttributionManager.init();
-    // session_start 不在启动时立刻打：那时还没拿到 openid，事件 user_id='' 只挂在 anonymous_id 上，
-    // 后端会把同一玩家算成 anonymous + user_id 两个 uk 造成 DAU 双计数。
-    // 推迟到 setAnalyticsUserId 之后再打，这样 session_start 就直接带 user_id 入库。
+    PublishHub.initLifecycle();
 
-    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
+    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop, {
+      boot: true,
+    });
     Game.stage.addChild(loadingOverlay.container);
-    loadingOverlay.setProgress(0.08);
+    loadingOverlay.setProgress(0.08, '正在加载资源...');
     await loadingOverlay.loadAssets();
-    loadingOverlay.setProgress(0.28);
+    loadingOverlay.setProgress(0.28, '正在初始化账号...');
 
     CloudSyncManager.prewarm();
-    loadingOverlay.setProgress(0.48);
+    loadingOverlay.setProgress(0.48, '正在同步云端存档...');
     const startupSync = await CloudSyncManager.awaitAuthoritativeStartup();
     console.log(`[CloudSync] startup gate result status=${startupSync.status}, reason=${startupSync.reason}`);
-    console.log(`[User] user_id=${CloudSyncManager.userId || 'empty'}`);
+
     if (CloudSyncManager.userId) {
-      // 默认会自动 track 一次 LOGIN 事件并立即 flush，不再等 15s batch
       setAnalyticsUserId(CloudSyncManager.userId);
       AttributionManager.bindUser(CloudSyncManager.userId);
+      analytics.trackBootMilestone('login_ok');
+      // 旁路异步拉取经分 GameManage（远程 GM / 8 位短码 / 版本控），绝不阻塞进游戏
+      void PublishHub.syncRemoteManageConfig();
     }
-    // CloudSync 失败时 user_id 仍为空，这里也要兜底打 session_start，避免 DAU 漏统计
-    analytics.track(EVENT_NAMES.SESSION_START, {
-      entry: 'main',
-      // 标记这条事件是否带上了真实 user_id（false=匿名兜底，登录失败的离群样本）
+
+    // session_start 严格在 setAnalyticsUserId 之后触发，杜绝 DAU 双计
+    analytics.trackSessionStart('main', startupSync.status, {
       with_user_id: !!CloudSyncManager.userId,
-      cloud_sync_status: startupSync.status,
       ...AttributionManager.sessionParams(),
     });
-    void analytics.flush('startup-session-start');
-    loadingOverlay.setProgress(0.72);
+    loadingOverlay.setProgress(0.72, '正在准备夏日果盘...');
+
     AudioManager.initBackgroundMusic();
     Platform.onHide(() => {
       void CloudSyncManager.flushNow('app-hide');
-      analytics.track(EVENT_NAMES.SESSION_END, { reason: 'app-hide' });
     });
 
     const homeScene = new HomeScene();
@@ -82,12 +84,18 @@ async function main(): Promise<void> {
     SceneManager.register(catalogScene);
     SceneManager.register(leaderboardScene);
     SceneManager.register(milkTeaTrayDemoScene);
-    loadingOverlay.setProgress(0.88);
+    loadingOverlay.setProgress(0.88, '正在进入主界面...');
     await SceneManager.prepare('home');
-    loadingOverlay.setProgress(1);
-    Game.stage.removeChild(loadingOverlay.container);
-    loadingOverlay.destroy();
+    loadingOverlay.setProgress(1, '开始捞水果');
+    analytics.trackBootMilestone('home_ready');
+
     SceneManager.switchTo('home');
+    await loadingOverlay.fadeOut(280);
+
+    // 启动揭幕后 1 帧发起微信官方隐私授权预检（已同意静默通过，未同意弹微信官方指引）
+    setTimeout(() => {
+      void defaultWxPrivacyGate.ensurePrivacy(true);
+    }, 32);
   } catch (error) {
     console.error('[main] boot failed', error);
   }

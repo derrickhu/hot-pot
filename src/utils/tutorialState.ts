@@ -64,3 +64,18 @@ export function markMechanicIntroSeen(kind: MechanicIntroKind): void {
 export function resetMechanicIntroSeen(kind: MechanicIntroKind): void {
   Platform.removeStorageSync(mechanicIntroStorageKey(kind));
 }
+
+export const ALL_TUTORIAL_STORAGE_KEYS: readonly string[] = [
+  FIRST_LEVEL_TUTORIAL_KEY,
+  SECOND_LEVEL_ORDER_PLATES_TUTORIAL_KEY,
+  FRUIT_SLICE_TUTORIAL_KEY,
+  mechanicIntroStorageKey('ice'),
+  mechanicIntroStorageKey('frozen'),
+];
+
+/** GM 清档专用：重置全部本机新手与机制说明引导标记 */
+export function resetAllTutorialAndIntroFlags(): void {
+  for (const key of ALL_TUTORIAL_STORAGE_KEYS) {
+    Platform.removeStorageSync(key);
+  }
+}

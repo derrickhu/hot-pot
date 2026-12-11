@@ -170,7 +170,7 @@ export function shareGameForReward(options: SharePayloadOptions = {}): Promise<S
     };
 
     try {
-      api.shareAppMessage({
+      api.shareAppMessage!({
         ...payload,
         success: () => finish('shared'),
         fail: () => finish('failed'),

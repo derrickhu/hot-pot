@@ -49,7 +49,7 @@ try {
     _mainCanvas.width = _screenW * _dpr;
     _mainCanvas.height = _screenH * _dpr;
     if (_mainCtx) {
-      _mainCtx.fillStyle = '#f7e4c4';
+      _mainCtx.fillStyle = '#071313';
       _mainCtx.fillRect(0, 0, _mainCanvas.width, _mainCanvas.height);
     }
     GameGlobal.__mainCanvas = _mainCanvas;

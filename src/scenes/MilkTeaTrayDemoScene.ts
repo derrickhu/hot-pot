@@ -3084,7 +3084,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       root.addChild(sprite);
       return root;
     }
-    return this.createPillButton('分享', 230, 70, 0x9be45c, 0x6c7a19);
+    return this.createPillButton('分享', 230, 70, 0x9be45c, 0x6c7a19, 28);
   }
 
   private mountClearResultContent(card: PIXI.Container, result: MilkTeaShopRoundRewardResult): void {

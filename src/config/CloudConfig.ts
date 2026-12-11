@@ -1,13 +1,21 @@
+import { DEFAULT_CLOUDBASE_ORIGIN, FALLBACK_CLOUDBASE_ORIGIN } from '@gp/publish-sdk';
+
 /** CloudBase HTTP backend configuration for the hotpot game. */
 export const GAME_KEY = 'hotpot';
+export const GAME_DISPLAY_NAME = '别捞水果';
+export const COPYRIGHT_OWNER = '深圳幸运呱科技有限公司';
+export const APP_BUILD_VERSION: string =
+  typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : '1.0.13';
 
-export const BACKEND_BASE_URL = 'https://rosa-env-d7grf78r5dbd37323.service.tcloudbase.com';
+export const BACKEND_BASE_URL = DEFAULT_CLOUDBASE_ORIGIN;
+export const BACKEND_FALLBACK_URL = FALLBACK_CLOUDBASE_ORIGIN;
 export const BACKEND_PATH_PREFIX = `/${GAME_KEY}-api`;
 export const CLOUD_ENV_ID = 'rosa-env-d7grf78r5dbd37323';
 
 export const BACKEND_LOGIN_PATH = `${BACKEND_PATH_PREFIX}/login/`;
 export const BACKEND_PULL_PATH = `${BACKEND_PATH_PREFIX}/save/pull`;
 export const BACKEND_PUSH_PATH = `${BACKEND_PATH_PREFIX}/save/push`;
+export const BACKEND_WIPE_PATH = `${BACKEND_PATH_PREFIX}/save/wipe`;
 export const BACKEND_HEALTH_PATH = `${BACKEND_PATH_PREFIX}/health`;
 export const BACKEND_RANK_SUBMIT_PATH = `${BACKEND_PATH_PREFIX}/rank/submit`;
 export const BACKEND_RANK_LIST_PATH = `${BACKEND_PATH_PREFIX}/rank/list`;
@@ -71,7 +79,7 @@ export const CLOUD_SYNC_EXCLUDE_KEYS = [
   BACKEND_ANON_ID_KEY,
 ] as const;
 
-export const CLOUD_SYNC_STARTUP_TIMEOUT_MS = 2500;
+export const CLOUD_SYNC_STARTUP_TIMEOUT_MS = 6000;
 export const CLOUD_SYNC_DEBOUNCE_MS = 1500;
 export const CLOUD_SYNC_BASE_DELAY_MS = 1500;
 export const CLOUD_SYNC_MAX_BACKOFF_MS = 30000;

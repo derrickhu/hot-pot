@@ -418,7 +418,7 @@ class GameClass {
   }
 }
 
-const holder = typeof GameGlobal !== 'undefined' ? GameGlobal : globalThis;
+const holder: Record<string, any> = typeof GameGlobal !== 'undefined' ? GameGlobal : (globalThis as Record<string, any>);
 if (!holder.__hotPotGame) {
   holder.__hotPotGame = new GameClass();
 }

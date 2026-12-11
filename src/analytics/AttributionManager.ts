@@ -1,5 +1,5 @@
-import { Analytics, EVENT_NAMES, type EventParamValue } from '@gp/analytics-sdk';
-
+import { resolveAttributionFromLaunch, type MiniGameLaunchOptionsSnapshot } from '@gp/publish-sdk';
+import { analytics, EVENT_NAMES, type EventParamValue } from '@/analytics';
 import { GAME_KEY } from '@/config/CloudConfig';
 import { Platform } from '@/core/PlatformService';
 
@@ -9,11 +9,8 @@ interface LaunchTouchpoint {
   source: 'launch' | 'show' | 'manual';
   platform: string;
   launch_scene: string;
-  query: Record<string, string>;
-  query_keys: string[];
-  referrer_app_id: string;
-  referrer_info_json: string;
   provider: string;
+  channel_group: string;
   channel: string;
   campaign_id: string;
   adgroup_id: string;
@@ -31,7 +28,6 @@ interface StoredAttribution {
 }
 
 const STORAGE_KEY = `${GAME_KEY}_attribution_v1`;
-const MAX_RAW_JSON_LEN = 1200;
 
 function safeJson(value: unknown): string {
   try {
@@ -41,61 +37,20 @@ function safeJson(value: unknown): string {
   }
 }
 
-function truncate(value: string, max = MAX_RAW_JSON_LEN): string {
-  return value.length > max ? `${value.slice(0, max)}...` : value;
-}
-
 function readString(value: unknown): string {
   if (value === undefined || value === null) return '';
   return String(value).trim();
-}
-
-function normalizeQuery(raw: unknown): Record<string, string> {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const out: Record<string, string> = {};
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    const normalizedKey = key.trim();
-    if (!normalizedKey) continue;
-    out[normalizedKey] = readString(value);
-  }
-  return out;
-}
-
-function firstNonEmpty(...values: unknown[]): string {
-  for (const value of values) {
-    const text = readString(value);
-    if (text) return text;
-  }
-  return '';
 }
 
 function randomTouchId(): string {
   return `attr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function inferProvider(query: Record<string, string>, referrerAppId: string): string {
-  const source = firstNonEmpty(query.utm_source, query.source, query.channel);
-  if (source) return source;
-  if (query.gdt_vid || query.click_id || query.clickid || query.cb || query.weixinadinfo) return 'tencent_ads';
-  if (query.invite || query.visit || query.gift) return 'share';
-  if (referrerAppId) return 'referrer_app';
-  return 'unknown';
-}
-
-function inferMatchSource(query: Record<string, string>): string {
-  if (query.gdt_vid) return 'gdt_vid';
-  if (query.click_id || query.clickid) return 'click_id';
-  if (query.cb) return 'cb';
-  if (query.weixinadinfo) return 'weixinadinfo';
-  if (query.campaign_id || query.adgroup_id || query.creative_id) return 'campaign_params';
-  if (query.utm_campaign || query.utm_content) return 'utm';
-  return 'none';
-}
-
 function toCommonParams(touch?: LaunchTouchpoint): Record<string, EventParamValue> {
   if (!touch) return {};
   return {
     attr_provider: touch.provider,
+    attr_channel_group: touch.channel_group,
     attr_channel: touch.channel,
     attr_campaign_id: touch.campaign_id,
     attr_adgroup_id: touch.adgroup_id,
@@ -107,6 +62,11 @@ function toCommonParams(touch?: LaunchTouchpoint): Record<string, EventParamValu
   };
 }
 
+/**
+ * 归因管理薄适配层：
+ * - 启动/回流触点采集已由 @gp/publish-sdk PublishAnalyticsClient 自动驱动（四轨归因 + 微信场景语义）；
+ * - 本模块维护本地 first/latest 触点摘要、公共归因参数注入与用户绑定后的 attribution_resolved 闭环。
+ */
 class AttributionManagerClass {
   private inited = false;
   private store: StoredAttribution = { updated_at: 0 };
@@ -126,11 +86,11 @@ class AttributionManagerClass {
     const first = this.store.first;
     const latest = this.store.latest;
     return {
-      attribution_first_provider: first?.provider || 'unknown',
-      attribution_first_match_source: first?.match_source || 'none',
+      attribution_first_provider: first?.provider || 'organic',
+      attribution_first_match_source: first?.match_source || 'organic',
       attribution_first_launch_scene: first?.launch_scene || '',
-      attribution_latest_provider: latest?.provider || 'unknown',
-      attribution_latest_match_source: latest?.match_source || 'none',
+      attribution_latest_provider: latest?.provider || 'organic',
+      attribution_latest_match_source: latest?.match_source || 'organic',
       attribution_latest_launch_scene: latest?.launch_scene || '',
       attribution_has_click_id: !!(latest?.click_id || latest?.gdt_vid),
     };
@@ -142,30 +102,46 @@ class AttributionManagerClass {
     this.store.resolved_user_id = normalized;
     this.persist();
     const first = this.store.first;
-    Analytics.track(EVENT_NAMES.ATTRIBUTION_RESOLVED, {
+    analytics.track(EVENT_NAMES.ATTRIBUTION_RESOLVED, {
       resolved_user_id: normalized,
-      provider: first?.provider || 'unknown',
+      provider: first?.provider || 'organic',
+      channel_group: first?.channel_group || 'organic_other',
       channel: first?.channel || '',
       campaign_id: first?.campaign_id || '',
       adgroup_id: first?.adgroup_id || '',
       creative_id: first?.creative_id || '',
       click_id_present: !!(first?.click_id || first?.gdt_vid),
-      match_source: first?.match_source || 'none',
+      match_source: first?.match_source || 'organic',
       rule: 'client_first_touch',
     });
   }
 
   private captureOptions(source: LaunchTouchpoint['source'], options: unknown): void {
-    const touch = this.buildTouchpoint(source, options);
-    if (!touch) return;
-
+    if (!options || typeof options !== 'object') return;
+    const isFirst = !this.store.first;
+    const resolved = resolveAttributionFromLaunch(options as MiniGameLaunchOptionsSnapshot, isFirst);
     const hasUsefulSignal =
-      touch.provider !== 'unknown' ||
-      touch.launch_scene ||
-      touch.query_keys.length > 0 ||
-      touch.referrer_app_id;
-
+      resolved.provider !== 'organic' ||
+      Boolean(resolved.launch_scene) ||
+      Boolean(resolved.referrer_app_id);
     if (!hasUsefulSignal) return;
+
+    const touch: LaunchTouchpoint = {
+      touch_id: randomTouchId(),
+      touch_ts: Date.now(),
+      source,
+      platform: Platform.name,
+      launch_scene: resolved.launch_scene,
+      provider: resolved.provider,
+      channel_group: resolved.channel_group,
+      channel: resolved.channel,
+      campaign_id: resolved.campaign_id,
+      adgroup_id: resolved.adgroup_id,
+      creative_id: resolved.creative_id,
+      click_id: resolved.click_id,
+      gdt_vid: resolved.gdt_vid,
+      match_source: resolved.match_source,
+    };
 
     if (!this.store.first) {
       this.store.first = touch;
@@ -173,80 +149,10 @@ class AttributionManagerClass {
     this.store.latest = touch;
     this.persist();
     this.applyCommonParams();
-    this.trackTouchpoint(touch, !this.store.first || this.store.first.touch_id === touch.touch_id);
-  }
-
-  private buildTouchpoint(source: LaunchTouchpoint['source'], options: unknown): LaunchTouchpoint | null {
-    if (!options || typeof options !== 'object') {
-      return null;
-    }
-    const record = options as Record<string, unknown>;
-    const query = normalizeQuery(record.query);
-    const referrerInfo = record.referrerInfo && typeof record.referrerInfo === 'object'
-      ? record.referrerInfo as Record<string, unknown>
-      : {};
-    const extraData = referrerInfo.extraData && typeof referrerInfo.extraData === 'object'
-      ? referrerInfo.extraData as Record<string, unknown>
-      : {};
-    const mergedQuery = {
-      ...normalizeQuery(extraData),
-      ...query,
-    };
-    const referrerAppId = readString(referrerInfo.appId);
-    const provider = inferProvider(mergedQuery, referrerAppId);
-    const matchSource = inferMatchSource(mergedQuery);
-    const clickId = firstNonEmpty(
-      mergedQuery.click_id,
-      mergedQuery.clickid,
-      mergedQuery.clickId,
-      mergedQuery.cb,
-      mergedQuery.callback,
-    );
-
-    return {
-      touch_id: randomTouchId(),
-      touch_ts: Date.now(),
-      source,
-      platform: Platform.name,
-      launch_scene: readString(record.scene),
-      query: mergedQuery,
-      query_keys: Object.keys(mergedQuery).sort(),
-      referrer_app_id: referrerAppId,
-      referrer_info_json: truncate(safeJson(referrerInfo)),
-      provider,
-      channel: firstNonEmpty(mergedQuery.channel, mergedQuery.utm_source, provider),
-      campaign_id: firstNonEmpty(mergedQuery.campaign_id, mergedQuery.campaign, mergedQuery.utm_campaign),
-      adgroup_id: firstNonEmpty(mergedQuery.adgroup_id, mergedQuery.ad_group_id, mergedQuery.adset_id),
-      creative_id: firstNonEmpty(mergedQuery.creative_id, mergedQuery.ad_id, mergedQuery.utm_content),
-      click_id: clickId,
-      gdt_vid: firstNonEmpty(mergedQuery.gdt_vid, mergedQuery.qz_gdt),
-      match_source: matchSource,
-    };
-  }
-
-  private trackTouchpoint(touch: LaunchTouchpoint, isFirstTouch: boolean): void {
-    Analytics.track(EVENT_NAMES.ATTRIBUTION_TOUCHPOINT, {
-      touch_id: touch.touch_id,
-      touch_source: touch.source,
-      is_first_touch: isFirstTouch,
-      provider: touch.provider,
-      channel: touch.channel,
-      campaign_id: touch.campaign_id,
-      adgroup_id: touch.adgroup_id,
-      creative_id: touch.creative_id,
-      click_id: touch.click_id,
-      gdt_vid: touch.gdt_vid,
-      match_source: touch.match_source,
-      launch_scene: touch.launch_scene,
-      query_keys: touch.query_keys.join(','),
-      launch_query_json: truncate(safeJson(touch.query)),
-      referrer_app_id: touch.referrer_app_id,
-      referrer_info_json: touch.referrer_info_json,
-    });
   }
 
   private applyCommonParams(): void {
-    Analytics.setCommonParams(toCommonParams(this.store.first || this.store.latest));
+    analytics.setCommonParams(toCommonParams(this.store.first || this.store.latest));
   }
 
   private readStore(): StoredAttribution {

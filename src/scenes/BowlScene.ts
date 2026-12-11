@@ -78,7 +78,7 @@ import {
   loadBowlBadgesSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import { TextureCache } from '@/utils/TextureCache';
-import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
+import { PublishHub } from '@/core/PublishHub';
 import { createBadgeShareCard } from '@/utils/badgeShareCard';
 import {
   loadSettingsButtonTexture,
@@ -845,6 +845,7 @@ export class BowlScene implements Scene {
 
   onEnter(): void {
     warmupRewardedAd();
+    this.syncGmButtonVisibility();
     if (!this.loaded) {
       this.ensureTexturesPreloaded()
         .then(() => {
@@ -1132,13 +1133,7 @@ export class BowlScene implements Scene {
     this.coinBar.position.set(106, Game.safeTop + 42);
     this.container.addChild(this.coinBar);
 
-    if (isWxDevtoolsSimulator()) {
-      this.mountGmClearButton();
-      this.container.addChild(this.gmClearBtnRoot);
-    } else {
-      this.gmClearBtnRoot.visible = false;
-      this.gmClearBtnRoot.eventMode = 'none';
-    }
+    this.syncGmButtonVisibility();
 
     this.hudPillBg = new PIXI.Graphics();
     this.container.addChild(this.hudPillBg);
@@ -2345,6 +2340,26 @@ export class BowlScene implements Scene {
     // 已由 BowlLiquidFlowController 统一驱动真俯视柔和羽化波纹，不再绘制扁椭圆矢量线框
   }
 
+  private syncGmButtonVisibility(): void {
+    const allowed = PublishHub.isGmAllowed();
+    if (!allowed) {
+      this.gmClearBtnRoot.visible = false;
+      this.gmClearBtnRoot.eventMode = 'none';
+      if (this.gmClearBtnRoot.parent) {
+        this.gmClearBtnRoot.parent.removeChild(this.gmClearBtnRoot);
+      }
+      return;
+    }
+    if (this.gmClearBtnRoot.children.length === 0) {
+      this.mountGmClearButton();
+    }
+    this.gmClearBtnRoot.visible = true;
+    this.gmClearBtnRoot.eventMode = 'static';
+    if (!this.gmClearBtnRoot.parent) {
+      this.container.addChild(this.gmClearBtnRoot);
+    }
+  }
+
   private mountGmClearButton(): void {
     this.gmClearBtnRoot.position.set(Game.logicWidth - 84, Game.safeTop + 74);
     this.gmClearBtnRoot.eventMode = 'static';
@@ -2363,12 +2378,16 @@ export class BowlScene implements Scene {
     text.anchor.set(0.5);
     this.gmClearBtnRoot.addChild(bg, text);
     this.gmClearBtnRoot.on('pointertap', () => {
+      if (!PublishHub.isGmAllowed()) return;
       AudioManager.playButtonSound();
       this.gmClearCurrentLevel();
     });
   }
 
   private gmClearCurrentLevel(): void {
+    if (!PublishHub.isGmAllowed()) {
+      return;
+    }
     if (!this.loaded || this.badgeUnlockOverlay.visible || this.levelClearOverlay.visible) {
       return;
     }

@@ -2,6 +2,11 @@ import { defineConfig, type Plugin } from 'vite';
 import fs from 'fs';
 import path from 'path';
 
+const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as {
+  version?: string;
+};
+const APP_VERSION = String(pkgJson.version || '1.0.13').replace(/^v/i, '');
+
 function pixiUnsafeEvalPlugin(): Plugin {
   return {
     name: 'pixi-unsafe-eval-patch',
@@ -14,7 +19,7 @@ function pixiUnsafeEvalPlugin(): Plugin {
       }
 
       const code = fs.readFileSync(bundlePath, 'utf8');
-      const pattern = /systemCheck\(\)\{if\(!\w+\(\)\)throw new Error\("Current environment does not allow unsafe-eval[^}]*\}/g;
+      const pattern = /systemCheck\(\)\{if\(![$\w]+\(\)\)throw new Error\("Current environment does not allow unsafe-eval[^}]*\}/g;
       const patched = code.replace(pattern, 'systemCheck(){}');
 
       if (patched !== code) {
@@ -25,6 +30,9 @@ function pixiUnsafeEvalPlugin(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

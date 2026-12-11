@@ -27,13 +27,17 @@ async function handleLogin(req) {
   }
 
   let platformUid = '';
+  let unionId = '';
   let wxSessionKey = '';
   if (platform === 'wx') {
     const wxSession = await wxCode2Session(body.code);
     platformUid = wxSession.openid;
+    unionId = wxSession.unionid || '';
     wxSessionKey = wxSession.session_key || '';
   } else if (platform === 'dy') {
-    platformUid = await ttCode2Openid(body.code);
+    const dySession = await ttCode2Openid(body.code);
+    platformUid = dySession.openid;
+    unionId = dySession.unionid || '';
   } else if (platform === 'tap') {
     const id = String(body.taptapUserId || '').trim();
     if (!id) throw httpError(400, 'NO_TAP_ID', 'taptapUserId 缺失');
@@ -49,13 +53,20 @@ async function handleLogin(req) {
 
   const userId = `${platform}:${platformUid}`;
   if (platform === 'wx' && wxSessionKey) {
-    await upsertWxSession(userId, wxSessionKey);
+    try {
+      await upsertWxSession(userId, wxSessionKey);
+    } catch (error) {
+      // wxSessions 缺表或写入抖动仅 warn，绝不拖死主登录路径
+      console.warn('[auth] upsertWxSession failed:', error && error.message);
+    }
   }
   const ttlSec = getTtlSec();
   const gameKey = getGameKey();
   const now = Math.floor(Date.now() / 1000);
+  const tokenPayload = { sub: userId, plt: platform, gk: gameKey, iat: now };
+  if (unionId) tokenPayload.uid = unionId;
   const token = jwt.sign(
-    { sub: userId, plt: platform, gk: gameKey, iat: now },
+    tokenPayload,
     getJwtSecret(),
     { expiresIn: ttlSec },
   );
@@ -63,6 +74,8 @@ async function handleLogin(req) {
   return {
     token,
     userId,
+    openId: platformUid,
+    unionId,
     platform,
     gameKey,
     expiresAt: (now + ttlSec) * 1000,
@@ -107,6 +120,7 @@ async function wxCode2Session(code) {
   }
   return {
     openid: data.openid,
+    unionid: typeof data.unionid === 'string' ? data.unionid.trim() : '',
     session_key: typeof data.session_key === 'string' ? data.session_key : '',
   };
 }
@@ -120,7 +134,10 @@ async function ttCode2Openid(code) {
   if (!data || data.err_no !== 0 || !data.data || !data.data.openid) {
     throw httpError(401, 'TT_LOGIN_FAIL', `dy code2session 失败: ${JSON.stringify(data || {})}`);
   }
-  return data.data.openid;
+  return {
+    openid: data.data.openid,
+    unionid: typeof data.data.unionid === 'string' ? data.data.unionid.trim() : '',
+  };
 }
 
 function httpGetJson(url) {

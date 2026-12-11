@@ -1,5 +1,5 @@
 const { handleLogin } = require('./lib/auth');
-const { handlePull, handlePush } = require('./lib/save');
+const { handlePull, handlePush, handleWipe } = require('./lib/save');
 const { handleSubmit: handleRankSubmit, handleList: handleRankList, handleMine: handleRankMine } = require('./lib/rank');
 const { handleList: handleLevelPassRates } = require('./lib/level-pass-rates');
 const { handleDecrypt: handleGameClubDecrypt } = require('./lib/game-club');
@@ -7,9 +7,11 @@ const { respond, parseEvent, preflight } = require('./lib/http');
 
 const ROUTES = {
   'POST /health': async () => ({ ok: true, ts: Date.now() }),
+  'GET /health': async () => ({ ok: true, ts: Date.now() }),
   'POST /login': handleLogin,
   'POST /save/pull': handlePull,
   'POST /save/push': handlePush,
+  'POST /save/wipe': handleWipe,
   'POST /rank/submit': handleRankSubmit,
   'POST /rank/list': handleRankList,
   'POST /rank/mine': handleRankMine,

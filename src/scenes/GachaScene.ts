@@ -18,7 +18,7 @@ import {
   loadBowlSubpackage,
   loadGachaAssetsSubpackage,
 } from '@/utils/loadBowlSubpackage';
-import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
+import { PublishHub } from '@/core/PublishHub';
 
 const GACHA_IMAGE_DIR = 'subpackages/gacha_assets/assets/images/gacha';
 const GACHA_BG_KEY = 'gacha_bg';
@@ -227,6 +227,7 @@ export class GachaScene implements Scene {
   onEnter(): void {
     AudioManager.useDefaultBackgroundMusic();
     void this.ensureGachaTextures();
+    this.syncGmCoinButtonVisibility();
     this.refreshBalance();
     this.phase = 'idle';
     this.phaseElapsed = 0;
@@ -440,11 +441,32 @@ export class GachaScene implements Scene {
     this.pullButtonCoinIconRoot.addChild(createCoinIcon(18));
   }
 
+  private syncGmCoinButtonVisibility(): void {
+    const allowed = PublishHub.isGmAllowed();
+    if (!allowed) {
+      this.gmCoinButtonRoot.visible = false;
+      this.gmCoinButtonRoot.eventMode = 'none';
+      if (this.gmCoinButtonRoot.parent) {
+        this.gmCoinButtonRoot.parent.removeChild(this.gmCoinButtonRoot);
+      }
+      return;
+    }
+    if (this.gmCoinButtonRoot.children.length === 0) {
+      this.mountGmCoinButton(250, gameTopBarY(Game.safeTop));
+    }
+    this.gmCoinButtonRoot.visible = true;
+    this.gmCoinButtonRoot.eventMode = 'static';
+    if (!this.gmCoinButtonRoot.parent) {
+      this.container.addChild(this.gmCoinButtonRoot);
+    }
+  }
+
   private mountGmCoinButton(x: number, y: number): void {
-    if (!isWxDevtoolsSimulator()) {
+    if (!PublishHub.isGmAllowed()) {
       return;
     }
     const root = this.gmCoinButtonRoot;
+    root.removeChildren();
     root.position.set(x, y);
     root.eventMode = 'static';
     root.cursor = 'pointer';
@@ -469,13 +491,17 @@ export class GachaScene implements Scene {
     label.resolution = 2;
     root.addChild(label);
 
+    root.removeAllListeners('pointertap');
     root.on('pointertap', () => {
+      if (!PublishHub.isGmAllowed()) return;
       AudioManager.playButtonSound();
       addCoins(GM_ADD_COINS_AMOUNT);
       this.refreshBalance();
       this.coinBar.bump();
     });
-    this.container.addChild(root);
+    if (!root.parent) {
+      this.container.addChild(root);
+    }
   }
 
   private drawPullButtonBg(width: number, height: number): void {

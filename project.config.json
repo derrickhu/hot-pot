@@ -85,6 +85,26 @@
         "value": ".tmp_asset_work"
       },
       {
+        "type": "folder",
+        "value": "tmp"
+      },
+      {
+        "type": "folder",
+        "value": ".git"
+      },
+      {
+        "type": "file",
+        "value": "loading-cover.json"
+      },
+      {
+        "type": "file",
+        "value": "skills-lock.json"
+      },
+      {
+        "type": "file",
+        "value": "project.private.config.json"
+      },
+      {
         "type": "file",
         "value": ".DS_Store"
       },

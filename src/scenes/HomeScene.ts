@@ -40,9 +40,12 @@ import { HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID } from '@/config/homeMilestoneG
 import { showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
 import { preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
+import { AccountDiagnosticOverlay } from '@/gameobjects/AccountDiagnosticOverlay';
 import { DailyActivityOverlay } from '@/gameobjects/DailyActivityOverlay';
 import { GameClubWelfareOverlay } from '@/gameobjects/GameClubWelfareOverlay';
+import { GmToolsOverlay } from '@/gameobjects/GmToolsOverlay';
 import { SettingsPauseOverlay } from '@/gameobjects/SettingsPauseOverlay';
+import { PublishHub } from '@/core/PublishHub';
 import { openLeaderboard } from '@/scenes/LeaderboardScene';
 import { RANK_BOARD_BOWL } from '@/services/RankService';
 import { warmupFriendRankContext } from '@/utils/friendRanking';
@@ -135,7 +138,11 @@ export class HomeScene implements Scene {
   readonly container = new PIXI.Container();
 
   private readonly settingsOverlay: SettingsPauseOverlay;
+  private readonly diagnosticOverlay: AccountDiagnosticOverlay;
+  private readonly gmToolsOverlay: GmToolsOverlay;
+  private readonly gmEntryRoot = new PIXI.Container();
   private readonly gameClubWelfareOverlay: GameClubWelfareOverlay;
+  private unsubManageState: (() => void) | null = null;
   // onEnter 里串好的 welfare layout timer 需在 onExit 取消，
   // 否则离开主页后 wx 原生按钮还会被异步同步一次，盖到下个场景画布上。
   private readonly pendingHomeTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -207,12 +214,25 @@ export class HomeScene implements Scene {
   private homePreparePromise: Promise<void> | null = null;
 
   constructor() {
+    this.diagnosticOverlay = new AccountDiagnosticOverlay(Game.logicWidth, Game.logicHeight);
+    this.gmToolsOverlay = new GmToolsOverlay(Game.logicWidth, Game.logicHeight, {
+      onStateMutated: () => {
+        this.refreshHomeProgressViews();
+      },
+      onWipeReloadHome: () => {
+        this.refreshHomeProgressViews();
+      },
+    });
     this.settingsOverlay = new SettingsPauseOverlay(Game.logicWidth, Game.logicHeight, {
       onReplay: () => {
         void this.enterBowlWithLoading();
       },
       onHome: () => {},
       onContinue: () => {},
+      onOpenDiagnostic: () => {
+        this.gameClubWelfareOverlay.close();
+        this.diagnosticOverlay.open();
+      },
     }, { mode: 'home' });
     this.gameClubWelfareOverlay = new GameClubWelfareOverlay(Game.logicWidth, Game.logicHeight, {
       onClaimed: () => {
@@ -267,14 +287,16 @@ export class HomeScene implements Scene {
   }
 
   onEnter(): void {
-    this.refreshPlayEntryTitle();
-    this.refreshMilkTeaEntryTitle();
-    this.refreshModeEntryTags();
-    this.homeCoinBar.refresh();
-    this.refreshLevelMilestoneGiftEntry();
-    this.refreshDailyActivityEntry();
-    this.refreshModeEntryTags();
-    this.refreshCatalogRedDot();
+    this.refreshHomeProgressViews();
+    this.syncGmHomeEntry();
+    if (!this.unsubManageState) {
+      this.unsubManageState = PublishHub.onManageStateChange(() => {
+        this.syncGmHomeEntry();
+        if (this.settingsOverlay.visible) {
+          this.settingsOverlay.refreshStorybookArt();
+        }
+      });
+    }
     this.startPlayHeroPulse();
     this.layoutHomeMainColumn();
     this.scheduleHomeTimer(() => this.gameClubWelfareOverlay.layout(), 0);
@@ -315,13 +337,73 @@ export class HomeScene implements Scene {
   }
 
   onExit(): void {
+    if (this.unsubManageState) {
+      this.unsubManageState();
+      this.unsubManageState = null;
+    }
     this.gameClubWelfareOverlay.close();
+    this.diagnosticOverlay.close();
+    this.gmToolsOverlay.close();
     this.stopLevelMilestoneGiftPulse();
     this.stopPlayHeroPulse();
     this.homeMilestoneGiftPanel.hide();
     this.milestoneGiftRewardOverlay.hide();
     this.dailyActivityOverlay.close();
     this.clearAllHomeTimers();
+  }
+
+  private refreshHomeProgressViews(): void {
+    this.refreshPlayEntryTitle();
+    this.refreshMilkTeaEntryTitle();
+    this.refreshModeEntryTags();
+    this.homeCoinBar.refresh();
+    this.refreshLevelMilestoneGiftEntry();
+    this.refreshDailyActivityEntry();
+    this.refreshCatalogRedDot();
+  }
+
+  private syncGmHomeEntry(): void {
+    const allowed = PublishHub.isGmAllowed();
+    if (!allowed) {
+      this.gmEntryRoot.visible = false;
+      this.gmEntryRoot.eventMode = 'none';
+      if (this.gmEntryRoot.parent) {
+        this.gmEntryRoot.parent.removeChild(this.gmEntryRoot);
+      }
+      return;
+    }
+    if (this.gmEntryRoot.children.length === 0) {
+      this.gmEntryRoot.position.set(GAME_TOP_BAR_COIN_X + 206, gameTopBarY(Game.safeTop) + 2);
+      this.gmEntryRoot.zIndex = 20;
+      this.gmEntryRoot.cursor = 'pointer';
+      this.gmEntryRoot.hitArea = new PIXI.Rectangle(-42, -22, 84, 44);
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0x2d2018, 0.82);
+      bg.lineStyle(2.5, 0xffe49c, 0.9);
+      bg.drawRoundedRect(-42, -22, 84, 44, 18);
+      bg.endFill();
+      const txt = new PIXI.Text('GM', {
+        fontSize: 20,
+        fill: 0xffe9a8,
+        fontWeight: '900',
+      });
+      txt.anchor.set(0.5);
+      txt.resolution = 2;
+      this.gmEntryRoot.addChild(bg, txt);
+      attachStorybookPressScale(this.gmEntryRoot, 1);
+      this.gmEntryRoot.on('pointertap', (e) => {
+        e.stopPropagation();
+        if (!PublishHub.isGmAllowed()) return;
+        AudioManager.playButtonSound();
+        this.gameClubWelfareOverlay.close();
+        this.gmToolsOverlay.open();
+      });
+    }
+    this.gmEntryRoot.visible = true;
+    this.gmEntryRoot.eventMode = 'static';
+    if (!this.gmEntryRoot.parent) {
+      this.container.addChild(this.gmEntryRoot);
+    }
   }
 
   private startPlayHeroPulse(): void {
@@ -1645,13 +1727,23 @@ export class HomeScene implements Scene {
       AudioManager.playButtonSound();
       this.trackHomeFeatureOpen('settings');
       this.gameClubWelfareOverlay.close();
-      this.settingsOverlay.visible = true;
+      this.settingsOverlay.openHomeSettings();
     });
     this.container.addChild(this.settingsEntryRoot);
 
     this.layoutHomeMainColumn();
 
-    this.container.addChild(this.settingsOverlay, this.gameClubWelfareOverlay);
+    this.settingsOverlay.zIndex = 20050;
+    this.gameClubWelfareOverlay.zIndex = 20050;
+    this.diagnosticOverlay.zIndex = 20150;
+    this.gmToolsOverlay.zIndex = 20160;
+    this.container.addChild(
+      this.settingsOverlay,
+      this.gameClubWelfareOverlay,
+      this.diagnosticOverlay,
+      this.gmToolsOverlay,
+    );
+    this.syncGmHomeEntry();
   }
 
   private async enterBowlWithLoading(): Promise<void> {

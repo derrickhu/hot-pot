@@ -1,3 +1,4 @@
+import { isPlaceholderWxNickname } from '@gp/publish-sdk';
 import { USER_PROFILE_KEY } from '@/config/CloudConfig';
 import { Platform } from '@/core/PlatformService';
 
@@ -149,7 +150,7 @@ class UserProfileServiceClass {
     if (!profile.nickName) {
       return 'empty-nickname';
     }
-    if (profile.nickName === '微信用户') {
+    if (isPlaceholderWxNickname(profile.nickName)) {
       return 'placeholder-nickname';
     }
     if (!profile.avatarUrl || profile.avatarUrl.length < 4) {
