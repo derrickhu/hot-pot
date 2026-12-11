@@ -173,13 +173,13 @@ function fruitSliceV2WholePath(id: FruitId): string {
 }
 
 const FRUIT_SLICE_UI_DIR = 'subpackages/fruit_slice/assets/images/fruit_slice';
-const FRUIT_SLICE_V3_ASSETS = {
-  bg: `${FRUIT_SLICE_UI_DIR}/fruit_slice_sky_canyon_bg_v3.jpg`,
-  cliffLeft: `${FRUIT_SLICE_UI_DIR}/fruit_slice_cliff_left_v3.png`,
-  cliffRight: `${FRUIT_SLICE_UI_DIR}/fruit_slice_cliff_right_v3.png`,
-  basket: `${FRUIT_SLICE_UI_DIR}/fruit_slice_basket_v3.png`,
-  plank: `${FRUIT_SLICE_UI_DIR}/fruit_slice_plank_v3.png`,
-  greenBtns: `${FRUIT_SLICE_UI_DIR}/fruit_slice_green_btns_v3.png`,
+const FRUIT_SLICE_V4_ASSETS = {
+  bg: `${FRUIT_SLICE_UI_DIR}/fruit_slice_kitchen_bg_v4.jpg`,
+  cliffLeft: `${FRUIT_SLICE_UI_DIR}/fruit_slice_counter_left_v4.png`,
+  cliffRight: `${FRUIT_SLICE_UI_DIR}/fruit_slice_counter_right_v4.png`,
+  basket: `${FRUIT_SLICE_UI_DIR}/fruit_slice_bowl_v4.png`,
+  plank: `${FRUIT_SLICE_UI_DIR}/fruit_slice_stopper_v4.png`,
+  greenBtns: `${FRUIT_SLICE_UI_DIR}/fruit_slice_kitchen_btns_v4.png`,
   vfxSheet: `${FRUIT_SLICE_UI_DIR}/fruit_slice_vfx_sheet_v1.png`,
   backButton: 'assets/images/gameplay_back_button.png',
   tutorialHand: `${BOWL_IMAGES_ROOT}/tutorial_hand.png`,
@@ -581,15 +581,15 @@ export class FruitSliceEndlessScene implements Scene {
       ]);
       const sliceIds = FRUIT_CONFIGS.filter((fruit) => FRUIT_SLICE_ID_SET.has(fruit.id));
       await Promise.all([
-        TextureCache.load('fruit_slice_v3_bg', FRUIT_SLICE_V3_ASSETS.bg),
-        TextureCache.load('fruit_slice_v3_cliff_left', FRUIT_SLICE_V3_ASSETS.cliffLeft),
-        TextureCache.load('fruit_slice_v3_cliff_right', FRUIT_SLICE_V3_ASSETS.cliffRight),
-        TextureCache.load('fruit_slice_v3_basket', FRUIT_SLICE_V3_ASSETS.basket),
-        TextureCache.load('fruit_slice_v3_plank', FRUIT_SLICE_V3_ASSETS.plank),
-        TextureCache.load('fruit_slice_v3_green_btns', FRUIT_SLICE_V3_ASSETS.greenBtns),
-        TextureCache.load('fruit_slice_v2_vfx_sheet', FRUIT_SLICE_V3_ASSETS.vfxSheet),
-        TextureCache.load('fruit_slice_ui_back_button', FRUIT_SLICE_V3_ASSETS.backButton),
-        TextureCache.load('fruit_slice_ui_tutorial_hand', FRUIT_SLICE_V3_ASSETS.tutorialHand),
+        TextureCache.load('fruit_slice_v4_bg', FRUIT_SLICE_V4_ASSETS.bg),
+        TextureCache.load('fruit_slice_v4_counter_left', FRUIT_SLICE_V4_ASSETS.cliffLeft),
+        TextureCache.load('fruit_slice_v4_counter_right', FRUIT_SLICE_V4_ASSETS.cliffRight),
+        TextureCache.load('fruit_slice_v4_bowl', FRUIT_SLICE_V4_ASSETS.basket),
+        TextureCache.load('fruit_slice_v4_stopper', FRUIT_SLICE_V4_ASSETS.plank),
+        TextureCache.load('fruit_slice_v4_green_btns', FRUIT_SLICE_V4_ASSETS.greenBtns),
+        TextureCache.load('fruit_slice_v2_vfx_sheet', FRUIT_SLICE_V4_ASSETS.vfxSheet),
+        TextureCache.load('fruit_slice_ui_back_button', FRUIT_SLICE_V4_ASSETS.backButton),
+        TextureCache.load('fruit_slice_ui_tutorial_hand', FRUIT_SLICE_V4_ASSETS.tutorialHand),
         TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
         ...FRUIT_SLICE_IDS.map((id) =>
           TextureCache.load(fruitSliceV2TextureKey(id), fruitSliceV2WholePath(id)),
@@ -608,30 +608,30 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private applyUiTextures(): void {
-    const bg = TextureCache.get('fruit_slice_v3_bg');
+    const bg = TextureCache.get('fruit_slice_v4_bg');
     if (bg) {
       this.bgSprite.texture = bg;
       this.layoutBackground();
     }
-    const cliffL = TextureCache.get('fruit_slice_v3_cliff_left');
+    const cliffL = TextureCache.get('fruit_slice_v4_counter_left');
     if (cliffL) {
       this.cliffLeftSprite.texture = cliffL;
       this.cliffLeftEdge = sampleTextureTopEdge(cliffL);
     }
-    const cliffR = TextureCache.get('fruit_slice_v3_cliff_right');
+    const cliffR = TextureCache.get('fruit_slice_v4_counter_right');
     if (cliffR) {
       this.cliffRightSprite.texture = cliffR;
       this.cliffRightEdge = sampleTextureTopEdge(cliffR);
     }
-    const basket = TextureCache.get('fruit_slice_v3_basket');
+    const basket = TextureCache.get('fruit_slice_v4_bowl');
     if (basket) {
       this.basketSprite.texture = basket;
     }
-    const plank = TextureCache.get('fruit_slice_v3_plank');
+    const plank = TextureCache.get('fruit_slice_v4_stopper');
     if (plank) {
       this.plankSprite.texture = plank;
     }
-    const btnsSheet = TextureCache.get('fruit_slice_v3_green_btns');
+    const btnsSheet = TextureCache.get('fruit_slice_v4_green_btns');
     if (btnsSheet && btnsSheet.width > 4) {
       if (!this.cachedToolSubTextures || this.cachedToolSubTextures.base !== btnsSheet.baseTexture) {
         if (this.cachedToolSubTextures) {
@@ -1019,7 +1019,7 @@ export class FruitSliceEndlessScene implements Scene {
     const count = FRUIT_SLICE_FEVER_CHARGE_MAX;
     const spacing = 24;
     const startX = L.canyonCenterX - ((count - 1) * spacing) / 2;
-    const baseY = L.basketCenterY + 2;
+    const baseY = L.basketCenterY - 4;
 
     for (let i = 0; i < count; i += 1) {
       const sx = startX + i * spacing;
@@ -1186,10 +1186,10 @@ export class FruitSliceEndlessScene implements Scene {
 
   private showToolHelpPanel(kind: FruitSliceToolKind): void {
     this.hideToolHelpPanel();
-    const title = kind === 'eliminate' ? '切消炸弹' : '打乱重排';
+    const title = kind === 'eliminate' ? '主厨切消' : '打乱重排';
     const descText = kind === 'eliminate'
-      ? '直接爆破峡谷槽最顶端的阻挡水果\n（若天空有同类鲜果也会一并消除）'
-      : '重新洗匀天空所有鲜果分布，\n并保底留出与峡谷顶果可配对的机会！';
+      ? '主厨快刀斩碎切果槽最顶端的阻挡鲜果\n（若台上有同类鲜果也会一并切消）'
+      : '重新拌匀台上所有鲜果分布，\n并保底留出与槽顶鲜果可配对的机会！';
     const used = this.getFruitSliceToolUseCount(kind);
     const limitReached = this.isFruitSliceToolLimitReached(kind);
 
@@ -1299,7 +1299,7 @@ export class FruitSliceEndlessScene implements Scene {
     if (this.gameOver) return false;
     if (kind === 'eliminate') {
       if (this.pipeStack.length === 0) {
-        this.spawnCenterBanner('峡谷槽目前为空');
+        this.spawnCenterBanner('切果槽目前为空');
         return false;
       }
       return true;
@@ -1341,10 +1341,10 @@ export class FruitSliceEndlessScene implements Scene {
         this.plankRoot.visible = false;
         this.spawnShockwave(this.layout.canyonCenterX, this.layout.plankCenterY, 0xffd76a, 24, 136, 0.45);
         this.relayoutPipeStackAfterBlockChange();
-        this.spawnCenterBanner('木板已抽走 · 槽深 +2 格!');
+        this.spawnCenterBanner('砧板已抽走 · 槽深 +2 格!');
         AudioManager.playBadgeUnlockSound();
       } else {
-        this.spawnCenterBanner('看完视频即可移除木板');
+        this.spawnCenterBanner('看完视频即可抽走砧板');
       }
     } finally {
       this.pipeBlockAdBusy = false;
@@ -1703,30 +1703,32 @@ export class FruitSliceEndlessScene implements Scene {
     const balancedIds = pickBalancedRefillIds(targetCount, activeIds, null, []);
     const placed: FruitSliceNode[] = [];
 
-    // 采用紧密有机蜂窝错位 + 自然扰动，满屏铺开 60+ 颗饱满大果，高度还原图二丰盈堆叠张力！
+    // 采用紧密有机蜂窝错位 + 交替行序扫描，保证左右 V 形斜坡上方 100% 对称饱满，绝无右下缺口！
     const cols = 8;
     const rows = L.compact ? 9 : 11;
     const padX = L.fruitSidePad;
     const spanX = W - padX * 2;
     const cellW = spanX / (cols - 1);
-    const maxBottom = L.cliffInnerTopY - 38;
+    const maxBottom = L.cliffInnerTopY - 34;
     const cellH = (maxBottom - L.fruitTopY) / Math.max(1, rows - 1);
 
+    // 预构建对称候选格序：逐行按“从中心向外对称”或左右交替，确保底部 V 形左右齐整
+    const colOrder = [3, 4, 2, 5, 1, 6, 0, 7];
     let created = 0;
     for (let r = 0; r < rows && created < targetCount; r += 1) {
-      const stagger = r % 2 === 1 ? cellW * 0.44 : 0;
-      for (let c = 0; c < cols && created < targetCount; c += 1) {
+      const stagger = r % 2 === 1 ? cellW * 0.42 : 0;
+      for (let ci = 0; ci < cols && created < targetCount; ci += 1) {
+        const c = colOrder[ci]!;
         const fruitId = balancedIds[created] ?? activeIds[Math.floor(Math.random() * activeIds.length)]!;
         const radius = this.getFruitRadius(fruitId);
         let spot: { x: number; y: number } | null = null;
         for (let attempt = 0; attempt < 28; attempt += 1) {
-          const rawX = padX + c * cellW + stagger + (Math.random() - 0.5) * 34;
+          const rawX = padX + c * cellW + stagger + (Math.random() - 0.5) * 30;
           const x = Math.max(padX, Math.min(W - padX, rawX));
           const maxYAtX = getSkyFruitMaxYAtX(L, x);
-          const rawY = L.fruitTopY + r * cellH + (Math.random() - 0.5) * 24;
+          const minY = Math.max(L.fruitTopY, L.backBtnY + radius + 28);
+          const rawY = Math.max(minY, L.fruitTopY + r * cellH + (Math.random() - 0.5) * 18);
           if (rawY > maxYAtX) continue;
-          // 轻微避开左上极小返回钮与金币数字区
-          if (x < 188 && rawY < L.backBtnY + 38) continue;
           if (this.isSkySpotFree(x, rawY, radius, placed)) {
             spot = { x, y: rawY };
             break;
@@ -1774,14 +1776,7 @@ export class FruitSliceEndlessScene implements Scene {
     wrap.stableFrames = 0;
     wrap.specialKind = specialKind;
 
-    // 轻柔蓝天立体底影（柔和托底不露生硬圆晕，香蕉/黄瓜等细长果同样自然）
-    const shadow = new PIXI.Graphics();
-    shadow.beginFill(0x13426e, 0.13);
-    shadow.drawEllipse(1, 5, radius * 0.7, radius * 0.58);
-    shadow.endFill();
-    wrap.addChild(shadow);
-
-    // 极简融景特色鲜果光效（纯微光环 + 细微星芒，零文字标签，画面干净高级！）
+    // 极简融景特色鲜果光效（纯微光环 + 细微星芒，零文字标签、零水果背影圆斑！）
     if (specialKind) {
       const aura = this.buildMinimalSpecialAura(specialKind, radius);
       wrap.specialAura = aura;
@@ -2010,7 +2005,8 @@ export class FruitSliceEndlessScene implements Scene {
     const startX = node.x;
     const startY = node.y;
     const startScale = node.scale.x;
-    const targetScale = this.layout.pipeFruitRadius / Math.max(1, node.radius);
+    // 1:1 保持鲜果原尺寸入槽，绝不缩小
+    const targetScale = 1;
     const slotIndex = this.pipeStack.length + this.pendingPipeSlots;
     this.pendingPipeSlots += 1;
     const slot = this.pipeSlot(slotIndex);
@@ -2080,8 +2076,8 @@ export class FruitSliceEndlessScene implements Scene {
     node.state = 'pipe';
     const stackIndex = this.pipeStack.length;
     const slot = this.pipeSlot(stackIndex);
-    const pipeScale = this.layout.pipeFruitRadius / Math.max(1, node.radius);
-    node.scale.set(pipeScale);
+    // 1:1 保持原始大果尺寸，杜绝入槽变小
+    node.scale.set(1);
     node.position.set(slot.x, slot.y);
     node.rotation = slot.rotation;
     node.__pipeSlot = slot;
@@ -2335,9 +2331,10 @@ export class FruitSliceEndlessScene implements Scene {
       let spot: { x: number; y: number } | null = null;
       for (let attempt = 0; attempt < 30; attempt += 1) {
         const x = padX + Math.random() * (W - padX * 2);
-        const maxY = Math.min(getSkyFruitMaxYAtX(L, x), L.fruitTopY + 260);
-        const y = L.fruitTopY + Math.random() * Math.max(40, maxY - L.fruitTopY);
-        if (x < 192 && y < L.backBtnY + 42) continue;
+        const minY = Math.max(L.fruitTopY, L.backBtnY + radius + 22);
+        const maxY = Math.min(getSkyFruitMaxYAtX(L, x), minY + 250);
+        if (maxY < minY) continue;
+        const y = minY + Math.random() * Math.max(24, maxY - minY);
         if (this.isSkySpotFree(x, y, radius, placedNodes)) {
           spot = { x, y };
           break;
@@ -2436,7 +2433,7 @@ export class FruitSliceEndlessScene implements Scene {
       this.tutorialTarget = this.tutorialTargets[1] ?? null;
       this.scheduleTutorial(() => {
         if (this.tutorialStep === 'second' && this.tutorialTarget) {
-          this.showTutorialFruitStep(this.tutorialTarget, '再点一颗相同鲜果，落进峡谷槽即刻切消!');
+          this.showTutorialFruitStep(this.tutorialTarget, '再点一颗相同鲜果，落进切果槽即刻切消!');
         }
       }, 360);
       return;
@@ -3333,8 +3330,8 @@ export class FruitSliceEndlessScene implements Scene {
   private pipeSlot(stackIndex: number): { x: number; y: number; rotation: number } {
     const r = this.layout.pipeFruitRadius;
     const altSign = stackIndex % 2 === 0 ? 1 : -1;
-    const lateral = altSign * r * 0.2 + (Math.random() - 0.5) * r * 0.14;
-    const rotation = altSign * 0.22 + (Math.random() - 0.5) * 0.16;
+    const lateral = altSign * r * 0.16 + (Math.random() - 0.5) * r * 0.1;
+    const rotation = altSign * 0.18 + (Math.random() - 0.5) * 0.14;
     return {
       x: this.layout.canyonCenterX + lateral,
       y: this.pipeStackY(stackIndex),
@@ -3410,7 +3407,7 @@ export class FruitSliceEndlessScene implements Scene {
     if (this.gameOver) return;
     const top = this.pipeStack[this.pipeStack.length - 1];
     if (!top) {
-      this.spawnCenterBanner('峡谷槽目前为空');
+      this.spawnCenterBanner('切果槽目前为空');
       return;
     }
     const candidates = this.fruits.filter((n) =>
@@ -3437,7 +3434,7 @@ export class FruitSliceEndlessScene implements Scene {
       this.spawnSliceBurst(fruitId, bx, by, false);
       this.wakeSettledFruitsAbove(bx, by, br);
     }
-    this.spawnCenterBanner('炸弹消除!');
+    this.spawnCenterBanner('主厨快刀切消!');
     AudioManager.playOrderCompleteSound();
     this.refillIfNeeded();
     this.updateHud();
