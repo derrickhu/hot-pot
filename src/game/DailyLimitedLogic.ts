@@ -428,29 +428,34 @@ export function computeDailyLimitedLayout(
   const toolsY = Math.round(H - (compact ? 80 : 100));
   const toolsTop = toolsY - toolButtonH / 2 - 14;
 
-  // 复古珊瑚红白野餐布（放大垂直占比，让「任务标题 + 超大白瓷订单盘 + 8槽雕刻木托盘」舒展醒目！）
+  // 复古珊瑚红白野餐布（直接舒展承托「大尺寸藤编圆垫 + 放大版原版白瓷盘 + 8槽雕刻暖木托盘」，零平面文本框！）
   const picnicWidth = 736;
-  const picnicHeight = compact ? 404 : 434;
+  const picnicHeight = compact ? 388 : 420;
   const availSpan = toolsTop - boardBottom;
-  const idealPicnicTop = Math.round(boardBottom + Math.max(12, (availSpan - picnicHeight) * 0.34));
+  const idealPicnicTop = Math.round(boardBottom + Math.max(12, (availSpan - picnicHeight) * 0.36));
   const picnicTop = Math.min(idealPicnicTop, Math.round(toolsTop - picnicHeight - 16));
-
-  // 野餐布顶部显眼订单横标
-  const orderHeaderY = Math.round(picnicTop + (compact ? 34 : 38));
-
-  // 上排超大白瓷目标盘 + 醒目订单小票（按目标种类数 1 / 2 / 3 动态给足大尺寸！）
-  const plateSize = targetTypeCount <= 1
-    ? (compact ? 120 : 134)
-    : targetTypeCount === 2
-      ? (compact ? 110 : 124)
-      : (compact ? 94 : 104);
-  const plateGap = targetTypeCount <= 2 ? 18 : 12;
-  const plateCenterY = Math.round(orderHeaderY + (compact ? 78 : 88));
 
   // 下排：一体 8 槽雕刻暖胡桃木长条托盘
   const troughWidth = compact ? 712 : 720;
   const troughHeight = compact ? 108 : 118;
   const troughCenterY = Math.round(picnicTop + picnicHeight - troughHeight / 2 - (compact ? 22 : 28));
+  const troughTop = troughCenterY - Math.round(troughHeight / 2);
+
+  // 保留字段兼容（无顶部黑框标题条，直接将上方整片红白格野餐布让位给放大版目标圆盘！）
+  const orderHeaderY = Math.round(picnicTop + (compact ? 24 : 26));
+
+  // 上排放大版原版白瓷盘 + 藤编圆垫（按目标种类 1 / 2 / 3 自适应大尺寸，居中于格布上区）
+  const plateSize = targetTypeCount <= 1
+    ? (compact ? 170 : 186)
+    : targetTypeCount === 2
+      ? (compact ? 160 : 174)
+      : (compact ? 142 : 152);
+  const plateGap = targetTypeCount <= 1
+    ? 0
+    : targetTypeCount === 2
+      ? (compact ? 114 : 114)
+      : (compact ? 64 : 62);
+  const plateCenterY = Math.round((orderHeaderY + troughTop) / 2 - (compact ? 2 : 3));
 
   const bufferSlotSize = compact ? 68 : 70;
   const bufferGap = 5;
