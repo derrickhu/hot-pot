@@ -6,6 +6,7 @@ import {
   type BearHatSkinId,
   type CosmeticDef,
   type FruitBladeSkinId,
+  type ShopkeeperSkinId,
 } from '@/config/cosmetics';
 import type { BowlRimKey, BowlSoupKey } from '@/config/bowlSkins';
 import {
@@ -32,11 +33,13 @@ import {
   getCosmeticStar,
   getEquippedBearHatId,
   getEquippedFruitBladeId,
+  getEquippedShopkeeperId,
   getStarTokenBalance,
   getTotalOwnedCosmetics,
   isCosmeticOwned,
   toggleEquippedBearHatId,
   toggleEquippedFruitBladeId,
+  toggleEquippedShopkeeperId,
 } from '@/game/CosmeticCollectionState';
 import { getFruitShopStarSummary } from '@/game/CrossModeSynergy';
 import {
@@ -249,7 +252,7 @@ export class GachaScene implements Scene {
   private machineDispH = 560;
   private ceremonyActive = false;
   private skipCeremonyHandler: (() => void) | null = null;
-  private exchangeTab: 'bowl' | 'blade' | 'bear' = 'bowl';
+  private exchangeTab: 'shopkeeper' | 'bear' | 'bowl' | 'blade' = 'shopkeeper';
 
   constructor() {
     this.container.sortableChildren = true;
@@ -1072,9 +1075,9 @@ export class GachaScene implements Scene {
 
     const featured: Array<{ kind: 'ticket' | 'cosmetic'; cosmeticId?: string; label: string }> = [
       { kind: 'ticket', label: '万能券' },
-      { kind: 'cosmetic', cosmeticId: 'cos_bear_fruit_crown', label: '小熊皇冠' },
+      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_giant_panda', label: '国宝店长' },
+      { kind: 'cosmetic', cosmeticId: 'cos_bear_fruit_crown', label: '店长皇冠' },
       { kind: 'cosmetic', cosmeticId: 'cos_rim_royal_honey', label: '鎏金甜碗' },
-      { kind: 'cosmetic', cosmeticId: 'cos_blade_solar_gold', label: '烈阳刀光' },
     ];
     const slotW = 112;
     const startX = -dockW / 2 + 76;
@@ -1637,12 +1640,13 @@ export class GachaScene implements Scene {
     againBtn.position.set(W / 2 + 138, btnY);
     this.ceremonyLayer.addChild(closeBtn, againBtn);
 
-    // 单抽抽中藏品时，在卡片下方额外加一个直接「立即穿戴」快捷钮
+    // 单抽抽中藏品时，在卡片下方额外加一个直接「立即上岗 / 立即穿戴」快捷钮
     if (!isTenPull && drops[0]?.cosmetic) {
       const cos = drops[0].cosmetic;
       const eq = this.isCosmeticEquipped(cos);
+      const isShopkeeper = cos.category === 'shopkeeper';
       const eqBtn = createStorybookCtaPill(
-        eq ? '已穿戴 ✓' : '立即穿戴',
+        eq ? (isShopkeeper ? '营业中 ✓' : '已穿戴 ✓') : (isShopkeeper ? '立即上岗' : '立即穿戴'),
         210,
         58,
         'green',
@@ -1650,7 +1654,11 @@ export class GachaScene implements Scene {
           AudioManager.playButtonSound();
           if (!this.isCosmeticEquipped(cos)) {
             this.toggleCosmeticEquip(cos);
-            this.showToast(`已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`);
+            this.showToast(
+              isShopkeeper
+                ? `已安排「${cos.name}」到首页前台营业！`
+                : `已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`,
+            );
             this.showStarryCardStage(drops, false, true);
           }
         },
@@ -2121,8 +2129,9 @@ export class GachaScene implements Scene {
     stage.addChild(modeBadge);
 
     let equippedNow = this.isCosmeticEquipped(cos);
+    const isShopkeeper = cos.category === 'shopkeeper';
     const equipBtn = createStorybookCtaPill(
-      equippedNow ? '已穿戴 ✓' : '立即穿戴',
+      equippedNow ? (isShopkeeper ? '营业中 ✓' : '已穿戴 ✓') : (isShopkeeper ? '立即上岗' : '立即穿戴'),
       248,
       76,
       'green',
@@ -2131,7 +2140,11 @@ export class GachaScene implements Scene {
         if (!equippedNow) {
           this.toggleCosmeticEquip(cos);
           equippedNow = true;
-          this.showToast(`已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`);
+          this.showToast(
+            isShopkeeper
+              ? `已安排「${cos.name}」到首页前台营业！`
+              : `已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`,
+          );
           onContinue();
         }
       },
@@ -2293,16 +2306,17 @@ export class GachaScene implements Scene {
     topStrip.addChild(buyTicketBtn);
     panel.addChild(topStrip);
 
-    // 2. 3 枚手绘暖木果冻分类标签（daily_tab_active_v2 / daily_tab_inactive_v2，零程序圆角矩形！）
-    const tabs: Array<{ id: 'bowl' | 'blade' | 'bear'; label: string }> = [
+    // 2. 4 枚手绘暖木果冻分类标签（前台店长 / 店长头饰 / 捞水果 / 果切刀光，每页奢阔 2×2 陈列！）
+    const tabs: Array<{ id: 'shopkeeper' | 'bear' | 'bowl' | 'blade'; label: string }> = [
+      { id: 'shopkeeper', label: '前台店长' },
+      { id: 'bear', label: '店长头饰' },
       { id: 'bowl', label: '捞水果' },
       { id: 'blade', label: '果切刀光' },
-      { id: 'bear', label: '小熊头饰' },
     ];
     const tabY = -210;
-    const tabW = 166;
-    const tabH = 48;
-    const tabGap = 10;
+    const tabW = 126;
+    const tabH = 44;
+    const tabGap = 6;
     const tabStartX = -((tabs.length * tabW + (tabs.length - 1) * tabGap) / 2) + tabW / 2;
     const tabActiveTex = getStorybookModalV2Tex('tabActive');
     const tabInactiveTex = getStorybookModalV2Tex('tabInactive');
@@ -2320,7 +2334,7 @@ export class GachaScene implements Scene {
       }
       const tt = new PIXI.Text(tb.label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 21,
+        fontSize: 18,
         fill: active ? 0xffffff : 0x6b3f1c,
         fontWeight: '900',
         stroke: active ? 0x7a3408 : 0xfff8e6,
@@ -2345,6 +2359,7 @@ export class GachaScene implements Scene {
 
     // 3. 奢阔 2×2 藏品陈列台（单页 4 件大赏品，充分呼吸留白、零拥挤塞满！）
     const filtered = COSMETIC_CATALOG.filter((c) => {
+      if (this.exchangeTab === 'shopkeeper') return c.category === 'shopkeeper';
       if (this.exchangeTab === 'bowl') return c.category === 'bowlSoup' || c.category === 'bowlRim';
       if (this.exchangeTab === 'blade') return c.category === 'fruitBlade';
       return c.category === 'bearHat';
@@ -2451,10 +2466,11 @@ export class GachaScene implements Scene {
         : canBuy
           ? getStorybookModalV2Tex('ctaOrange')
           : TextureCache.get(GACHA_UI_BTN_STONE_KEY);
+    const isShopkeeper = cos.category === 'shopkeeper';
     const btnLabel = equipped
-      ? '已穿戴 ✓'
+      ? (isShopkeeper ? '营业中 ✓' : '已穿戴 ✓')
       : owned
-        ? '立即穿戴'
+        ? (isShopkeeper ? '派去营业' : '立即穿戴')
         : `${cos.exchangeCost} 果徽`;
     const txtStroke = equipped ? 0x1c6918 : owned ? 0x154f85 : canBuy ? 0x7d3608 : 0x5c4734;
 
@@ -2517,7 +2533,16 @@ export class GachaScene implements Scene {
       AudioManager.playButtonSound();
       if (owned) {
         this.toggleCosmeticEquip(cos);
-        this.showToast(this.isCosmeticEquipped(cos) ? `已穿戴「${cos.name}」` : `已卸下「${cos.name}」`);
+        const nowEq = this.isCosmeticEquipped(cos);
+        if (isShopkeeper) {
+          this.showToast(
+            nowEq
+              ? `已安排「${cos.name}」到首页前台营业！`
+              : '已切回默认「佛系卡皮巴拉」前台营业',
+          );
+        } else {
+          this.showToast(nowEq ? `已穿戴「${cos.name}」` : `已卸下「${cos.name}」`);
+        }
         this.openCollectionExchangeModal();
         return;
       }
@@ -2527,7 +2552,11 @@ export class GachaScene implements Scene {
         return;
       }
       this.toggleCosmeticEquip(cos);
-      this.showToast(`兑换并穿戴「${cos.name}」成功！`);
+      this.showToast(
+        isShopkeeper
+          ? `兑换成功！「${cos.name}」已派往首页前台营业！`
+          : `兑换并穿戴「${cos.name}」成功！`,
+      );
       this.refreshAllUi();
       this.openCollectionExchangeModal();
     });
@@ -2552,7 +2581,11 @@ export class GachaScene implements Scene {
       if (tex && tex.width > 2) {
         const sp = new PIXI.Sprite(tex);
         sp.anchor.set(0.5);
-        sp.scale.set(size / Math.max(tex.width, tex.height));
+        const fitSize = cos.category === 'shopkeeper' ? size * 1.12 : size;
+        sp.scale.set(fitSize / Math.max(tex.width, tex.height));
+        if (cos.category === 'shopkeeper') {
+          sp.y = -2;
+        }
         root.addChild(sp);
         return root;
       }
@@ -2586,6 +2619,7 @@ export class GachaScene implements Scene {
   }
 
   private isCosmeticEquipped(cos: CosmeticDef): boolean {
+    if (cos.category === 'shopkeeper') return getEquippedShopkeeperId() === cos.targetKey;
     if (cos.category === 'bowlSoup') return getEquippedBowlSoupKey() === cos.targetKey;
     if (cos.category === 'bowlRim') return getEquippedBowlRimKey() === cos.targetKey;
     if (cos.category === 'fruitBlade') return getEquippedFruitBladeId() === cos.targetKey;
@@ -2594,7 +2628,9 @@ export class GachaScene implements Scene {
   }
 
   private toggleCosmeticEquip(cos: CosmeticDef): void {
-    if (cos.category === 'bowlSoup') {
+    if (cos.category === 'shopkeeper') {
+      toggleEquippedShopkeeperId(cos.targetKey as ShopkeeperSkinId);
+    } else if (cos.category === 'bowlSoup') {
       toggleEquippedBowlSoupKey(cos.targetKey as BowlSoupKey);
     } else if (cos.category === 'bowlRim') {
       toggleEquippedBowlRimKey(cos.targetKey as BowlRimKey);

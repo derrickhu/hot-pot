@@ -40,11 +40,26 @@ import {
   createCoinIcon,
 } from '@/gameobjects/CoinBar';
 import {
+  COSMETIC_CATALOG,
+  SHOPKEEPER_MASCOT_CATALOG,
+  type BearHatSkinId,
+  type ShopkeeperSkinId,
+} from '@/config/cosmetics';
+import {
+  getEquippedBearHatId,
+  getEquippedShopkeeperId,
+  isCosmeticOwned,
+  isShopkeeperOwned,
+  setEquippedShopkeeperId,
+  toggleEquippedBearHatId,
+} from '@/game/CosmeticCollectionState';
+import {
   loadBowlSubpackage,
   loadBowlCoreSubpackage,
   loadBowlBadgesSubpackage,
   loadCatalogAssetsSubpackage,
   loadDailyRecipesSubpackage,
+  loadGachaAssetsSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import {
   createFullBleedDim,
@@ -202,7 +217,7 @@ export class CatalogScene implements Scene {
     this.tabButtons = {
       fruit: this.createTabButton('水果图鉴', 'fruit'),
       badge: this.createTabButton('徽章图鉴', 'badge'),
-      skin: this.createTabButton('碗汤换装', 'skin'),
+      skin: this.createTabButton('果坊换装', 'skin'),
       drink: this.createTabButton('冰饮制作', 'drink'),
     };
     this.tabsRoot.addChild(
@@ -639,8 +654,15 @@ export class CatalogScene implements Scene {
             BOWL_BADGES.map((badge) => this.loadContentTexture(this.badgeTextureKey(badge), badge.asset)),
           );
         } else if (tab === 'skin') {
-          await loadBowlSubpackage();
+          await Promise.all([loadBowlSubpackage(), loadGachaAssetsSubpackage()]);
+          const hatCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'bearHat' && c.imagePath);
           await Promise.all([
+            ...SHOPKEEPER_MASCOT_CATALOG.map((m) =>
+              this.loadContentTexture(`catalog_shopkeeper_${m.id}`, m.imagePath),
+            ),
+            ...hatCosmetics.map((h) =>
+              this.loadContentTexture(`catalog_hat_${h.targetKey}`, h.imagePath!),
+            ),
             ...BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
             ...GACHA_BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
             ...BOWL_SOUP_UNLOCKS.map((u) => this.loadContentTexture(`catalog_soup_${u.key}`, BOWL_SOUP_ASSETS[u.key])),
@@ -884,16 +906,20 @@ export class CatalogScene implements Scene {
     this.updateGridVisibility();
   }
 
-  /** 碗沿与汤底自由换装橱柜：点击已解锁的碗或汤即可随心混搭进主线关卡 */
+  /** 果坊自由换装橱柜：前台营业萌宠店长 + 店长头饰 + 典藏/关卡甜碗与汤底一站式混搭 */
   private buildSkinWardrobeGrid(): void {
     destroyContainerChildren(this.gridRoot);
     this.resetGridCells();
 
+    const equippedShopkeeper = getEquippedShopkeeperId();
+    const equippedHat = getEquippedBearHatId();
     const equippedRim = getEquippedBowlRimKey();
     const equippedSoup = getEquippedBowlSoupKey();
+    const hatCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'bearHat');
+
     const entries: Array<{
-      kind: 'rim' | 'soup';
-      key: BowlRimKey | BowlSoupKey;
+      kind: 'shopkeeper' | 'hat' | 'rim' | 'soup';
+      key: string;
       label: string;
       levelNumber: number;
       isGachaExclusive?: boolean;
@@ -901,6 +927,26 @@ export class CatalogScene implements Scene {
       unlocked: boolean;
       equipped: boolean;
     }> = [
+      ...SHOPKEEPER_MASCOT_CATALOG.map((m) => ({
+        kind: 'shopkeeper' as const,
+        key: m.id,
+        label: m.name,
+        levelNumber: 0,
+        isGachaExclusive: Boolean(m.cosmeticId),
+        textureKey: `catalog_shopkeeper_${m.id}`,
+        unlocked: isShopkeeperOwned(m.id),
+        equipped: equippedShopkeeper === m.id,
+      })),
+      ...hatCosmetics.map((h) => ({
+        kind: 'hat' as const,
+        key: h.targetKey,
+        label: h.name,
+        levelNumber: 0,
+        isGachaExclusive: true,
+        textureKey: `catalog_hat_${h.targetKey}`,
+        unlocked: isCosmeticOwned(h.id),
+        equipped: equippedHat === h.targetKey,
+      })),
       ...GACHA_BOWL_RIM_UNLOCKS.map((u) => ({
         kind: 'rim' as const,
         key: u.key,
@@ -964,37 +1010,86 @@ export class CatalogScene implements Scene {
       cell.position.set(x + cellW / 2, y);
       const { innerTop, innerH, innerW } = this.mountCardBackground(cell, cellW);
       const iconAreaH = innerH * 0.6;
-      const iconCenterY = innerTop + iconAreaH / 2 + 4;
+      const iconCenterY = innerTop + iconAreaH / 2 + (entry.kind === 'shopkeeper' ? 10 : 4);
       const iconMaxSide = Math.min(innerW * 0.82, iconAreaH * 0.94);
 
-      // 左上角手绘缎带类别小标（甜碗 / 汤底，零程序胶囊）
-      const typeBadge = createStorybookRibbonBadge(entry.kind === 'rim' ? '甜碗' : '汤底', 64, 24, 12);
-      typeBadge.position.set(-innerW / 2 + 34, innerTop + 13);
-      cell.addChild(typeBadge);
+      const badgeTitle =
+        entry.kind === 'shopkeeper'
+          ? '店长'
+          : entry.kind === 'hat'
+            ? '头饰'
+            : entry.kind === 'rim'
+              ? '甜碗'
+              : '汤底';
+      const typeBadge = createStorybookRibbonBadge(badgeTitle, 60, 22, 11.5);
+      typeBadge.position.set(-innerW / 2 + 31, innerTop + 11);
 
       if (!entry.unlocked) {
-        cell.alpha = 0.78;
-        const q = new PIXI.Text('?', {
-          fontSize: Math.round(iconAreaH * 0.56),
-          fill: 0xb29074,
-          fontWeight: '900',
-        });
-        q.anchor.set(0.5);
-        q.position.set(0, iconCenterY);
-        cell.addChild(q);
+        const previewTex = TextureCache.get(entry.textureKey);
+        if ((entry.kind === 'shopkeeper' || entry.kind === 'hat') && previewTex && previewTex.width > 2) {
+          // 萌宠与头饰未拥有时柔雾预览立绘，一眼激发扭蛋收集欲！
+          const sp = new PIXI.Sprite(previewTex);
+          sp.anchor.set(0.5);
+          const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.92;
+          sp.scale.set(fit / Math.max(previewTex.width, previewTex.height));
+          sp.position.set(0, iconCenterY);
+          sp.alpha = 0.48;
+          cell.addChild(sp);
 
-        const lb = this.createCellLabel(
-          entry.isGachaExclusive ? '扭蛋典藏' : `第${entry.levelNumber}关解锁`,
-          false,
-          17,
-        );
-        lb.position.set(0, innerTop + innerH * 0.7);
-        cell.addChild(lb);
+          const nameLb = this.createCellLabel(entry.label, false, 15);
+          nameLb.position.set(0, innerTop + innerH * 0.64);
+          cell.addChild(nameLb);
+
+          const lockLb = this.createCellLabel('扭蛋获取', false, 15);
+          lockLb.position.set(0, innerTop + innerH * 0.86);
+          cell.addChild(lockLb);
+
+          cell.eventMode = 'static';
+          cell.cursor = 'pointer';
+          cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, cardH);
+          cell.on('pointertap', () => {
+            AudioManager.playButtonSound();
+            const api = typeof wx !== 'undefined' ? wx : null;
+            api?.showToast?.({
+              title: `前往首页「扭蛋」抽彩蛋或果徽兑换即可解锁「${entry.label}」！`,
+              icon: 'none',
+            });
+          });
+        } else {
+          cell.alpha = 0.78;
+          const q = new PIXI.Text('?', {
+            fontSize: Math.round(iconAreaH * 0.56),
+            fill: 0xb29074,
+            fontWeight: '900',
+          });
+          q.anchor.set(0.5);
+          q.position.set(0, iconCenterY);
+          cell.addChild(q);
+
+          const lb = this.createCellLabel(
+            entry.isGachaExclusive ? '扭蛋典藏' : `第${entry.levelNumber}关解锁`,
+            false,
+            17,
+          );
+          lb.position.set(0, innerTop + innerH * 0.7);
+          cell.addChild(lb);
+        }
       } else {
         const skinTex = TextureCache.get(entry.textureKey);
-        const bowlNode = createBowlSkinPreviewNode(entry.kind, skinTex, iconMaxSide, entry.key);
-        bowlNode.position.set(0, iconCenterY);
-        cell.addChild(bowlNode);
+        if (entry.kind === 'shopkeeper' || entry.kind === 'hat') {
+          if (skinTex && skinTex.width > 2) {
+            const sp = new PIXI.Sprite(skinTex);
+            sp.anchor.set(0.5);
+            const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.90;
+            sp.scale.set(fit / Math.max(skinTex.width, skinTex.height));
+            sp.position.set(0, iconCenterY);
+            cell.addChild(sp);
+          }
+        } else {
+          const bowlNode = createBowlSkinPreviewNode(entry.kind, skinTex, iconMaxSide, entry.key);
+          bowlNode.position.set(0, iconCenterY);
+          cell.addChild(bowlNode);
+        }
 
         const lb = this.createCellLabel(entry.label, true, 16);
         lb.position.set(0, innerTop + innerH * 0.64);
@@ -1029,7 +1124,7 @@ export class CatalogScene implements Scene {
             seal.position.set(-30, pillY - 0.5);
             cell.addChild(seal);
           }
-          const statusLabel = new PIXI.Text('已装备', {
+          const statusLabel = new PIXI.Text(entry.kind === 'shopkeeper' ? '营业中' : '已装备', {
             fontFamily: STORYBOOK_FONT_FAMILY,
             fontSize: 14,
             fill: 0xfffef8,
@@ -1043,7 +1138,7 @@ export class CatalogScene implements Scene {
           statusLabel.position.set(sealTex ? 10 : 0, pillY - 1);
           cell.addChild(statusLabel);
         } else {
-          const statusLabel = new PIXI.Text('点击换装', {
+          const statusLabel = new PIXI.Text(entry.kind === 'shopkeeper' ? '派去营业' : '点击换装', {
             fontFamily: STORYBOOK_FONT_FAMILY,
             fontSize: 14,
             fill: 0x704824,
@@ -1061,7 +1156,19 @@ export class CatalogScene implements Scene {
         cell.on('pointertap', () => {
           AudioManager.playButtonSound();
           const api = typeof wx !== 'undefined' ? wx : null;
-          if (entry.kind === 'rim') {
+          if (entry.kind === 'shopkeeper') {
+            setEquippedShopkeeperId(entry.key as ShopkeeperSkinId);
+            api?.showToast?.({
+              title: `已安排「${entry.label}」到首页前台营业！`,
+              icon: 'none',
+            });
+          } else if (entry.kind === 'hat') {
+            const next = toggleEquippedBearHatId(entry.key as BearHatSkinId);
+            api?.showToast?.({
+              title: next ? `已为店长戴上「${entry.label}」` : '已卸下店长头饰',
+              icon: 'none',
+            });
+          } else if (entry.kind === 'rim') {
             const next = toggleEquippedBowlRimKey(entry.key as BowlRimKey);
             api?.showToast?.({
               title: next ? `已装备「${entry.label}」` : '甜碗已恢复跟随关卡自动切换',
@@ -1077,6 +1184,9 @@ export class CatalogScene implements Scene {
           this.buildSkinWardrobeGrid();
         });
       }
+
+      // 置顶角标确保永不被立绘耳朵遮挡
+      cell.addChild(typeBadge);
 
       this.registerGridCell(cell, y, rowH);
       this.gridRoot.addChild(cell);

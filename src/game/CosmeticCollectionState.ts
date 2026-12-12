@@ -1,7 +1,9 @@
 import { COSMETIC_COLLECTION_KEY } from '@/config/CloudConfig';
 import {
   COSMETIC_CATALOG,
+  DEFAULT_SHOPKEEPER_ID,
   getCosmeticDef,
+  getShopkeeperMascotDef,
   MAX_COSMETIC_STAR,
   SR_DUPLICATE_STAR_TOKENS,
   SSR_DUPLICATE_STAR_TOKENS,
@@ -9,6 +11,7 @@ import {
   type BearHatSkinId,
   type CosmeticDef,
   type FruitBladeSkinId,
+  type ShopkeeperSkinId,
 } from '@/config/cosmetics';
 import { PersistService } from '@/core/PersistService';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
@@ -20,6 +23,8 @@ export interface CosmeticCollectionPersisted {
   starTokens: number;
   equippedBladeId: FruitBladeSkinId | null;
   equippedBearHatId: BearHatSkinId | null;
+  /** 当前首页前台营业的抽卡动物店长；null 表示默认首发「佛系卡皮巴拉」 */
+  equippedShopkeeperId?: ShopkeeperSkinId | null;
 }
 
 export interface CosmeticGrantResult {
@@ -38,6 +43,9 @@ const VALID_BLADES = new Set<string>(
 );
 const VALID_HATS = new Set<string>(
   COSMETIC_CATALOG.filter((c) => c.category === 'bearHat').map((c) => c.targetKey),
+);
+const VALID_GACHA_SHOPKEEPERS = new Set<string>(
+  COSMETIC_CATALOG.filter((c) => c.category === 'shopkeeper').map((c) => c.targetKey),
 );
 
 function normalizeCount(v: unknown, max = 999999): number {
@@ -64,12 +72,17 @@ export function readCosmeticCollectionState(): CosmeticCollectionPersisted {
     typeof raw.equippedBearHatId === 'string' && VALID_HATS.has(raw.equippedBearHatId)
       ? (raw.equippedBearHatId as BearHatSkinId)
       : null;
+  const equippedShopkeeperId =
+    typeof raw.equippedShopkeeperId === 'string' && VALID_GACHA_SHOPKEEPERS.has(raw.equippedShopkeeperId)
+      ? (raw.equippedShopkeeperId as ShopkeeperSkinId)
+      : null;
 
   return {
     starsById,
     starTokens: normalizeCount(raw.starTokens),
     equippedBladeId,
     equippedBearHatId,
+    equippedShopkeeperId,
   };
 }
 
@@ -250,4 +263,45 @@ export function toggleEquippedBearHatId(hatId: BearHatSkinId | null): BearHatSki
   const nextId = state.equippedBearHatId === hatId ? null : hatId;
   writeState({ ...state, equippedBearHatId: nextId });
   return nextId;
+}
+
+/** 玩家是否已拥有指定前台动物店长（默认首发「佛系卡皮巴拉」永久免费拥有） */
+export function isShopkeeperOwned(shopkeeperId: ShopkeeperSkinId): boolean {
+  if (shopkeeperId === DEFAULT_SHOPKEEPER_ID) return true;
+  const def = getShopkeeperMascotDef(shopkeeperId);
+  return def.cosmeticId ? isCosmeticOwned(def.cosmeticId) : false;
+}
+
+/** 获取当前实际在首页前台营业的动物店长（默认返回佛系卡皮巴拉） */
+export function getEquippedShopkeeperId(): ShopkeeperSkinId {
+  const state = readCosmeticCollectionState();
+  const id = state.equippedShopkeeperId;
+  if (!id || id === DEFAULT_SHOPKEEPER_ID) return DEFAULT_SHOPKEEPER_ID;
+  const def = COSMETIC_CATALOG.find((c) => c.category === 'shopkeeper' && c.targetKey === id);
+  return def && (state.starsById[def.id] ?? 0) >= 1 ? id : DEFAULT_SHOPKEEPER_ID;
+}
+
+/** 切换首页前台营业动物店长；传入默认卡皮巴拉或再次点击当前已上岗动物时恢复为卡皮巴拉 */
+export function setEquippedShopkeeperId(shopkeeperId: ShopkeeperSkinId): ShopkeeperSkinId {
+  const state = readCosmeticCollectionState();
+  if (shopkeeperId === DEFAULT_SHOPKEEPER_ID) {
+    writeState({ ...state, equippedShopkeeperId: null });
+    return DEFAULT_SHOPKEEPER_ID;
+  }
+  const def = COSMETIC_CATALOG.find(
+    (c) => c.category === 'shopkeeper' && c.targetKey === shopkeeperId,
+  );
+  if (!def || (state.starsById[def.id] ?? 0) < 1) {
+    return getEquippedShopkeeperId();
+  }
+  writeState({ ...state, equippedShopkeeperId: shopkeeperId });
+  return shopkeeperId;
+}
+
+export function toggleEquippedShopkeeperId(shopkeeperId: ShopkeeperSkinId): ShopkeeperSkinId {
+  const current = getEquippedShopkeeperId();
+  if (shopkeeperId === DEFAULT_SHOPKEEPER_ID || current === shopkeeperId) {
+    return setEquippedShopkeeperId(DEFAULT_SHOPKEEPER_ID);
+  }
+  return setEquippedShopkeeperId(shopkeeperId);
 }

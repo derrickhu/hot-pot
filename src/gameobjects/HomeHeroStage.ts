@@ -6,10 +6,16 @@ import {
   type BowlRimKey,
   type BowlSoupKey,
 } from '@/config/bowlSkins';
-import { getBearHatCosmeticDef, type BearHatSkinId } from '@/config/cosmetics';
+import {
+  DEFAULT_SHOPKEEPER_ID,
+  getBearHatCosmeticDef,
+  getShopkeeperMascotDef,
+  type BearHatSkinId,
+  type ShopkeeperMascotDef,
+} from '@/config/cosmetics';
 import { getBowlLevelIndex } from '@/game/BowlProgress';
 import { resolveEffectiveBowlRimKey, resolveEffectiveBowlSoupKey } from '@/game/BowlSkinState';
-import { getEquippedBearHatId } from '@/game/CosmeticCollectionState';
+import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
 import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
 import {
   loadBowlSubpackage,
@@ -20,11 +26,7 @@ import { getStorybookModalV2Tex } from '@/utils/storybookModalBoards';
 import { attachStorybookPressScale, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
-const HOME_V2_DIR = 'subpackages/gacha_assets/assets/images/home_v2';
 const FRUIT_BOOK_DIR = 'subpackages/catalog_assets/assets/images/fruit_book';
-
-export const HOME_BEAR_MASCOT_KEY = 'home_bear_mascot_v2';
-export const HOME_BEAR_MASCOT_PATH = `${HOME_V2_DIR}/home_bear_mascot_v2.png`;
 
 const HERO_BOWL_FRUITS: ReadonlyArray<{
   key: string;
@@ -55,18 +57,6 @@ const SOUP_FALLBACK_COLORS: Record<BowlSoupKey, { base: number; swirl: number; h
   starry_berry: { base: 0xb9b0e8, swirl: 0x8a7dd4, highlight: 0xe3deff },
   peach_sparkle: { base: 0xffd9cf, swirl: 0xf5a998, highlight: 0xfff2ee },
 };
-
-const BEAR_GREETINGS_WITH_HAT = [
-  '新帽配鲜果，今天手气爆棚！',
-  '果坊开门啦，快来捞一碗吧~',
-  '戴着最爱的装扮等你来玩！',
-];
-
-const BEAR_GREETINGS_DEFAULT = [
-  '欢迎光临夏日果坊~',
-  '新鲜水果刚切好，快来捞吧！',
-  '去扭蛋工坊给小熊挑顶帽子吧！',
-];
 
 interface FloatingFruitNode {
   sprite: PIXI.Sprite;
@@ -187,12 +177,18 @@ export class HomeHeroStage extends PIXI.Container {
       loadGachaAssetsSubpackage(),
       loadCatalogAssetsSubpackage(),
     ]);
+    const shopkeeperId = getEquippedShopkeeperId();
+    const mascotDef = getShopkeeperMascotDef(shopkeeperId);
+    const defaultDef = getShopkeeperMascotDef(DEFAULT_SHOPKEEPER_ID);
     const hatId = getEquippedBearHatId();
     const hatDef = getBearHatCosmeticDef(hatId);
     const jobs: Array<Promise<unknown>> = [
-      TextureCache.load(HOME_BEAR_MASCOT_KEY, HOME_BEAR_MASCOT_PATH),
+      TextureCache.load(mascotDef.textureKey, mascotDef.imagePath),
       ...HERO_BOWL_FRUITS.map((f) => TextureCache.load(f.key, f.path)),
     ];
+    if (mascotDef.id !== defaultDef.id) {
+      jobs.push(TextureCache.load(defaultDef.textureKey, defaultDef.imagePath));
+    }
     if (hatDef?.imagePath) {
       jobs.push(TextureCache.load(hatDef.textureKey ?? `home_bear_hat_${hatDef.targetKey}`, hatDef.imagePath));
     }
@@ -217,18 +213,22 @@ export class HomeHeroStage extends PIXI.Container {
     this.refreshVisuals(true);
   }
 
-  /** 刷新小熊、帽子、实时装备碗汤与鲜果；支持切回首页即时反映玩家新换装扮 */
+  /** 刷新前台萌宠店长、帽子、实时装备碗汤与鲜果；支持切回首页即时反映玩家新换装扮 */
   refreshVisuals(force = false): void {
     const levelNumber = getBowlLevelIndex() + 1;
     const rimKey = resolveEffectiveBowlRimKey(levelNumber);
     const soupKey = resolveEffectiveBowlSoupKey(levelNumber);
+    const shopkeeperId = getEquippedShopkeeperId();
+    const mascotDef = getShopkeeperMascotDef(shopkeeperId);
     const hatId = getEquippedBearHatId();
 
     const rimTexKey = `home_bowl_rim_${rimKey}`;
     const soupTexKey = `home_bowl_soup_${soupKey}`;
     const rimTex = TextureCache.get(rimTexKey) ?? TextureCache.get(`catalog_rim_${rimKey}`);
     const soupTex = TextureCache.get(soupTexKey) ?? TextureCache.get(`catalog_soup_${soupKey}`);
-    const bearTex = TextureCache.get(HOME_BEAR_MASCOT_KEY);
+    const mascotTex =
+      TextureCache.get(mascotDef.textureKey)
+      ?? TextureCache.get(`catalog_shopkeeper_${mascotDef.id}`);
     const hatDef = getBearHatCosmeticDef(hatId);
     const hatTexKey = hatDef ? (hatDef.textureKey ?? `home_bear_hat_${hatDef.targetKey}`) : '';
     const hatTex = hatTexKey ? TextureCache.get(hatTexKey) : null;
@@ -236,10 +236,11 @@ export class HomeHeroStage extends PIXI.Container {
     const sig = [
       this.bearDisplayH,
       this.bowlDiameter,
+      shopkeeperId,
       rimKey,
       soupKey,
       hatId ?? 'none',
-      bearTex ? 1 : 0,
+      mascotTex ? 1 : 0,
       hatTex ? 1 : 0,
       rimTex ? 1 : 0,
       soupTex ? 1 : 0,
@@ -250,9 +251,21 @@ export class HomeHeroStage extends PIXI.Container {
     }
     this.lastSignature = sig;
 
-    this.rebuildBear(bearTex, hatId, hatTex);
+    this.rebuildBear(mascotDef, mascotTex, hatId, hatTex);
     this.rebuildBowl(rimKey, soupKey, rimTex, soupTex);
     this.rebuildWardrobePill();
+
+    // 若玩家刚抽中/切换新前台动物店长且贴图尚未载入，异步补载后原地无闪热替换
+    if (!mascotTex) {
+      void loadGachaAssetsSubpackage()
+        .then(() => TextureCache.load(mascotDef.textureKey, mascotDef.imagePath))
+        .then(() => {
+          if (!this.destroyed) {
+            this.refreshVisuals(true);
+          }
+        })
+        .catch(() => {});
+    }
 
     // 若玩家装备了新帽子且贴图尚未载入，异步补载后自动重绘
     if (hatDef?.imagePath && !hatTex) {
@@ -290,6 +303,7 @@ export class HomeHeroStage extends PIXI.Container {
   }
 
   private rebuildBear(
+    mascotDef: ShopkeeperMascotDef,
     bearTex: PIXI.Texture | null | undefined,
     hatId: BearHatSkinId | null,
     hatTex: PIXI.Texture | null | undefined,
@@ -307,40 +321,37 @@ export class HomeHeroStage extends PIXI.Container {
     }
     this.bearWrap.hitArea = new PIXI.Rectangle(-w * 0.5, -h, w, h);
 
-    // 实时头饰挂载（紧随小熊呼吸与点击弹跳）
+    // 实时头饰挂载（按 5 种不同动物耳距与头顶曲线精确贴合，随呼吸与弹跳同步！）
     this.clearContainer(this.bearHatLayer);
     this.bearHatExtraTop = 0;
     if (hatId && hatTex && hatTex !== PIXI.Texture.EMPTY && hatTex.width > 4) {
       const hatSp = new PIXI.Sprite(hatTex);
       hatSp.anchor.set(0.5, 0.72);
-      const hatWidthRatio = hatId === 'bear_straw_hat'
-        ? 0.76
+      const baseWidthRatio = hatId === 'bear_straw_hat'
+        ? 0.74
         : hatId === 'bear_chef_hat'
-          ? 0.56
+          ? 0.55
           : hatId === 'bear_beret'
-            ? 0.58
-            : 0.52; // bear_fruit_crown
-      const targetW = w * hatWidthRatio;
+            ? 0.56
+            : 0.50; // bear_fruit_crown
+      const targetW = w * baseWidthRatio * mascotDef.hatWidthMul;
       const sc = targetW / hatTex.width;
       hatSp.scale.set(sc);
-      const yRatio = hatId === 'bear_straw_hat'
-        ? -0.855
-        : hatId === 'bear_chef_hat'
-          ? -0.855
-          : hatId === 'bear_beret'
-            ? -0.865
-            : -0.875; // bear_fruit_crown
+      const yRatio = mascotDef.hatYRatioByHat[hatId] ?? -0.875;
       const hatY = Math.round(h * yRatio);
-      hatSp.position.set(hatId === 'bear_beret' ? -w * 0.035 : 0, hatY);
-      hatSp.rotation = hatId === 'bear_beret' ? -0.1 : 0;
+      hatSp.position.set(hatId === 'bear_beret' ? -w * 0.03 : 0, hatY);
+      hatSp.rotation = hatId === 'bear_beret' ? -0.09 : 0;
       this.bearHatLayer.addChild(hatSp);
 
       const hatTopRelBear = hatY - Math.round(hatTex.height * sc * 0.72);
       this.bearHatExtraTop = Math.max(0, -hatTopRelBear - h);
     }
 
-    // 气泡永远悬浮于小熊头顶/帽顶之上的晴空区域，绝不遮挡任意高帽或招牌 Logo
-    const bubbleY = Math.max(356, this.bearBottomY - h - this.bearHatExtraTop - 32);
+    // 气泡永远悬浮于店长头顶/帽顶之上的晴空区域（预留跳跃峰值余量），绝不遮挡耳朵、高帽或招牌 Logo
+    const bubbleY = Math.max(
+      352,
+      this.bearBottomY - h - this.bearHatExtraTop - (this.bearHatExtraTop > 0 ? 36 : 50),
+    );
     this.speechBubble.position.set(this.stageCenterX, bubbleY);
   }
 
@@ -510,8 +521,9 @@ export class HomeHeroStage extends PIXI.Container {
     AudioManager.playButtonSound();
     this.bearJumpVel = -210;
     this.spawnSparkles(0, -this.bearDisplayH * 0.65, 8);
+    const mascotDef = getShopkeeperMascotDef(getEquippedShopkeeperId());
     const hasHat = Boolean(getEquippedBearHatId());
-    const pool = hasHat ? BEAR_GREETINGS_WITH_HAT : BEAR_GREETINGS_DEFAULT;
+    const pool = hasHat ? mascotDef.greetingsWithHat : mascotDef.greetingsDefault;
     const msg = pool[this.greetingIndex % pool.length]!;
     this.greetingIndex += 1;
     this.showSpeechBubble(msg);

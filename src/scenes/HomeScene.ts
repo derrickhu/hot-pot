@@ -688,19 +688,19 @@ export class HomeScene implements Scene {
     mainSp.position.set(W / 2, bgShiftY);
     this.bgLayer.addChild(mainSp);
 
-    // 底部超出原画底沿时（19.5:9 长屏），无缝拉伸底段垂直木纹竖板至全屏底沿
+    // 底部超出原画底沿时（19.5:9 长屏），取底缘最均匀胡桃竖板镜像无缝延展至全屏底沿（零亮度断层横缝！）
     const mainBottomY = bgShiftY + drawH;
     if (mainBottomY < H + 4) {
-      const stripSrcH = Math.max(40, Math.round(tex.height * 0.13));
+      const stripSrcH = Math.max(32, Math.round(tex.height * 0.055));
       const botStripTex = new PIXI.Texture(
         tex.baseTexture,
         new PIXI.Rectangle(0, tex.height - stripSrcH, tex.width, stripSrcH),
       );
       const botSp = new PIXI.Sprite(botStripTex);
-      botSp.anchor.set(0.5, 0);
-      botSp.width = drawW;
-      botSp.height = H - mainBottomY + 12;
-      botSp.position.set(W / 2, mainBottomY - 4);
+      // 垂直翻转（anchor.y=1 接底沿）令像素 y=tex.height-1 对接 y=tex.height-1，实现 C0 零接缝木纹延展
+      botSp.anchor.set(0.5, 1);
+      botSp.scale.set(drawW / tex.width, -((H - mainBottomY + 14) / stripSrcH));
+      botSp.position.set(W / 2, mainBottomY - 1);
       this.bgLayer.addChild(botSp);
     }
   }
@@ -1390,15 +1390,15 @@ export class HomeScene implements Scene {
     if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 2) {
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);
-      const target = 76;
+      const target = showGachaRibbon ? 68 : 76;
       sp.scale.set(target / Math.max(tex.width, tex.height));
-      sp.position.set(0, -22);
+      sp.position.set(0, showGachaRibbon ? -15 : -22);
       root.addChild(sp);
     }
 
     if (showGachaRibbon) {
       const ribbon = createStorybookRibbonBadge('抽藏品', 84, 24, 12);
-      ribbon.position.set(0, -61);
+      ribbon.position.set(0, -64);
       root.addChild(ribbon);
     }
 
