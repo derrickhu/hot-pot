@@ -308,8 +308,8 @@ export class HomeHeroStage extends PIXI.Container {
     hatId: BearHatSkinId | null,
     hatTex: PIXI.Texture | null | undefined,
   ): void {
-    const h = this.bearDisplayH;
-    let w = Math.round(h * 0.8);
+    const h = Math.round(this.bearDisplayH * mascotDef.displayHeightMul);
+    let w = Math.round(h * 0.85);
     if (bearTex && bearTex !== PIXI.Texture.EMPTY && bearTex.height > 4) {
       const sc = h / bearTex.height;
       this.bearSprite.texture = bearTex;
@@ -321,7 +321,7 @@ export class HomeHeroStage extends PIXI.Container {
     }
     this.bearWrap.hitArea = new PIXI.Rectangle(-w * 0.5, -h, w, h);
 
-    // 实时头饰挂载（按 5 种不同动物耳距与头顶曲线精确贴合，随呼吸与弹跳同步！）
+    // 实时头饰挂载（支持侧脸卡皮巴拉、右偏头鹈鹕、两眼间呆呆蛙、歪脖长颈鹿、大方脸藏狐的精准贴合！）
     this.clearContainer(this.bearHatLayer);
     this.bearHatExtraTop = 0;
     if (hatId && hatTex && hatTex !== PIXI.Texture.EMPTY && hatTex.width > 4) {
@@ -330,17 +330,18 @@ export class HomeHeroStage extends PIXI.Container {
       const baseWidthRatio = hatId === 'bear_straw_hat'
         ? 0.74
         : hatId === 'bear_chef_hat'
-          ? 0.55
+          ? 0.56
           : hatId === 'bear_beret'
-            ? 0.56
-            : 0.50; // bear_fruit_crown
+            ? 0.58
+            : 0.52; // bear_fruit_crown
       const targetW = w * baseWidthRatio * mascotDef.hatWidthMul;
       const sc = targetW / hatTex.width;
       hatSp.scale.set(sc);
       const yRatio = mascotDef.hatYRatioByHat[hatId] ?? -0.875;
+      const hatX = Math.round(w * mascotDef.hatXRatio + (hatId === 'bear_beret' ? -w * 0.025 : 0));
       const hatY = Math.round(h * yRatio);
-      hatSp.position.set(hatId === 'bear_beret' ? -w * 0.03 : 0, hatY);
-      hatSp.rotation = hatId === 'bear_beret' ? -0.09 : 0;
+      hatSp.position.set(hatX, hatY);
+      hatSp.rotation = mascotDef.hatRotOffset + (hatId === 'bear_beret' ? -0.09 : 0);
       this.bearHatLayer.addChild(hatSp);
 
       const hatTopRelBear = hatY - Math.round(hatTex.height * sc * 0.72);

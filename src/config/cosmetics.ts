@@ -5,22 +5,26 @@ export type CosmeticCategory = 'bowlSoup' | 'bowlRim' | 'fruitBlade' | 'bearHat'
 
 export type ShopkeeperSkinId =
   | 'capybara'
-  | 'shiba'
-  | 'calico_cat'
-  | 'red_panda'
-  | 'giant_panda';
+  | 'pelican'
+  | 'derpy_frog'
+  | 'giraffe'
+  | 'tibetan_fox';
 
 export interface ShopkeeperMascotDef {
   readonly id: ShopkeeperSkinId;
-  /** 免费默认首发（佛系卡皮巴拉）无 cosmeticId；其余 4 只为扭蛋 SR/SSR 藏品店长 */
+  /** 免费默认首发（呆呆卡皮巴拉）无 cosmeticId；其余 4 只为扭蛋 SR/SSR 丑萌搞笑藏品店长 */
   readonly cosmeticId?: string;
   readonly name: string;
   readonly shortTitle: string;
   readonly imagePath: string;
   readonly textureKey: string;
-  /** 按各动物头型与耳朵高度定制的头饰锚点比例（相对小动物总显示高度） */
+  /** 各动物视觉缩放微调（如长颈鹿伸长脖子略高） */
+  readonly displayHeightMul: number;
+  /** 按各动物头型位置与倾斜角度定制的头饰锚点比例 */
+  readonly hatXRatio: number;
   readonly hatYRatioByHat: Record<BearHatSkinId, number>;
   readonly hatWidthMul: number;
+  readonly hatRotOffset: number;
   readonly greetingsWithHat: readonly string[];
   readonly greetingsDefault: readonly string[];
 }
@@ -71,135 +75,150 @@ export const HOME_V2_IMAGES_ROOT = 'subpackages/gacha_assets/assets/images/home_
 export const DEFAULT_SHOPKEEPER_ID: ShopkeeperSkinId = 'capybara';
 
 /**
- * 5 位手绘夏日果坊前台营业动物店长天团：
- * - 首发默认免费：佛系卡皮巴拉（情绪最稳水豚主理人）
- * - 扭蛋 SR 紫蛋：元气柴犬、招财三花猫
- * - 扭蛋 SSR 金蛋：甜酷小熊猫、团子大熊猫
- * 全部动物均兼容 4 款扭蛋头饰实时混搭佩戴，点击前台店长触发专属个性台词！
+ * 5 位「丑萌搞笑神兽」夏日果坊前台营业动物天团：
+ * - 首发默认免费：呆呆卡皮巴拉（3/4 呆萌侧脸水豚，松弛感天花板）
+ * - 扭蛋 SR 紫蛋：大嘴鹈鹕（干饭王巨型黄大嘴）、大眼呆呆蛙（凸眼斗鸡显眼包）
+ * - 扭蛋 SSR 金蛋：歪脖长颈鹿（长脖斜探吃瓜群众）、方脸藏狐（无语菩萨被迫营业）
+ * 全部动物均兼容 4 款扭蛋头饰自由搞笑混搭佩戴，点击触发爆笑专属台词！
  */
 export const SHOPKEEPER_MASCOT_CATALOG: readonly ShopkeeperMascotDef[] = [
   {
     id: 'capybara',
-    name: '佛系卡皮巴拉',
-    shortTitle: '水豚主理人',
+    name: '呆呆卡皮巴拉',
+    shortTitle: '松弛水豚',
     imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_capybara.png`,
     textureKey: 'shopkeeper_capybara',
+    displayHeightMul: 0.96,
+    hatXRatio: -0.02,
     hatYRatioByHat: {
-      bear_fruit_crown: -0.905,
-      bear_straw_hat: -0.885,
-      bear_chef_hat: -0.89,
-      bear_beret: -0.895,
+      bear_fruit_crown: -0.885,
+      bear_straw_hat: -0.87,
+      bear_chef_hat: -0.875,
+      bear_beret: -0.88,
     },
-    hatWidthMul: 0.90,
+    hatWidthMul: 0.72,
+    hatRotOffset: 0.05,
     greetingsWithHat: [
-      '顶着新帽子，情绪依然很稳定~',
-      '世界很吵，先慢慢捞碗冰果吧…',
-      '今日佛系营业，祝你稳稳连胜~',
+      'Okiiii~ 戴着新帽，情绪依然很稳定…',
+      '世界很吵，先慢慢捞碗冰果吧~',
+      '头顶这么重也不耽误本豚发呆！',
     ],
     greetingsDefault: [
-      '情绪稳定，来碗冰镇鲜果吗？',
-      '卡皮巴拉值班中，摸摸头有好运~',
-      '去扭蛋工坊喊新伙伴来轮班吧！',
+      'Okiiii~ 情绪稳定，来碗冰镇水果吗？',
+      '天塌了？先跟本豚一起发呆三秒…',
+      '去扭蛋机喊几个显眼包来轮班吧！',
     ],
   },
   {
-    id: 'shiba',
-    cosmeticId: 'cos_shopkeeper_shiba',
-    name: '元气柴犬',
-    shortTitle: '柴宝店长',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_shiba.png`,
-    textureKey: 'shopkeeper_shiba',
+    id: 'pelican',
+    cosmeticId: 'cos_shopkeeper_pelican',
+    name: '大嘴鹈鹕',
+    shortTitle: '干饭王阿鹈',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_pelican.png`,
+    textureKey: 'shopkeeper_pelican',
+    displayHeightMul: 1.0,
+    hatXRatio: 0.16,
     hatYRatioByHat: {
-      bear_fruit_crown: -0.845,
-      bear_straw_hat: -0.835,
+      bear_fruit_crown: -0.87,
+      bear_straw_hat: -0.855,
+      bear_chef_hat: -0.86,
+      bear_beret: -0.865,
+    },
+    hatWidthMul: 0.62,
+    hatRotOffset: 0.08,
+    greetingsWithHat: [
+      '戴上帽子也是干饭王，啥都能炫嘴里！',
+      '反手就是一个么么哒（其实是吞掉）',
+      '这碗鲜果太大？我张嘴试试就知道了！',
+    ],
+    greetingsDefault: [
+      '大嘴一张，整碗水果全是我的！',
+      '啥？这也不能吞吗？让我量量尺寸！',
+      '别捞水果了，直接全倒我嘴里吧！',
+    ],
+  },
+  {
+    id: 'derpy_frog',
+    cosmeticId: 'cos_shopkeeper_derpy_frog',
+    name: '大眼呆呆蛙',
+    shortTitle: '显眼包呱总',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_derpy_frog.png`,
+    textureKey: 'shopkeeper_derpy_frog',
+    displayHeightMul: 0.94,
+    hatXRatio: 0,
+    hatYRatioByHat: {
+      bear_fruit_crown: -0.80,
+      bear_straw_hat: -0.83,
+      bear_chef_hat: -0.80,
+      bear_beret: -0.81,
+    },
+    hatWidthMul: 0.64,
+    hatRotOffset: 0,
+    greetingsWithHat: [
+      '啊对对对，戴上这顶我就是全场显眼包！',
+      '精神状态非常美丽，呱呱冲鸭！',
+      '眼睛这么大，帮你一眼盯住目标水果！',
+    ],
+    greetingsDefault: [
+      '啊对对对，这关绝对一把过，呱！',
+      '精神状态非常美丽，快来捞水果~',
+      '再不开工我就要在吧台咸鱼躺啦！',
+    ],
+  },
+  {
+    id: 'giraffe',
+    cosmeticId: 'cos_shopkeeper_giraffe',
+    name: '歪脖长颈鹿',
+    shortTitle: '吃瓜阿鹿',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_giraffe.png`,
+    textureKey: 'shopkeeper_giraffe',
+    displayHeightMul: 1.07,
+    hatXRatio: -0.14,
+    hatYRatioByHat: {
+      bear_fruit_crown: -0.84,
+      bear_straw_hat: -0.83,
       bear_chef_hat: -0.835,
-      bear_beret: -0.845,
+      bear_beret: -0.84,
     },
-    hatWidthMul: 0.94,
+    hatWidthMul: 0.62,
+    hatRotOffset: -0.22,
     greetingsWithHat: [
-      '汪！戴上新帽干劲翻倍，开捞！',
-      '柴宝全速营业，今天必破纪录汪~',
-      '老板眼光太好了，这顶超显帅！',
+      '脖子太长戴帽显高，外面发生啥事了？',
+      '我反射弧长…刚刚那局你是不是赢了？',
+      '天塌下来有本高个子顶着，放心捞！',
     ],
     greetingsDefault: [
-      '汪！欢迎光临，今天也要元气满满！',
-      '老板，摸头算不算双倍加班费汪~',
-      '柴宝值班中，鲜果冰碗火速上菜！',
+      '外面发生什么事了？让我伸头吃个瓜！',
+      '嚼嚼嚼…你这碗鲜果闻着真香啊~',
+      '高处视野好，我看你今天必连胜！',
     ],
   },
   {
-    id: 'calico_cat',
-    cosmeticId: 'cos_shopkeeper_calico_cat',
-    name: '招财三花猫',
-    shortTitle: '喵掌柜',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_calico_cat.png`,
-    textureKey: 'shopkeeper_calico_cat',
+    id: 'tibetan_fox',
+    cosmeticId: 'cos_shopkeeper_tibetan_fox',
+    name: '方脸藏狐',
+    shortTitle: '无语菩萨',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_tibetan_fox.png`,
+    textureKey: 'shopkeeper_tibetan_fox',
+    displayHeightMul: 0.96,
+    hatXRatio: 0,
     hatYRatioByHat: {
-      bear_fruit_crown: -0.825,
-      bear_straw_hat: -0.815,
-      bear_chef_hat: -0.815,
-      bear_beret: -0.825,
+      bear_fruit_crown: -0.87,
+      bear_straw_hat: -0.855,
+      bear_chef_hat: -0.865,
+      bear_beret: -0.87,
     },
-    hatWidthMul: 0.94,
+    hatWidthMul: 0.70,
+    hatRotOffset: 0,
     greetingsWithHat: [
-      '本喵戴上这顶，整条街最靓~',
-      '哼，看在你挺会打扮，赏你颗草莓！',
-      '招财喵全副武装，金币滚滚来~',
+      '被迫营业还要戴帽子…你最好有事。',
+      '脸这么方戴啥都稳，行吧继续捞。',
+      '这手操作…充满了清澈的愚蠢。',
     ],
     greetingsDefault: [
-      '本喵亲自坐镇，今天财源广进~',
-      '叮铃铃~摸一下招财猫手气加倍！',
-      '别发呆啦，快去给本喵多赚金币！',
-    ],
-  },
-  {
-    id: 'red_panda',
-    cosmeticId: 'cos_shopkeeper_red_panda',
-    name: '甜酷小熊猫',
-    shortTitle: '浣小果主厨',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_red_panda.png`,
-    textureKey: 'shopkeeper_red_panda',
-    hatYRatioByHat: {
-      bear_fruit_crown: -0.855,
-      bear_straw_hat: -0.84,
-      bear_chef_hat: -0.845,
-      bear_beret: -0.85,
-    },
-    hatWidthMul: 0.92,
-    greetingsWithHat: [
-      '星星围裙配新帽，甜酷主厨上线！',
-      '举起小爪子！不许抢我的鲜果碗！',
-      '小熊猫限定特调，祝你连胜不停~',
-    ],
-    greetingsDefault: [
-      '举起小爪子！快来尝尝今日特调~',
-      '浣小果值班中，鲜果甜度拉满！',
-      '给我挑顶帽子吧，本主厨超爱美~',
-    ],
-  },
-  {
-    id: 'giant_panda',
-    cosmeticId: 'cos_shopkeeper_giant_panda',
-    name: '团子大熊猫',
-    shortTitle: '国宝大厨',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_giant_panda.png`,
-    textureKey: 'shopkeeper_giant_panda',
-    hatYRatioByHat: {
-      bear_fruit_crown: -0.895,
-      bear_straw_hat: -0.875,
-      bear_chef_hat: -0.88,
-      bear_beret: -0.885,
-    },
-    hatWidthMul: 0.90,
-    greetingsWithHat: [
-      '国宝戴新帽亲自营业，手气爆棚！',
-      '圆滚滚坐镇前台，烦恼全都消掉啦~',
-      '啃完竹子就来帮你捞满一碗大果！',
-    ],
-    greetingsDefault: [
-      '国宝团子值班中，快来摸摸大肚皮~',
-      '今天的冰碗超甜，不信你捞一口！',
-      '团子大厨坐镇，轻松通关没烦恼~',
+      '你最好是真的来捞水果的。',
+      '本狐被迫营业中，别逼我翻白眼。',
+      '看透红尘了，就等你通关发工资。',
     ],
   },
 ];
@@ -225,30 +244,30 @@ export const MAX_COSMETIC_STAR = 3;
 export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
   // ---- SR 紫蛋藏品（8 款）----
   {
-    id: 'cos_shopkeeper_shiba',
-    name: '元气柴犬',
+    id: 'cos_shopkeeper_pelican',
+    name: '大嘴鹈鹕',
     rarity: 'SR',
     category: 'shopkeeper',
     modeLabel: '首页前台',
-    desc: '笑眼豆豆眉赤柴店长，抽中可派往首页前台元气营业',
+    desc: '巨型芒果黄大嘴干饭王，抽中即可派往首页前台搞笑营业',
     exchangeCost: SR_EXCHANGE_STAR_TOKENS,
-    targetKey: 'shiba',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_shiba.png`,
-    textureKey: 'shopkeeper_shiba',
-    accentColor: 0xf09338,
+    targetKey: 'pelican',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_pelican.png`,
+    textureKey: 'shopkeeper_pelican',
+    accentColor: 0xffa629,
   },
   {
-    id: 'cos_shopkeeper_calico_cat',
-    name: '招财三花猫',
+    id: 'cos_shopkeeper_derpy_frog',
+    name: '大眼呆呆蛙',
     rarity: 'SR',
     category: 'shopkeeper',
     modeLabel: '首页前台',
-    desc: '金铃红结招财三花喵掌柜，抽中可坐镇首页前台营业',
+    desc: '牛油果绿凸眼波点显眼包，精神状态超美丽的前台店长',
     exchangeCost: SR_EXCHANGE_STAR_TOKENS,
-    targetKey: 'calico_cat',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_calico_cat.png`,
-    textureKey: 'shopkeeper_calico_cat',
-    accentColor: 0xe66a4c,
+    targetKey: 'derpy_frog',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_derpy_frog.png`,
+    textureKey: 'shopkeeper_derpy_frog',
+    accentColor: 0x5dc43d,
   },
   {
     id: 'cos_soup_starry_berry',
@@ -339,30 +358,30 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
 
   // ---- SSR 金蛋藏品（8 款）----
   {
-    id: 'cos_shopkeeper_red_panda',
-    name: '甜酷小熊猫',
+    id: 'cos_shopkeeper_giraffe',
+    name: '歪脖长颈鹿',
     rarity: 'SSR',
     category: 'shopkeeper',
     modeLabel: '首页前台',
-    desc: '星星围裙甜酷小熊猫主厨，典藏 SSR 前台萌宠营业员',
+    desc: '斜探吃瓜长脖围巾长颈鹿，SSR 典藏级搞笑前台店长',
     exchangeCost: SSR_EXCHANGE_STAR_TOKENS,
-    targetKey: 'red_panda',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_red_panda.png`,
-    textureKey: 'shopkeeper_red_panda',
-    accentColor: 0xd96126,
+    targetKey: 'giraffe',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_giraffe.png`,
+    textureKey: 'shopkeeper_giraffe',
+    accentColor: 0xf0b829,
   },
   {
-    id: 'cos_shopkeeper_giant_panda',
-    name: '团子大熊猫',
+    id: 'cos_shopkeeper_tibetan_fox',
+    name: '方脸藏狐',
     rarity: 'SSR',
     category: 'shopkeeper',
     modeLabel: '首页前台',
-    desc: '竹叶围裙国宝团子大厨，典藏 SSR 前台萌宠营业员',
+    desc: '超方吐司脸红领带无语菩萨，SSR 典藏级被迫营业店长',
     exchangeCost: SSR_EXCHANGE_STAR_TOKENS,
-    targetKey: 'giant_panda',
-    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_giant_panda.png`,
-    textureKey: 'shopkeeper_giant_panda',
-    accentColor: 0x3b8f5e,
+    targetKey: 'tibetan_fox',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_tibetan_fox.png`,
+    textureKey: 'shopkeeper_tibetan_fox',
+    accentColor: 0xc93d46,
   },
   {
     id: 'cos_soup_peach_sparkle',
