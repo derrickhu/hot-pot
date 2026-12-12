@@ -52,13 +52,13 @@ export const FRUIT_SLICE_MILESTONES = [
 
 export const FRUIT_SLICE_PHYSICS: FruitSlicePhysicsConfig = {
   fruitCount: 56,
-  minRadius: 36,
-  maxRadius: 41,
-  gravity: 2480,
-  maxFallSpeed: 1820,
-  bounce: 0.16,
-  supportScanRadius: 150,
-  pipeCapacity: 8,
+  minRadius: 46,
+  maxRadius: 49,
+  gravity: 3150,
+  maxFallSpeed: 2180,
+  bounce: 0.14,
+  supportScanRadius: 160,
+  pipeCapacity: 7,
 };
 
 export const FRUIT_SLICE_STAGES: FruitSliceStage[] = [

@@ -134,10 +134,10 @@ interface CliffGeometry {
 
 const FRUIT_SLICE_ID_SET = new Set<FruitId>(FRUIT_SLICE_IDS);
 const WALL_PADDING = 6;
-const BOARD_ROLL_ACCEL = 1650;
-const BOARD_ROLL_MAX_SPEED = 1120;
+const BOARD_ROLL_ACCEL = 3600;
+const BOARD_ROLL_MAX_SPEED = 1720;
 const WARNING_OVERFLOW_GRACE_SECONDS = 0.8;
-const WARNING_OVERFLOW_TOLERANCE = 14;
+const WARNING_OVERFLOW_TOLERANCE = 4;
 const GRID_OVERFLOW_TOLERANCE = 32;
 const WARNING_SFX_MAX_COUNT = 3;
 const WARNING_SFX_INTERVAL_SECONDS = 0.85;
@@ -996,31 +996,31 @@ export class FruitSliceEndlessScene implements Scene {
     this.plankRoot.visible = !this.pipeBlockRemoved;
 
     this.plankLabelGroup.removeChildren().forEach((c) => c.destroy({ children: true }));
-    const vid = createStorybookVideoIcon(0.76);
-    vid.position.set(-38, -18);
+    const vid = createStorybookVideoIcon(0.64);
+    vid.position.set(-31, -16);
     const txt = new PIXI.Text('解锁', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 28,
+      fontSize: 22,
       fill: 0xfffdf2,
       fontWeight: '900',
       stroke: 0x3b1a08,
-      strokeThickness: 5,
+      strokeThickness: 4.5,
       lineJoin: 'round',
     });
     txt.anchor.set(0, 0.5);
-    txt.position.set(-14, -19);
+    txt.position.set(-10, -17);
     txt.resolution = 2;
-    const subTxt = new PIXI.Text('+3格空间', {
+    const subTxt = new PIXI.Text('+2格空间', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
+      fontSize: 17,
       fill: 0xffe46b,
       fontWeight: '900',
       stroke: 0x3b1a08,
-      strokeThickness: 4.2,
+      strokeThickness: 3.8,
       lineJoin: 'round',
     });
     subTxt.anchor.set(0.5);
-    subTxt.position.set(0, 22);
+    subTxt.position.set(0, 19);
     subTxt.resolution = 2;
     this.plankLabelGroup.addChild(vid, txt, subTxt);
 
@@ -1051,9 +1051,9 @@ export class FruitSliceEndlessScene implements Scene {
     const g = this.feverStarsGraphics;
     g.clear();
     const count = FRUIT_SLICE_FEVER_CHARGE_MAX;
-    const spacing = 24;
+    const spacing = 19;
     const startX = L.canyonCenterX - ((count - 1) * spacing) / 2;
-    const baseY = L.basketCenterY + 6;
+    const baseY = L.basketCenterY + 5;
 
     for (let i = 0; i < count; i += 1) {
       const sx = startX + i * spacing;
@@ -1375,10 +1375,10 @@ export class FruitSliceEndlessScene implements Scene {
         this.plankRoot.visible = false;
         this.spawnShockwave(this.layout.canyonCenterX, this.layout.plankCenterY, 0xffd76a, 24, 136, 0.45);
         this.relayoutPipeStackAfterBlockChange();
-        this.spawnCenterBanner('解锁成功 · 槽深 +3 格!');
+        this.spawnCenterBanner('解锁成功 · 槽深 +2 格!');
         AudioManager.playBadgeUnlockSound();
       } else {
-        this.spawnCenterBanner('看完视频即可解锁 +3 格空间');
+        this.spawnCenterBanner('看完视频即可解锁 +2 格空间');
       }
     } finally {
       this.pipeBlockAdBusy = false;
@@ -1737,17 +1737,16 @@ export class FruitSliceEndlessScene implements Scene {
     const balancedIds = pickBalancedRefillIds(targetCount, activeIds, null, []);
     const placed: FruitSliceNode[] = [];
 
-    // 采用紧密有机蜂窝错位 + 交替行序扫描，保证左右 V 形斜坡上方 100% 对称饱满，绝无右下缺口！
-    const cols = 8;
-    const rows = L.compact ? 9 : 11;
+    // 采用大果饱满 7 列蜂窝错位 + 中心向外对称填格，满屏铺满丰盈大鲜果且左右 V 形完全对称！
+    const cols = 7;
+    const rows = L.compact ? 8 : 9;
     const padX = L.fruitSidePad;
     const spanX = W - padX * 2;
     const cellW = spanX / (cols - 1);
-    const maxBottom = L.cliffInnerTopY - 34;
+    const maxBottom = L.cliffInnerTopY - 38;
     const cellH = (maxBottom - L.fruitTopY) / Math.max(1, rows - 1);
 
-    // 预构建对称候选格序：逐行按“从中心向外对称”或左右交替，确保底部 V 形左右齐整
-    const colOrder = [3, 4, 2, 5, 1, 6, 0, 7];
+    const colOrder = [3, 2, 4, 1, 5, 0, 6];
     let created = 0;
     for (let r = 0; r < rows && created < targetCount; r += 1) {
       const stagger = r % 2 === 1 ? cellW * 0.42 : 0;
@@ -1757,7 +1756,7 @@ export class FruitSliceEndlessScene implements Scene {
         const radius = this.getFruitRadius(fruitId);
         let spot: { x: number; y: number } | null = null;
         for (let attempt = 0; attempt < 28; attempt += 1) {
-          const rawX = padX + c * cellW + stagger + (Math.random() - 0.5) * 30;
+          const rawX = padX + c * cellW + stagger + (Math.random() - 0.5) * 28;
           const x = Math.max(padX, Math.min(W - padX, rawX));
           const maxYAtX = getSkyFruitMaxYAtX(L, x);
           const minY = Math.max(L.fruitTopY, L.backBtnY + radius + 28);
@@ -2046,8 +2045,10 @@ export class FruitSliceEndlessScene implements Scene {
     const slot = this.pipeSlot(slotIndex);
     node.__pipeSlot = slot;
     const startRot = node.rotation;
+    const entryDist = Math.hypot(slot.x - startX, slot.y - startY);
     let elapsed = 0;
-    const duration = 0.16;
+    // 随落差动态计算极速顺滑弧线落槽时长（0.10~0.16s），承接斜坡冲量自然坠入槽底
+    const duration = Math.max(0.1, Math.min(0.17, entryDist / 2350));
     node.zIndex = 200000;
 
     const tick = (): void => {
@@ -2058,11 +2059,13 @@ export class FruitSliceEndlessScene implements Scene {
       }
       elapsed += Game.ticker.deltaMS / 1000;
       const p = Math.min(elapsed / duration, 1);
-      const e = 1 - (1 - p) * (1 - p);
-      node.x = startX + (slot.x - startX) * e;
-      node.y = startY + (slot.y - startY) * e + Math.sin(p * Math.PI) * 8;
-      node.scale.set(startScale + (targetScale - startScale) * e);
-      node.rotation = startRot + (slot.rotation - startRot) * e;
+      // X 先柔和收束至槽中心，Y 按真实重力加速坠落（告别机械匀速感！）
+      const ex = 1 - Math.pow(1 - p, 2.2);
+      const ey = p * p * (2.2 - 1.2 * p);
+      node.x = startX + (slot.x - startX) * ex;
+      node.y = startY + (slot.y - startY) * ey;
+      node.scale.set(startScale + (targetScale - startScale) * ex);
+      node.rotation = startRot + (slot.rotation - startRot) * ex;
       if (p >= 1) {
         this.removeTransientTicker(tick);
         this.pendingPipeSlots = Math.max(0, this.pendingPipeSlots - 1);
@@ -2435,7 +2438,7 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private getFruitSpriteScale(fruitId: FruitId, radius: number, tex: PIXI.Texture): number {
-    const base = (radius * 2.12) / Math.max(1, Math.max(tex.width, tex.height));
+    const base = (radius * 2.24) / Math.max(1, Math.max(tex.width, tex.height));
     return base * (FRUIT_SLICE_VISUAL_SCALE[fruitId] ?? 1);
   }
 
@@ -3362,10 +3365,10 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private pipeSlot(stackIndex: number): { x: number; y: number; rotation: number } {
-    const r = this.layout.pipeFruitRadius;
     const altSign = stackIndex % 2 === 0 ? 1 : -1;
-    const lateral = altSign * r * 0.16 + (Math.random() - 0.5) * r * 0.1;
-    const rotation = altSign * 0.18 + (Math.random() - 0.5) * 0.14;
+    // 紧致切果槽（126px 宽 vs ~102px 饱满大果）：微幅自然错位 ±4px 紧贴槽壁，彻底消灭左右空荡感！
+    const lateral = altSign * 3.5 + (Math.random() - 0.5) * 3;
+    const rotation = altSign * 0.14 + (Math.random() - 0.5) * 0.12;
     return {
       x: this.layout.canyonCenterX + lateral,
       y: this.pipeStackY(stackIndex),
@@ -3373,18 +3376,17 @@ export class FruitSliceEndlessScene implements Scene {
     };
   }
 
+  /** 光滑解析线性斜坡表面（彻底消除位图边缘 1–2px 锯齿抖动，让鲜果如陶瓷滑梯般丝滑滚入槽口！） */
   private boardSurfaceYAt(x: number): number | null {
     const geom = this.cliffGeometry;
     if (!geom) return null;
     if (x > geom.leftInnerX && x < geom.rightInnerX) return null;
     if (x <= geom.leftInnerX) {
       const t = Math.max(0, Math.min(1, (x - geom.leftOuterX) / Math.max(1, geom.leftW)));
-      return this.computeEdgeWorldY('left', t, geom.cliffH, geom.baseY)
-        ?? (geom.surfaceOuterY + (geom.surfaceInnerY - geom.surfaceOuterY) * t);
+      return geom.surfaceOuterY + (geom.surfaceInnerY - geom.surfaceOuterY) * t;
     }
     const t = Math.max(0, Math.min(1, (geom.rightOuterX - x) / Math.max(1, geom.rightW)));
-    return this.computeEdgeWorldY('right', t, geom.cliffH, geom.baseY)
-      ?? (geom.surfaceOuterY + (geom.surfaceInnerY - geom.surfaceOuterY) * t);
+    return geom.surfaceOuterY + (geom.surfaceInnerY - geom.surfaceOuterY) * t;
   }
 
   private shuffleFruits(): void {

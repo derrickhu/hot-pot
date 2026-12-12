@@ -81,54 +81,54 @@ export function computeFruitSliceLayout(
   const stageBadgeX = Math.round(width * 0.43);
   const stageBadgeY = backBtnY;
 
-  // 2. 鲜绿斜坡料理台与暖木橱柜（与 340×714 原生深槽比例贴合，零竖向拉伸！留足大正方形解锁箱与 5→8 格槽深）
-  const cliffHeight = Math.round(height * (compact ? 0.4 : 0.39));
+  // 2. 鲜绿斜坡料理台与暖木橱柜：收窄切果槽至紧致贴果宽度（仅留 ~10px 侧缝），彻底告别两侧空荡，校准 3→5 格策略挑战！
+  const cliffHeight = Math.round(height * (compact ? 0.37 : 0.358));
   const cliffOuterTopY = height - cliffHeight;
-  const canyonW = compact ? 144 : 154;
+  const canyonW = compact ? 110 : 114;
   const leftCliffInnerX = Math.round(cx - canyonW / 2);
   const rightCliffInnerX = Math.round(cx + canyonW / 2);
   const leftCliffW = leftCliffInnerX;
   const rightCliffW = width - rightCliffInnerX;
-  // 自然 22° 鲜苹果绿搪瓷斜坡（与 340×714 精灵内口 115/714=0.161 比例精确对应）
+  // 自然 22° 鲜苹果绿搪瓷斜坡（与 340×714 精灵内口比例 0.165 精确对应）
   const cliffInnerTopY = cliffOuterTopY + Math.round(cliffHeight * 0.165);
 
-  // 3. 切果槽底端双层陶瓷切果碗（后壁在果后，前唇在果前）& 大号 1:1 正方形核桃木解锁箱
+  // 3. 切果槽底端双层陶瓷切果碗（后壁在果后，前唇在果前）& 紧贴槽宽的大号 1:1 正方形核桃木解锁箱
   const basketW = canyonW + 38;
-  const basketH = compact ? 110 : 119;
-  const basketCenterY = height - (compact ? 46 : 50);
-  // 解锁后最底层水果底缘轻落于陶瓷碗内腔（前唇下方 ~17px），80% 饱满外露、绝不漏到盆后穿帮！
-  const canyonFloorY = basketCenterY + (compact ? 8 : 10);
+  const basketH = compact ? 92 : 96;
+  const basketCenterY = height - (compact ? 40 : 42);
+  // 解锁后最底层大果底缘轻落于陶瓷碗内腔（前唇下方 ~17px），82% 饱满外露、零穿帮！
+  const canyonFloorY = basketCenterY + (compact ? 10 : 12);
 
-  // 1:1 大正方形深核桃木解锁箱：稳坐陶瓷碗口，解锁抽走后整叠鲜果直落 ~162px（实打实 +3 格救命空间！）
+  // 1:1 正方形核桃木解锁箱：严密填满底槽；未解锁稳容 3 颗大果（第 4 颗溢出），解锁直降 ~138px 扩容至 5 颗（+2 格救命空间！）
   const plankW = canyonW - 2;
-  const plankH = compact ? 138 : 148;
-  const plankBottomY = basketCenterY - (compact ? 2 : 2);
+  const plankH = compact ? 118 : 124;
+  const plankBottomY = basketCenterY - 2;
   const plankTopY = plankBottomY - plankH;
   const plankCenterY = Math.round(plankTopY + plankH / 2);
 
-  // 4. 1:1 等比鲜果尺寸：上方鲜果与槽内鲜果完全同大（绝不缩水！）
-  const fruitMinRadius = compact ? 39 : 41;
-  const fruitMaxRadius = compact ? 41 : 43;
-  const pipeFruitRadius = compact ? 40 : 42;
-  const pipeSlotStep = compact ? 52 : 56;
+  // 4. 饱满 1:1 等比大果：视觉主体紧贴 114px 槽壁，堆叠实打实相切落座（绝不悬浮、绝不缩水！）
+  const fruitMinRadius = compact ? 45 : 47;
+  const fruitMaxRadius = compact ? 47 : 49;
+  const pipeFruitRadius = compact ? 46 : 48;
+  const pipeSlotStep = compact ? 76 : 82;
 
-  // 5. 上半晴窗厨房全幅大水果区（顶部完整避开标题/胶囊/更多游戏，无框紧密对称错落）
-  const fruitTopY = Math.round(backBtnY + (compact ? 64 : 72));
-  const fruitSidePad = 46;
-  const fruitTargetCount = compact ? 62 : 70;
+  // 5. 上半晴窗厨房全幅大水果区（顶部完整避开标题/胶囊/更多游戏，大果饱满紧密错落）
+  const fruitTopY = Math.round(backBtnY + (compact ? 68 : 76));
+  const fruitSidePad = 52;
+  const fruitTargetCount = compact ? 52 : 58;
 
   // 6. 左右苹果绿斜坡融景零框 HUD（稳落斜坡与柜面上沿，避开左抹布）
-  const leftHudX = 96;
+  const leftHudX = 98;
   const leftHudY = cliffOuterTopY + (compact ? 56 : 64);
-  const rightHudX = width - 92;
+  const rightHudX = width - 94;
   const rightHudY = cliffOuterTopY + (compact ? 52 : 60);
 
   // 7. 底部左右亮绿立体胶囊道具钮（居中稳落暖木柜门，完整让出右下薄荷盆栽与蜂蜜罐！）
-  const toolBtnW = compact ? 168 : 184;
-  const toolBtnH = compact ? 80 : 88;
+  const toolBtnW = compact ? 172 : 188;
+  const toolBtnH = compact ? 82 : 90;
   const toolBtnY = height - (compact ? 52 : 62);
-  const toolElimX = Math.round(leftCliffW * 0.57);
-  const toolShuffleX = Math.round(rightCliffInnerX + rightCliffW * 0.42);
+  const toolElimX = Math.round(leftCliffW * 0.56);
+  const toolShuffleX = Math.round(rightCliffInnerX + rightCliffW * 0.43);
 
   return {
     width,

@@ -210,22 +210,38 @@ export function stepCircleFruitPhysics<T extends PhysicsFruitBody>(
       }
     }
 
-    // 青草悬崖斜坡碰撞与加速滚向中央峡谷
+    // 光滑斜坡切向无跳动真滚动物理：
+    // 1) 命中斜坡（或已贴坡滚滑在 12px 贴合包络内）直接沿精确斜坡切向量 (tx, ty) 投影并转化下落冲量为起步滚速，绝不零速卡顿或微跳离坡！
+    // 2) 全程贴坡持续高加速度滚向中槽，且角速度 ω = v / r 严格无滑滚动，手感极度顺滑爽快！
     const slopeY = params.getSlopeYAt(node.x);
-    if (slopeY !== null && node.y + node.radius >= slopeY) {
-      touchedSlope = true;
-      node.y = slopeY - node.radius;
-      if (node.vy > 80) {
-        node.vy = -node.vy * 0.14;
-      } else {
-        node.vy = 0;
+    if (slopeY !== null && node.y + node.radius >= slopeY - 12 && node.vy >= -60) {
+      const hitSurface = node.y + node.radius >= slopeY - 2;
+      const alreadyRolling = touchedSlope || Math.abs(node.vx) >= 180;
+      if (hitSurface || alreadyRolling) {
+        touchedSlope = true;
+        const dir = node.x < params.canyonCenterX ? 1 : -1;
+        // 采样前方 10px 精确斜坡梯度计算单位切向量 (tx, ty)
+        const probeX = node.x + dir * 10;
+        const probeY = params.getSlopeYAt(probeX);
+        const rawDy = probeY !== null ? Math.max(0, probeY - slopeY) : 3.4;
+        const segLen = Math.hypot(10, rawDy);
+        const tx = (dir * 10) / segLen;
+        const ty = rawDy / segLen;
+
+        // 严格贴合光滑斜坡表面（零阶梯抖动、零离坡弹跳）
+        node.y = slopeY - node.radius;
+
+        // 将当前速度（含垂直下落动能）无损转为沿斜坡向下的滚动切向速度
+        const currentVt = node.vx * tx + node.vy * ty;
+        const fallToRoll = Math.max(0, node.vy) * 0.55;
+        let rollSpeed = Math.max(currentVt, fallToRoll, 520);
+        rollSpeed = Math.min(params.rollMaxSpeed, rollSpeed + params.rollAccel * subDt);
+
+        node.vx = tx * rollSpeed;
+        node.vy = ty * rollSpeed;
+        // 真实纯滚动角速度 ω = v / r（抵消顶部步进旋转后精准叠加，视觉滚动极其丝滑！）
+        node.rotation += dir * (rollSpeed / Math.max(24, node.radius)) * subDt * 0.35;
       }
-      const dir = node.x < params.canyonCenterX ? 1 : -1;
-      node.vx = Math.max(
-        -params.rollMaxSpeed,
-        Math.min(params.rollMaxSpeed, node.vx + dir * params.rollAccel * subDt),
-      );
-      node.rotation += dir * Math.max(2.2, Math.abs(node.vx) / Math.max(28, node.radius)) * subDt;
     }
   }
 
