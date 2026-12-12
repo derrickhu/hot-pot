@@ -1,4 +1,4 @@
-import type { GachaReward } from '@/config/economy';
+import type { LegacyOrUniversalToolRewardItem } from '@/config/economy';
 
 /** 首页常驻大礼包：看满指定次数激励广告后可领取一次。 */
 export interface LevelMilestoneGiftDef {
@@ -9,23 +9,21 @@ export interface LevelMilestoneGiftDef {
   readonly overlayTitle: string;
   readonly overlayLabel: string;
   readonly coins: number;
-  readonly toolRewards: Extract<GachaReward, { kind: 'bundle' }>['rewards'];
+  readonly starTokens?: number;
+  readonly toolRewards: LegacyOrUniversalToolRewardItem[];
 }
 
-/** 首页超值礼包：看 2 次广告可领，五种道具各 2 + 100 金币。 */
+/** 首页超值礼包：看 2 次广告可领，全玩法万能道具券 ×10 + 100 金币 + 15 星光果徽。 */
 export const HOME_STARTER_GIFT_PACK: LevelMilestoneGiftDef = {
   id: 'home_starter_pack',
   requiredAdViews: 2,
   previewTitle: '超值礼包',
   overlayTitle: '恭喜获得！',
-  overlayLabel: '超值礼包',
+  overlayLabel: '全游超值礼包',
   coins: 100,
+  starTokens: 15,
   toolRewards: [
-    { kind: 'bowlTool', tool: 'addDish', count: 2 },
-    { kind: 'bowlTool', tool: 'remove', count: 2 },
-    { kind: 'bowlTool', tool: 'shuffle', count: 2 },
-    { kind: 'fruitSliceTool', tool: 'eliminate', count: 2 },
-    { kind: 'fruitSliceTool', tool: 'shuffle', count: 2 },
+    { kind: 'universalTicket', count: 10 },
   ],
 };
 

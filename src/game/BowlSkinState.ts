@@ -3,6 +3,8 @@ import {
   BOWL_RIM_UNLOCKS,
   BOWL_SOUP_KEYS,
   BOWL_SOUP_UNLOCKS,
+  GACHA_BOWL_RIM_UNLOCKS,
+  GACHA_BOWL_SOUP_UNLOCKS,
   getBowlRimKeyForLevel,
   getBowlSoupKeyForLevel,
   type BowlRimKey,
@@ -11,6 +13,7 @@ import {
 import { BOWL_SKIN_EQUIP_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
 import { getMaxUnlockedBowlBadgeLevelNumber, getMaxUnlockedBowlLevelIndex } from '@/game/BowlProgress';
+import { isCosmeticOwned } from '@/game/CosmeticCollectionState';
 
 const BOWL_SKIN_STATE_KEY = BOWL_SKIN_EQUIP_KEY;
 
@@ -39,6 +42,10 @@ export function getPlayerHighestReachedLevelNumber(): number {
 }
 
 export function isBowlSoupUnlocked(key: BowlSoupKey): boolean {
+  const gachaUnlock = GACHA_BOWL_SOUP_UNLOCKS.find((item) => item.key === key);
+  if (gachaUnlock) {
+    return isCosmeticOwned(gachaUnlock.cosmeticId);
+  }
   const unlock = BOWL_SOUP_UNLOCKS.find((item) => item.key === key);
   if (!unlock) {
     return key === 'milk';
@@ -47,6 +54,10 @@ export function isBowlSoupUnlocked(key: BowlSoupKey): boolean {
 }
 
 export function isBowlRimUnlocked(key: BowlRimKey): boolean {
+  const gachaUnlock = GACHA_BOWL_RIM_UNLOCKS.find((item) => item.key === key);
+  if (gachaUnlock) {
+    return isCosmeticOwned(gachaUnlock.cosmeticId);
+  }
   const unlock = BOWL_RIM_UNLOCKS.find((item) => item.key === key);
   if (!unlock) {
     return key === 'crystal';

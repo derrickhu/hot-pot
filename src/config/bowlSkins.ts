@@ -9,6 +9,8 @@ export const BOWL_SOUP_KEYS = [
   'cocoa',
   'avocado_yogurt',
   'pomegranate_soda',
+  'starry_berry',
+  'peach_sparkle',
 ] as const;
 
 export const BOWL_RIM_KEYS = [
@@ -20,6 +22,8 @@ export const BOWL_RIM_KEYS = [
   'star_glass',
   'coral_shell',
   'honey_amber_glass',
+  'sakura_crystal',
+  'royal_honey',
 ] as const;
 
 export type BowlSoupKey = (typeof BOWL_SOUP_KEYS)[number];
@@ -37,6 +41,8 @@ export const BOWL_SOUP_ASSETS: Record<BowlSoupKey, string> = {
   cocoa: `${BOWL_IMAGES_ROOT}/bowl_soup_cocoa.png`,
   avocado_yogurt: `${BOWL_IMAGES_ROOT}/bowl_soup_avocado_yogurt.png`,
   pomegranate_soda: `${BOWL_IMAGES_ROOT}/bowl_soup_pomegranate_soda.png`,
+  starry_berry: `${BOWL_IMAGES_ROOT}/bowl_soup_starry_berry.png`,
+  peach_sparkle: `${BOWL_IMAGES_ROOT}/bowl_soup_peach_sparkle.png`,
 };
 
 export const BOWL_RIM_ASSETS: Record<BowlRimKey, string> = {
@@ -48,7 +54,20 @@ export const BOWL_RIM_ASSETS: Record<BowlRimKey, string> = {
   star_glass: `${BOWL_IMAGES_ROOT}/bowl_rim_star_glass.png`,
   coral_shell: `${BOWL_IMAGES_ROOT}/bowl_rim_coral_shell.png`,
   honey_amber_glass: `${BOWL_IMAGES_ROOT}/bowl_rim_honey_amber_glass.png`,
+  sakura_crystal: `${BOWL_IMAGES_ROOT}/bowl_rim_sakura_crystal.png`,
+  royal_honey: `${BOWL_IMAGES_ROOT}/bowl_rim_royal_honey.png`,
 };
+
+/** 扭蛋典藏专属汤底与果碗（通过扭蛋或星光果徽兑换解锁，直接支持图鉴与局内穿戴） */
+export const GACHA_BOWL_SOUP_UNLOCKS: Array<{ key: BowlSoupKey; label: string; cosmeticId: string }> = [
+  { key: 'starry_berry', label: '星河蓝莓露', cosmeticId: 'cos_soup_starry_berry' },
+  { key: 'peach_sparkle', label: '蜜桃气泡乳', cosmeticId: 'cos_soup_peach_sparkle' },
+];
+
+export const GACHA_BOWL_RIM_UNLOCKS: Array<{ key: BowlRimKey; label: string; cosmeticId: string }> = [
+  { key: 'sakura_crystal', label: '樱花冰晶碗', cosmeticId: 'cos_rim_sakura_crystal' },
+  { key: 'royal_honey', label: '皇冠鎏金碗', cosmeticId: 'cos_rim_royal_honey' },
+];
 
 export const BOWL_SOUP_UNLOCKS: Array<{ levelNumber: number; key: BowlSoupKey; label: string }> = [
   { levelNumber: 1, key: 'milk', label: '香草椰奶冰乳' },

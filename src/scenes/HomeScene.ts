@@ -17,7 +17,8 @@ import {
   markBowlProgressStarted,
 } from '@/game/BowlProgress';
 import { hasClaimableCatalogMilestone } from '@/game/CatalogRewardState';
-import { getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
+import { getFruitShopStarSummary, getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
+import { consumeLegacyTicketMigrationNotice } from '@/game/UniversalToolTickets';
 import {
   hasAnyClaimableDailyActivity,
   markDailyActivityAutoPoppedToday,
@@ -289,6 +290,10 @@ export class HomeScene implements Scene {
   onEnter(): void {
     this.refreshHomeProgressViews();
     this.syncGmHomeEntry();
+    const migratedNotice = consumeLegacyTicketMigrationNotice();
+    if (migratedNotice && typeof wx !== 'undefined') {
+      wx.showToast?.({ title: migratedNotice, icon: 'none', duration: 2600 });
+    }
     if (!this.unsubManageState) {
       this.unsubManageState = PublishHub.onManageStateChange(() => {
         this.syncGmHomeEntry();
@@ -518,9 +523,11 @@ export class HomeScene implements Scene {
       );
       return;
     }
-    const synergySuffix = synergy.totalBonusCoins > 0
-      ? [{ text: ` · 图鉴+${synergy.totalBonusCoins}币`, color: 0xd95818 }]
-      : [{ text: ` · 已通${progress.totalClears}局`, color: 0xb8661d }];
+    const star = getFruitShopStarSummary();
+    const bonusPct = Math.round(star.shopBonusRate * 100);
+    const synergySuffix = bonusPct > 0
+      ? [{ text: ` · ${star.starLevel}★分红+${bonusPct}%`, color: 0xd95818 }]
+      : [{ text: ` · ${star.starLevel}★ ${star.title}`, color: 0xb8661d }];
     this.updateModeEntryTag(
       this.milkTeaDemoEntryTag,
       [

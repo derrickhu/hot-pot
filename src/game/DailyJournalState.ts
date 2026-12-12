@@ -1,5 +1,6 @@
 import { DAILY_LIMITED_LEVELS, type DailyThemeLevelDef } from '@/config/dailyLimitedLevels';
 import { PersistService } from '@/core/PersistService';
+import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { addCoins, spendCoins } from '@/game/Wallet';
 
 /**
@@ -7,18 +8,19 @@ import { addCoins, spendCoins } from '@/game/Wallet';
  * 补挑往日特调通关后会自动写入 claimedRecipeDateByTheme，从而同步解锁图鉴配方卡与果茶店跨模式加成。
  */
 export const DAILY_LIMITED_REWARD_STATE_KEY = 'hot_pot_daily_limited_reward_v1';
-export const DAILY_JOURNAL_CATCHUP_COIN_COST = 20;
+export const DAILY_JOURNAL_CATCHUP_COIN_COST = 40;
 
 export interface MonthlyJournalMilestoneDef {
   readonly targetDays: number;
   readonly rewardCoins: number;
+  readonly rewardTickets: number;
   readonly label: string;
 }
 
 export const MONTHLY_JOURNAL_MILESTONES: readonly MonthlyJournalMilestoneDef[] = [
-  { targetDays: 3, rewardCoins: 60, label: '3杯' },
-  { targetDays: 10, rewardCoins: 120, label: '10杯' },
-  { targetDays: 20, rewardCoins: 260, label: '20杯' },
+  { targetDays: 3, rewardCoins: 60, rewardTickets: 1, label: '3杯' },
+  { targetDays: 10, rewardCoins: 150, rewardTickets: 2, label: '10杯' },
+  { targetDays: 20, rewardCoins: 300, rewardTickets: 3, label: '20杯' },
 ];
 
 export interface DailyJournalPersistedState {
@@ -47,6 +49,7 @@ export interface MonthlyJournalSummary {
   readonly milestones: ReadonlyArray<{
     readonly targetDays: number;
     readonly rewardCoins: number;
+    readonly rewardTickets: number;
     readonly label: string;
     readonly claimed: boolean;
     readonly claimable: boolean;
@@ -223,5 +226,8 @@ export function claimMonthlyJournalMilestone(targetDays: number, now = new Date(
   };
   writeDailyJournalState(state);
   addCoins(target.rewardCoins);
+  if (target.rewardTickets > 0) {
+    addUniversalToolTickets(target.rewardTickets);
+  }
   return { ok: true, coinsGranted: target.rewardCoins };
 }

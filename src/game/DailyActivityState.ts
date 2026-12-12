@@ -3,10 +3,12 @@ import { PersistService } from '@/core/PersistService';
 import { getMaxUnlockedBowlBadgeLevelNumber } from '@/game/BowlProgress';
 import { addFruitSliceTools, type FruitSliceInventoryToolKind } from '@/game/FruitSliceToolInventory';
 import { addTools, type ToolKind } from '@/game/ToolInventory';
+import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { addCoins, getCoinBalance } from '@/game/Wallet';
 
 export type DailyActivityRewardItem =
   | { readonly kind: 'coins'; readonly count: number }
+  | { readonly kind: 'universalTicket'; readonly count: number }
   | { readonly kind: 'bowlTool'; readonly tool: ToolKind; readonly count: number }
   | { readonly kind: 'fruitSliceTool'; readonly tool: FruitSliceInventoryToolKind; readonly count: number };
 
@@ -31,7 +33,8 @@ export interface DailyQuestDef {
 }
 
 /**
- * 7 日循环打卡（断签不重置，领满第 7 天后次日自动开启新一轮 7 日循环）
+ * 7 日循环打卡（断签不重置，领满第 7 天后次日自动开启新一轮 7 日循环；
+ * 统一产出「金币 + 全游万能道具券」，7 日总计 180 币 + 9 张万能道具券，节奏稳健不通胀）
  */
 export const SEVEN_DAY_CHECKIN_DEFS: readonly CheckInDayDef[] = [
   {
@@ -43,20 +46,17 @@ export const SEVEN_DAY_CHECKIN_DEFS: readonly CheckInDayDef[] = [
   {
     day: 2,
     title: '破局帮手',
-    shortRewardLabel: '移除×1 + 15币',
+    shortRewardLabel: '万能券 ×1 + 15币',
     rewards: [
-      { kind: 'bowlTool', tool: 'remove', count: 1 },
+      { kind: 'universalTicket', count: 1 },
       { kind: 'coins', count: 15 },
     ],
   },
   {
     day: 3,
-    title: '双碟应援',
-    shortRewardLabel: '加菜碟×1 + 打乱×1',
-    rewards: [
-      { kind: 'bowlTool', tool: 'addDish', count: 1 },
-      { kind: 'bowlTool', tool: 'shuffle', count: 1 },
-    ],
+    title: '双券应援',
+    shortRewardLabel: '万能券 ×2',
+    rewards: [{ kind: 'universalTicket', count: 2 }],
   },
   {
     day: 4,
@@ -67,32 +67,25 @@ export const SEVEN_DAY_CHECKIN_DEFS: readonly CheckInDayDef[] = [
   {
     day: 5,
     title: '双栖补给',
-    shortRewardLabel: '消除×1 + 打乱×1 + 20币',
+    shortRewardLabel: '万能券 ×1 + 20币',
     rewards: [
-      { kind: 'fruitSliceTool', tool: 'eliminate', count: 1 },
-      { kind: 'bowlTool', tool: 'shuffle', count: 1 },
+      { kind: 'universalTicket', count: 1 },
       { kind: 'coins', count: 20 },
     ],
   },
   {
     day: 6,
     title: '道具满篮',
-    shortRewardLabel: '三大道具各 ×1',
-    rewards: [
-      { kind: 'bowlTool', tool: 'addDish', count: 1 },
-      { kind: 'bowlTool', tool: 'remove', count: 1 },
-      { kind: 'bowlTool', tool: 'shuffle', count: 1 },
-    ],
+    shortRewardLabel: '万能券 ×2',
+    rewards: [{ kind: 'universalTicket', count: 2 }],
   },
   {
     day: 7,
     title: '七日大奖',
-    shortRewardLabel: '88金币 + 全套道具×1',
+    shortRewardLabel: '80金币 + 万能券×3',
     rewards: [
-      { kind: 'coins', count: 88 },
-      { kind: 'bowlTool', tool: 'addDish', count: 1 },
-      { kind: 'bowlTool', tool: 'remove', count: 1 },
-      { kind: 'bowlTool', tool: 'shuffle', count: 1 },
+      { kind: 'coins', count: 80 },
+      { kind: 'universalTicket', count: 3 },
     ],
   },
 ];
@@ -112,11 +105,11 @@ export const DAILY_QUEST_DEFS: readonly DailyQuestDef[] = [
     title: '换换口味',
     desc: '游玩 1 局每日限定或果切挑战',
     target: 1,
-    rewardLabel: '+20币 · 移除×1',
+    rewardLabel: '+15币 · 万能券×1',
     jumpTarget: 'dailyLimited',
     rewards: [
-      { kind: 'coins', count: 20 },
-      { kind: 'bowlTool', tool: 'remove', count: 1 },
+      { kind: 'coins', count: 15 },
+      { kind: 'universalTicket', count: 1 },
     ],
   },
   {
@@ -124,17 +117,17 @@ export const DAILY_QUEST_DEFS: readonly DailyQuestDef[] = [
     title: '金牌店长',
     desc: '达成 3 次连击上菜，或通关 1 局果茶店',
     target: 3,
-    rewardLabel: '+25 金币',
+    rewardLabel: '+20 金币',
     jumpTarget: 'milkTea',
-    rewards: [{ kind: 'coins', count: 25 }],
+    rewards: [{ kind: 'coins', count: 20 }],
   },
 ];
 
 export const DAILY_ALL_CLEAR_CHEST_REWARDS: readonly DailyActivityRewardItem[] = [
-  { kind: 'coins', count: 35 },
-  { kind: 'bowlTool', tool: 'shuffle', count: 1 },
+  { kind: 'coins', count: 25 },
+  { kind: 'universalTicket', count: 1 },
 ];
-export const DAILY_ALL_CLEAR_CHEST_LABEL = '+35币 · 打乱×1';
+export const DAILY_ALL_CLEAR_CHEST_LABEL = '+25币 · 万能券×1';
 
 interface DailyActivityPersisted {
   /** 当前 7 日循环已领取天数（0..7） */
@@ -238,12 +231,15 @@ function writeState(state: DailyActivityPersisted): void {
 
 function applyRewardItems(items: readonly DailyActivityRewardItem[]): number {
   let coinsGranted = 0;
+  let ticketsGranted = 0;
   const bowlTools: Partial<Record<ToolKind, number>> = {};
   const sliceTools: Partial<Record<FruitSliceInventoryToolKind, number>> = {};
 
   for (const item of items) {
     if (item.kind === 'coins') {
       coinsGranted += item.count;
+    } else if (item.kind === 'universalTicket') {
+      ticketsGranted += item.count;
     } else if (item.kind === 'bowlTool') {
       bowlTools[item.tool] = (bowlTools[item.tool] ?? 0) + item.count;
     } else if (item.kind === 'fruitSliceTool') {
@@ -253,6 +249,9 @@ function applyRewardItems(items: readonly DailyActivityRewardItem[]): number {
 
   if (coinsGranted > 0) {
     addCoins(coinsGranted);
+  }
+  if (ticketsGranted > 0) {
+    addUniversalToolTickets(ticketsGranted);
   }
   if (Object.keys(bowlTools).length > 0) {
     addTools(bowlTools);

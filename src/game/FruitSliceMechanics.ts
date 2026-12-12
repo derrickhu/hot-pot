@@ -42,7 +42,7 @@ export const FRUIT_SLICE_SPECIAL_META: Record<FruitSliceSpecialKind, FruitSliceS
 export const FRUIT_SLICE_FEVER_CHARGE_MAX = 5;
 /** 鎏金果单次消除直爆金币数与单局上限 */
 export const FRUIT_SLICE_GOLD_COINS_PER_SLICE = 2;
-export const FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND = 20;
+export const FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND = 12;
 
 export function rollSpecialFruitKind(score: number): FruitSliceSpecialKind | undefined {
   const pool: FruitSliceSpecialKind[] = [];

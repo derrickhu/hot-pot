@@ -25,7 +25,14 @@ import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { BowlTutorialOverlay } from '@/gameobjects/BowlTutorialOverlay';
 import { recordDailySideModePlay } from '@/game/DailyActivityState';
-import { settleFruitSliceCoinReward, type FruitSliceCoinRewardResult } from '@/game/FruitSliceCoinRewards';
+import {
+  grantFruitSliceInRoundGoldCoins,
+  settleFruitSliceCoinReward,
+  type FruitSliceCoinRewardResult,
+} from '@/game/FruitSliceCoinRewards';
+import { getFruitBladePalette } from '@/config/cosmetics';
+import { FRUIT_SLICE_TOOL_COIN_COST } from '@/config/economy';
+import { getEquippedFruitBladeId } from '@/game/CosmeticCollectionState';
 import {
   computeFruitSliceLayout,
   getSkyFruitMaxYAtX,
@@ -44,7 +51,7 @@ import {
 import { getFruitSliceBestScore, recordFruitSliceRun } from '@/game/FruitSliceProgress';
 import { consumeFruitSliceTool, getFruitSliceToolCount } from '@/game/FruitSliceToolInventory';
 import { submitFruitBestRankIfNeeded } from '@/game/RankUpload';
-import { addCoins, getCoinBalance } from '@/game/Wallet';
+import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
 import {
   COIN_ICON_TEXTURE_KEY,
   COIN_ICON_TEXTURE_PATH,
@@ -1229,21 +1236,21 @@ export class FruitSliceEndlessScene implements Scene {
     const used = this.getFruitSliceToolUseCount(kind);
     const limitReached = this.isFruitSliceToolLimitReached(kind);
 
-    const { root, panel } = createStorybookModalShell(title, 492, 400, () => {
+    const { root, panel } = createStorybookModalShell(title, 492, 466, () => {
       AudioManager.playButtonSound();
       this.hideToolHelpPanel();
     }, true);
 
-    const card = createParchmentCard(406, 146);
-    card.position.set(0, -68);
+    const card = createParchmentCard(406, 140);
+    card.position.set(0, -96);
     panel.addChild(card);
 
     const iconTex = kind === 'eliminate' ? this.toolElimSprite.texture : this.toolShuffleSprite.texture;
     if (iconTex && iconTex !== PIXI.Texture.EMPTY) {
       const icon = new PIXI.Sprite(iconTex);
       icon.anchor.set(0.5);
-      icon.scale.set(92 / Math.max(1, iconTex.width));
-      icon.position.set(0, -104);
+      icon.scale.set(86 / Math.max(1, iconTex.width));
+      icon.position.set(0, -130);
       panel.addChild(icon);
     }
 
@@ -1258,13 +1265,13 @@ export class FruitSliceEndlessScene implements Scene {
       wordWrapWidth: 360,
     });
     desc.anchor.set(0.5);
-    desc.position.set(0, -34);
+    desc.position.set(0, -64);
     desc.resolution = 2;
     panel.addChild(desc);
 
     const actionBtn = createActionBtn(
-      limitReached ? '本局已达上限' : '免费使用一次',
-      320,
+      limitReached ? '本局已达上限' : '看广告免费用',
+      332,
       62,
       'green',
       () => {
@@ -1273,17 +1280,33 @@ export class FruitSliceEndlessScene implements Scene {
       },
       { showAdIcon: !limitReached, disabled: limitReached, fontSize: 24 },
     );
-    actionBtn.position.set(0, 74);
+    actionBtn.position.set(0, 34);
     panel.addChild(actionBtn);
 
-    const usage = new PIXI.Text(`每局限使用 ${FRUIT_SLICE_TOOL_ROUND_LIMIT} 次（已用 ${used}/${FRUIT_SLICE_TOOL_ROUND_LIMIT}）`, {
+    // 统一四玩法局内金币急购（50 币，没券且不想看广告时的应急消耗槽）
+    const coinBalance = getCoinBalance();
+    const coinBtn = createActionBtn(
+      limitReached ? '本局已达上限' : `${FRUIT_SLICE_TOOL_COIN_COST} 金币急用（余 ${coinBalance}）`,
+      332,
+      58,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        this.confirmToolByCoins(kind);
+      },
+      { disabled: limitReached, fontSize: 22 },
+    );
+    coinBtn.position.set(0, 108);
+    panel.addChild(coinBtn);
+
+    const usage = new PIXI.Text(`每局限用 ${FRUIT_SLICE_TOOL_ROUND_LIMIT} 次（已用 ${used}/${FRUIT_SLICE_TOOL_ROUND_LIMIT}）· 扭蛋得万能券免广`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 18,
+      fontSize: 16,
       fill: limitReached ? 0xd9452c : 0x7c4922,
       fontWeight: '900',
     });
     usage.anchor.set(0.5);
-    usage.position.set(0, 134);
+    usage.position.set(0, 168);
     usage.resolution = 2;
     panel.addChild(usage);
 
@@ -1299,6 +1322,19 @@ export class FruitSliceEndlessScene implements Scene {
       this.toolHelpOverlay = null;
     }
     this.fruitLayer.eventMode = 'static';
+  }
+
+  private confirmToolByCoins(kind: FruitSliceToolKind): void {
+    if (this.isFruitSliceToolLimitReached(kind) || !this.canApplyFruitSliceTool(kind)) return;
+    const paid = spendCoins(FRUIT_SLICE_TOOL_COIN_COST);
+    if (!paid.ok) {
+      this.spawnCenterBanner(`金币不足，需要 ${FRUIT_SLICE_TOOL_COIN_COST} 金币`);
+      return;
+    }
+    this.updateHud();
+    this.bumpTopCoin();
+    this.hideToolHelpPanel();
+    this.applyFruitSliceTool(kind);
   }
 
   private async confirmToolByAd(kind: FruitSliceToolKind): Promise<void> {
@@ -2133,12 +2169,13 @@ export class FruitSliceEndlessScene implements Scene {
 
   private triggerGoldFruitBonus(x: number, y: number): void {
     if (this.goldCoinsEarnedThisRound >= FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND) return;
-    const grant = Math.min(
+    const want = Math.min(
       FRUIT_SLICE_GOLD_COINS_PER_SLICE,
       FRUIT_SLICE_GOLD_COIN_CAP_PER_ROUND - this.goldCoinsEarnedThisRound,
     );
+    const grant = grantFruitSliceInRoundGoldCoins(want);
+    if (grant <= 0) return;
     this.goldCoinsEarnedThisRound += grant;
-    addCoins(grant);
     const wrap = new PIXI.Container();
     const icon = createCoinIcon(26);
     const txt = new PIXI.Text(`+${grant}`, {
@@ -2600,10 +2637,13 @@ export class FruitSliceEndlessScene implements Scene {
       failReason = 'abandon_revive';
     }
     if (this.score > 0) recordDailySideModePlay();
-    this.lastCoinReward = settleFruitSliceCoinReward(this.score);
+    this.lastCoinReward = settleFruitSliceCoinReward(this.score, this.roundInitialScore);
     const isNewBest = this.score > 0 ? recordFruitSliceRun(this.score) : false;
     this.bestScore = getFruitSliceBestScore();
     this.updateHud();
+    if (this.lastCoinReward.firstRunTicketGranted) {
+      this.spawnCenterBanner('每日首局果切 · 获赠万能道具券 ×1！');
+    }
     analytics.track('fruit_slice_end', {
       mode: 'fruit_slice',
       score: this.score,
@@ -2870,6 +2910,7 @@ export class FruitSliceEndlessScene implements Scene {
       (fn) => this.removeTransientTicker(fn),
     );
 
+    const bladePalette = getFruitBladePalette(getEquippedFruitBladeId());
     spawnPainterlySliceVfx(
       this.effectLayer,
       this.vfxFrames,
@@ -2880,6 +2921,7 @@ export class FruitSliceEndlessScene implements Scene {
       isMegaFever,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
+      bladePalette,
     );
 
     const keys = [fruitId, `${fruitId}__b2`];
@@ -2899,7 +2941,10 @@ export class FruitSliceEndlessScene implements Scene {
 
     for (let i = 0; i < (isMegaFever ? 14 : 9); i += 1) {
       const drop = new PIXI.Graphics();
-      drop.beginFill(isMegaFever ? 0xffd54a : fruitColor, 0.92);
+      const dropColor = bladePalette
+        ? (i % 2 === 0 ? bladePalette.primaryColor : bladePalette.sparkColor)
+        : (isMegaFever ? 0xffd54a : fruitColor);
+      drop.beginFill(dropColor, 0.92);
       drop.drawEllipse(0, 0, 3.5 + Math.random() * 3, 6 + Math.random() * 4);
       drop.endFill();
       drop.position.set(x, y);

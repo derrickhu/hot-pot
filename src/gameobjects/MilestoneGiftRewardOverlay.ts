@@ -222,10 +222,16 @@ export class MilestoneGiftRewardOverlay {
     const iconSize = screenW < 360 ? 70 : 82;
     const gap = screenW < 360 ? 10 : 12;
     const slots: Array<
+      | { kind: 'universalTicket'; count: number }
+      | { kind: 'starTokens'; count: number }
       | { kind: 'bowlTool'; tool: 'addDish' | 'remove' | 'shuffle'; count: number }
       | { kind: 'fruitSliceTool'; tool: 'eliminate' | 'shuffle'; count: number }
       | { kind: 'coins'; count: number }
-    > = [...gift.toolRewards, { kind: 'coins', count: gift.coins }];
+    > = [
+      ...gift.toolRewards,
+      ...(gift.starTokens && gift.starTokens > 0 ? [{ kind: 'starTokens' as const, count: gift.starTokens }] : []),
+      { kind: 'coins', count: gift.coins },
+    ];
     const totalW = slots.length * iconSize + (slots.length - 1) * gap;
     let x = -totalW / 2 + iconSize / 2;
     for (const slot of slots) {

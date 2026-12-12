@@ -4,6 +4,8 @@ import { recordDailyComboOrShopProgress } from '@/game/DailyActivityState';
 import { addCoins } from '@/game/Wallet';
 import { applyMilkTeaShopClear, type MilkTeaShopProgressState } from '@/game/MilkTeaShopProgress';
 
+export const MILK_TEA_DAILY_FULL_YIELD_ROUNDS = 3;
+
 export interface MilkTeaShopRoundRewardInput {
   readonly shopLevel: number;
   readonly orderBagCount: number;
@@ -15,6 +17,8 @@ export interface MilkTeaShopRoundRewardResult {
   readonly coins: number;
   readonly baseCoins: number;
   readonly synergyBonusCoins: number;
+  readonly fullYieldRound: boolean;
+  readonly shopStarLevel: number;
   readonly balance: number;
   readonly previousLevel: number;
   readonly levelUps: number;
@@ -24,10 +28,13 @@ export interface MilkTeaShopRoundRewardResult {
 export function settleMilkTeaShopRound(input: MilkTeaShopRoundRewardInput): MilkTeaShopRoundRewardResult {
   const levelDef = getMilkTeaShopLevelDef(input.shopLevel);
   const synergy = getMilkTeaShopMenuSynergy();
-  const baseCoins = levelDef.roundCoins;
-  const synergyBonusCoins = synergy.totalBonusCoins;
-  const coins = baseCoins + synergyBonusCoins;
   const progress = applyMilkTeaShopClear();
+  // 每日营业前 3 局享 100% 满额收益 + 果坊星级加成，第 4 局起基础收益折半防无脑刷低级关通胀
+  const fullYieldRound = progress.state.dailyClears <= MILK_TEA_DAILY_FULL_YIELD_ROUNDS;
+  const rawBaseCoins = levelDef.roundCoins;
+  const baseCoins = fullYieldRound ? rawBaseCoins : Math.max(8, Math.round(rawBaseCoins * 0.5));
+  const synergyBonusCoins = Math.round(baseCoins * synergy.shopBonusRate) + (fullYieldRound ? Math.min(6, Math.floor(synergy.totalBonusCoins * 0.4)) : 0);
+  const coins = baseCoins + synergyBonusCoins;
   const wallet = addCoins(coins);
   // 通关 1 局果茶店直接完成今日「金牌店长」轻任务（3/3）
   recordDailyComboOrShopProgress(3);
@@ -35,6 +42,8 @@ export function settleMilkTeaShopRound(input: MilkTeaShopRoundRewardInput): Milk
     coins,
     baseCoins,
     synergyBonusCoins,
+    fullYieldRound,
+    shopStarLevel: synergy.starLevel,
     balance: wallet.coins,
     previousLevel: progress.previousLevel,
     levelUps: progress.levelUps,

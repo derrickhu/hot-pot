@@ -9,6 +9,8 @@ import {
   milkTeaShopDrinkTextureKey,
   type MilkTeaShopDrinkDef,
 } from '@/config/milkTeaTrayAssets';
+import { getBearHatCosmeticDef } from '@/config/cosmetics';
+import { MILK_TEA_TOOL_COIN_COST } from '@/config/economy';
 import { getMilkTeaShopLevelDef, type MilkTeaShopLevelDef } from '@/config/milkTeaShopLevels';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
@@ -16,6 +18,11 @@ import { Haptics } from '@/core/Haptics';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
+import { getEquippedBearHatId } from '@/game/CosmeticCollectionState';
+import {
+  consumeUniversalToolTicket,
+  getUniversalToolTicketCount,
+} from '@/game/UniversalToolTickets';
 import {
   buildCascadeMergeWave,
   buildPrimarySwapMoves,
@@ -38,7 +45,7 @@ import {
   BOWL_PAUSE_PANEL_TEXTURE_KEY,
   SettingsPauseOverlay,
 } from '@/gameobjects/SettingsPauseOverlay';
-import { loadBowlSubpackage, loadMilkTeaDemoSubpackage } from '@/utils/loadBowlSubpackage';
+import { loadBowlSubpackage, loadGachaAssetsSubpackage, loadMilkTeaDemoSubpackage } from '@/utils/loadBowlSubpackage';
 import { MILK_TEA_SHOP_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import {
   createCompactStorybookBoardShell,
@@ -291,6 +298,10 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private readonly bg = new PIXI.Graphics();
   private bgSprite: PIXI.Sprite | null = null;
+  private bearHatSprite: PIXI.Sprite | null = null;
+  private bearHatPhase = 0;
+  private bearHatBaseY = 0;
+  private overflowCoinsEarnedThisRound = 0;
   private readonly toolsRoot = new PIXI.Container();
   private readonly orderRoot = new PIXI.Container();
   private readonly boardRoot = new PIXI.Container();
@@ -405,6 +416,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     AudioManager.useMilkTeaShopBackgroundMusic();
     warmupRewardedAd(MILK_TEA_SHOP_REWARDED_AD_UNIT_ID);
     this.applyPageBackground();
+    void this.syncEquippedBearHatVisual();
     this.coinBar.refresh();
     this.startRound();
   }
@@ -422,6 +434,11 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.updateDragSnap(dt);
     if (this.activeToolMode || this.toolActiveHighlight) {
       this.updateToolFxPulse(dt);
+    }
+    if (this.bearHatSprite && this.bearHatSprite.visible) {
+      this.bearHatPhase += dt;
+      this.bearHatSprite.y = this.bearHatBaseY + Math.sin(this.bearHatPhase * 2.2) * 1.6;
+      this.bearHatSprite.rotation = Math.sin(this.bearHatPhase * 1.5) * 0.025;
     }
     if (this.dragState && !this.dragState.snap) {
       this.dragWobblePhase += dt;
@@ -544,6 +561,46 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.bgSprite.width = targetW;
     this.bgSprite.height = targetH;
     this.bgSprite.position.set(Game.logicWidth / 2, targetH / 2);
+    this.layoutBearHatVisual();
+  }
+
+  /** 将扭蛋收集并穿戴的小熊店长头饰精准戴在背景小熊店长头顶，跨玩法实时可见！ */
+  private async syncEquippedBearHatVisual(): Promise<void> {
+    const hatId = getEquippedBearHatId();
+    const def = getBearHatCosmeticDef(hatId);
+    if (!def || !def.imagePath || !def.textureKey) {
+      if (this.bearHatSprite) {
+        this.bearHatSprite.visible = false;
+      }
+      return;
+    }
+    await loadGachaAssetsSubpackage();
+    const tex = await TextureCache.load(def.textureKey, def.imagePath);
+    if (!tex || tex === PIXI.Texture.EMPTY) {
+      return;
+    }
+    if (!this.bearHatSprite) {
+      this.bearHatSprite = new PIXI.Sprite(tex);
+      this.bearHatSprite.anchor.set(0.5, 0.84);
+      this.bearHatSprite.zIndex = 2;
+      this.container.addChild(this.bearHatSprite);
+    } else {
+      this.bearHatSprite.texture = tex;
+      this.bearHatSprite.visible = true;
+    }
+    this.layoutBearHatVisual();
+  }
+
+  private layoutBearHatVisual(): void {
+    if (!this.bearHatSprite || !this.bearHatSprite.visible) return;
+    const tex = this.bearHatSprite.texture;
+    if (!tex || tex.width <= 2) return;
+    const targetH = Game.logicHeight;
+    const hatTargetW = Math.round(Game.logicWidth * 0.142);
+    const sc = hatTargetW / Math.max(1, tex.width);
+    this.bearHatSprite.scale.set(sc);
+    this.bearHatBaseY = Math.round(targetH * 0.115);
+    this.bearHatSprite.position.set(Math.round(Game.logicWidth / 2), this.bearHatBaseY);
   }
 
   private layoutBackButton(): void {
@@ -570,6 +627,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.currentRound = this.createRoundConfig(levelDef);
     this.nextTrayId = 1;
     this.delivered = 0;
+    this.overflowCoinsEarnedThisRound = 0;
     this.roundSettled = false;
     this.orderBagExiting = false;
     this.orderBagEntering = false;
@@ -898,15 +956,16 @@ export class MilkTeaTrayDemoScene implements Scene {
     barLabel.position.set(0, -28);
     stage.addChild(barLabel);
 
-    // 收益摘要
+    // 收益摘要（展示全游果坊星级分红联动）
     const synergy = getMilkTeaShopMenuSynergy();
-    const totalCoins = levelDef.roundCoins + synergy.totalBonusCoins;
+    const bonusPct = Math.round(synergy.shopBonusRate * 100);
+    const totalCoins = levelDef.roundCoins + Math.round(levelDef.roundCoins * synergy.shopBonusRate);
     const coinRow = new PIXI.Container();
     coinRow.position.set(0, 44);
     const coinIc = createCoinIcon(26);
-    const rewardLabel = synergy.totalBonusCoins > 0
-      ? `过关 +${totalCoins} 币（含图鉴+${synergy.totalBonusCoins}）`
-      : `过关奖励 +${totalCoins} 金币`;
+    const rewardLabel = bonusPct > 0
+      ? `过关 +${totalCoins} 币（${synergy.starLevel}★果坊+${bonusPct}%）`
+      : `过关奖励 +${totalCoins} 金币（${synergy.starLevel}★${synergy.starTitle}）`;
     const rTxt = new PIXI.Text(rewardLabel, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 21,
@@ -1472,16 +1531,32 @@ export class MilkTeaTrayDemoScene implements Scene {
       cap.position.set(0, Math.round(target * 0.36));
       slot.addChild(cap);
 
-      // 右上角珊瑚红圆角标（与每日限定红标视觉统一，内置高清晰小摄像机示意激励视频获取）
+      // 右上角动态角标：有万能道具券时亮翠绿数字徽章，无券时显示珊瑚红视频角标
+      const ownedTickets = getUniversalToolTicketCount();
       const badge = new PIXI.Container();
       const badgeRadius = isCompact ? 15 : 17;
       const bbg = new PIXI.Graphics();
-      bbg.beginFill(0xe8453c, 1);
+      bbg.beginFill(ownedTickets > 0 ? 0x36b54a : 0xe8453c, 1);
       bbg.lineStyle(2.6, 0xfff8eb, 1);
       bbg.drawCircle(0, 0, badgeRadius);
       bbg.endFill();
-      const vid = createStorybookVideoIcon(isCompact ? 0.56 : 0.62);
-      badge.addChild(bbg, vid);
+      badge.addChild(bbg);
+      if (ownedTickets > 0) {
+        const cntText = new PIXI.Text(ownedTickets > 99 ? '99+' : String(ownedTickets), {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: ownedTickets > 9 ? 15 : 18,
+          fill: 0xffffff,
+          fontWeight: '900',
+          stroke: 0x165922,
+          strokeThickness: 3,
+        });
+        cntText.anchor.set(0.5);
+        cntText.resolution = 2;
+        badge.addChild(cntText);
+      } else {
+        const vid = createStorybookVideoIcon(isCompact ? 0.56 : 0.62);
+        badge.addChild(vid);
+      }
       badge.position.set(Math.round(target * 0.41), Math.round(-target * 0.41));
       slot.addChild(badge);
 
@@ -1896,19 +1971,65 @@ export class MilkTeaTrayDemoScene implements Scene {
     desc.position.set(0, 32);
     stage.addChild(desc);
 
-    const adBtn = createStorybookCtaPill(
-      '免费使用',
-      336,
-      84,
-      'orange',
-      () => {
-        AudioManager.playButtonSound();
-        void this.runToolRewardedAction(toolId, root);
-      },
-      { fontSize: 28, leftIcon: createStorybookVideoIcon(0.92) },
-    );
-    adBtn.position.set(0, 166);
-    stage.addChild(adBtn);
+    const ownedTickets = getUniversalToolTicketCount();
+    if (ownedTickets > 0) {
+      const ticketBtn = createStorybookCtaPill(
+        `用万能道具券（余 ${ownedTickets}）`,
+        356,
+        84,
+        'green',
+        () => {
+          AudioManager.playButtonSound();
+          const res = consumeUniversalToolTicket(1);
+          if (!res.consumed) {
+            this.showToolToast('万能道具券不足');
+            return;
+          }
+          this.dismissOverlay(root);
+          this.showToolToast(`已用 1 张万能道具券（余 ${res.count}）`);
+          this.activateToolAfterReward(toolId);
+        },
+        { fontSize: 25 },
+      );
+      ticketBtn.position.set(0, 152);
+      stage.addChild(ticketBtn);
+    } else {
+      const adBtn = createStorybookCtaPill(
+        '看广告免费用',
+        344,
+        78,
+        'orange',
+        () => {
+          AudioManager.playButtonSound();
+          void this.runToolRewardedAction(toolId, root);
+        },
+        { fontSize: 26, leftIcon: createStorybookVideoIcon(0.9) },
+      );
+      adBtn.position.set(0, 114);
+      stage.addChild(adBtn);
+
+      const coinBtn = createStorybookCtaPill(
+        `${MILK_TEA_TOOL_COIN_COST} 金币急用（余 ${getCoinBalance()}）`,
+        336,
+        62,
+        'cream',
+        () => {
+          AudioManager.playButtonSound();
+          const paid = spendCoins(MILK_TEA_TOOL_COIN_COST);
+          if (!paid.ok) {
+            this.showToolToast(`金币不足，需要 ${MILK_TEA_TOOL_COIN_COST} 金币`);
+            return;
+          }
+          this.coinBar.refresh();
+          this.coinBar.bump();
+          this.dismissOverlay(root);
+          this.activateToolAfterReward(toolId);
+        },
+        { fontSize: 21 },
+      );
+      coinBtn.position.set(0, 194);
+      stage.addChild(coinBtn);
+    }
 
     this.overlayRoot.addChild(root);
   }
@@ -3872,8 +3993,10 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.overlayRoot.addChild(ghost);
     cell.tray = null;
     const crateChangeMessage = this.formatCrateChangeMessage(this.weakenAdjacentCrates(cell));
-    const bonusCoins = getMilkTeaShopLevelDef(this.currentRound.shopLevel).overflowBonusCoins;
+    const rawOverflow = getMilkTeaShopLevelDef(this.currentRound.shopLevel).overflowBonusCoins;
+    const bonusCoins = Math.min(rawOverflow, Math.max(0, 12 - this.overflowCoinsEarnedThisRound));
     if (bonusCoins > 0) {
+      this.overflowCoinsEarnedThisRound += bonusCoins;
       addCoins(bonusCoins);
       this.coinBar.refresh();
       this.coinBar.bump();

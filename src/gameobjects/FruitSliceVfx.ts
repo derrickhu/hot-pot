@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import type { FruitBladeStylePalette } from '@/config/cosmetics';
 import { Game } from '@/core/Game';
 
 export interface FruitSliceVfxFrames {
@@ -145,6 +146,7 @@ export function spawnPainterlySliceVfx(
   isMegaFever: boolean,
   addTicker: TickerRegister,
   removeTicker: TickerRegister,
+  bladePalette?: FruitBladeStylePalette | null,
 ): void {
   if (!frames) {
     return;
@@ -190,8 +192,8 @@ export function spawnPainterlySliceVfx(
   };
   addTicker(splashTick);
 
-  // 2. 双 Pass 手绘弯月刀气（下层浓烈朱橙/果色剑气轮廓 + 上层炽亮银白/金焰刀锋）
-  const useGold = isMegaFever || combo >= 4;
+  // 2. 双 Pass 手绘弯月刀气（若穿戴扭蛋炫彩刀光，实时映射专属双色刀锋与星芒！）
+  const useGold = isMegaFever || combo >= 4 || Boolean(bladePalette);
   const slashTex = useGold ? frames.goldMegaSlash : frames.silverSlash;
   const slashWrap = new PIXI.Container();
   slashWrap.position.set(x, y);
@@ -199,14 +201,22 @@ export function spawnPainterlySliceVfx(
 
   const slashUnder = new PIXI.Sprite(slashTex);
   slashUnder.anchor.set(0.5);
-  slashUnder.tint = isMegaFever ? 0xd9480f : darkenColor(fruitColor, 0.72);
+  slashUnder.tint = bladePalette
+    ? bladePalette.primaryColor
+    : isMegaFever
+      ? 0xd9480f
+      : darkenColor(fruitColor, 0.72);
   slashUnder.scale.set(1.08, 1.12);
   slashUnder.position.set(2, 4);
-  slashUnder.alpha = 0.9;
+  slashUnder.alpha = 0.92;
 
   const slashCore = new PIXI.Sprite(slashTex);
   slashCore.anchor.set(0.5);
-  slashCore.tint = isMegaFever ? 0xffe46b : 0xffffff;
+  slashCore.tint = bladePalette
+    ? bladePalette.secondaryColor
+    : isMegaFever
+      ? 0xffe46b
+      : 0xffffff;
   slashCore.alpha = 1;
   slashWrap.addChild(slashUnder, slashCore);
 

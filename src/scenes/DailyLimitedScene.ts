@@ -44,7 +44,12 @@ import {
   getMonthlyJournalSummary,
   recordDailyThemeClear,
 } from '@/game/DailyJournalState';
-import { addCoins, spendCoins } from '@/game/Wallet';
+import { DAILY_LIMITED_TOOL_COIN_COST } from '@/config/economy';
+import {
+  consumeUniversalToolTicket,
+  getUniversalToolTicketCount,
+} from '@/game/UniversalToolTickets';
+import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import { DailyJournalCalendarOverlay } from '@/gameobjects/DailyJournalCalendarOverlay';
 import { DailyOrderPlateView, getCardSheenTexture, getSparkleTexture } from '@/gameobjects/DailyOrderPlateView';
@@ -130,9 +135,9 @@ const DAILY_DAYLIGHT_THEME_KEYS: readonly BowlThemeKey[] = [
   'beach_picnic',
 ];
 
-const DAILY_LIMITED_CLEAR_REWARD_COINS = 50;
+const DAILY_LIMITED_CLEAR_REWARD_COINS = 40;
+const DAILY_LIMITED_CATCHUP_CLEAR_REWARD_COINS = 25;
 const DAILY_LIMITED_REPEAT_CLEAR_REWARD_COINS = 5;
-const DAILY_LIMITED_TOOL_COIN_COST = 10;
 const DAILY_LIMITED_RULE_INTRO_STATE_KEY = 'hot_pot_daily_limited_rule_intro_v1';
 const DAILY_TEXTURE_PREFIX = 'daily_limited_fruit_';
 const DAILY_LIMITED_REWARDED_AD_UNIT_ID = 'adunit-bf1f15914de547fc';
@@ -3157,7 +3162,29 @@ export class DailyLimitedScene implements Scene {
     return true;
   }
 
-  private executeTool(kind: DailyToolKind, source: 'coin' | 'ad'): void {
+  private useToolWithTicket(kind: DailyToolKind): boolean {
+    if (this.roundEnded || this.bufferMatchResolving || this.toolCounts[kind] <= 0 || this.toolRewardedAdBusy) {
+      if (this.toolCounts[kind] <= 0) {
+        this.toast('本局使用次数已用完');
+      }
+      return false;
+    }
+    const unavailableReason = this.getToolUnavailableReason(kind);
+    if (unavailableReason) {
+      this.toast(unavailableReason);
+      return false;
+    }
+    const res = consumeUniversalToolTicket(1);
+    if (!res.consumed) {
+      this.toast('万能道具券不足');
+      return false;
+    }
+    this.toast(`已用 1 张万能道具券（余 ${res.count}）`);
+    this.executeTool(kind, 'ticket');
+    return true;
+  }
+
+  private executeTool(kind: DailyToolKind, source: 'coin' | 'ad' | 'ticket'): void {
     if (kind === 'shuffle') {
       this.shuffleRemainingCards();
     } else if (kind === 'undo') {
@@ -3691,42 +3718,63 @@ export class DailyLimitedScene implements Scene {
     closeBtn.position.set(panelHalfW - 22, -panelHalfH + 54);
     panel.addChild(closeBtn);
 
-    // 3D 暖橙金币购买胶囊按钮（左侧留足金币图标与数字呼吸间距）
-    const coinAction = createStorybookButton(`    ${DAILY_LIMITED_TOOL_COIN_COST} 金币使用`, 256, 62, 'orange', 23);
-    const coinMini = createCoinIcon(20);
-    coinMini.position.set(-84, -1);
-    coinAction.addChild(coinMini);
-    coinAction.position.set(0, panelHalfH - 166);
-    coinAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      AudioManager.playButtonSound();
-      const used = this.useToolWithCoins(kind);
-      if (used) {
+    // 优先展示万能道具券直用钮；无券时展示统一「看广告免费用 + 50 金币急用」
+    const ownedTickets = getUniversalToolTicketCount();
+    if (ownedTickets > 0) {
+      const ticketAction = createStorybookButton(`用万能道具券（余 ${ownedTickets}）`, 274, 66, 'green', 22);
+      ticketAction.position.set(0, panelHalfH - 130);
+      ticketAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+        e.stopPropagation();
+        AudioManager.playButtonSound();
+        const used = this.useToolWithTicket(kind);
+        if (used) {
+          if (overlay.parent) {
+            this.overlayLayer.removeChild(overlay);
+          }
+          if (!overlay.destroyed) {
+            overlay.destroy({ children: true });
+          }
+        }
+      });
+      panel.addChild(ticketAction);
+    } else {
+      // 3D 暖橙金币急购胶囊按钮（统一 50 币应急价）
+      const coinAction = createStorybookButton(`    ${DAILY_LIMITED_TOOL_COIN_COST} 金币急用（余${getCoinBalance()}）`, 284, 62, 'orange', 21);
+      const coinMini = createCoinIcon(20);
+      coinMini.position.set(-108, -1);
+      coinAction.addChild(coinMini);
+      coinAction.position.set(0, panelHalfH - 166);
+      coinAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+        e.stopPropagation();
+        AudioManager.playButtonSound();
+        const used = this.useToolWithCoins(kind);
+        if (used) {
+          if (overlay.parent) {
+            this.overlayLayer.removeChild(overlay);
+          }
+          if (!overlay.destroyed) {
+            overlay.destroy({ children: true });
+          }
+        }
+      });
+      panel.addChild(coinAction);
+
+      // 3D 翠绿看广告获得胶囊按钮
+      const adAction = createStorybookButton('▶ 看广告免费用', 284, 62, 'green', 23);
+      adAction.position.set(0, panelHalfH - 92);
+      adAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
+        e.stopPropagation();
+        AudioManager.playButtonSound();
         if (overlay.parent) {
           this.overlayLayer.removeChild(overlay);
         }
         if (!overlay.destroyed) {
           overlay.destroy({ children: true });
         }
-      }
-    });
-    panel.addChild(coinAction);
-
-    // 3D 翠绿看广告获得胶囊按钮
-    const adAction = createStorybookButton('▶ 看广告免费用', 256, 62, 'green', 23);
-    adAction.position.set(0, panelHalfH - 92);
-    adAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      AudioManager.playButtonSound();
-      if (overlay.parent) {
-        this.overlayLayer.removeChild(overlay);
-      }
-      if (!overlay.destroyed) {
-        overlay.destroy({ children: true });
-      }
-      void this.useToolWithRewardedAd(kind);
-    });
-    panel.addChild(adAction);
+        void this.useToolWithRewardedAd(kind);
+      });
+      panel.addChild(adAction);
+    }
 
     // 剩余次数暖奶白胶囊签
     const limit = this.level.toolCounts[kind];
@@ -4259,7 +4307,9 @@ export class DailyLimitedScene implements Scene {
       if (!this.clearRewardGranted) {
         this.clearRewardGranted = true;
         const firstToday = recordDailyThemeClear(this.level);
-        const rewardCoins = firstToday ? DAILY_LIMITED_CLEAR_REWARD_COINS : DAILY_LIMITED_REPEAT_CLEAR_REWARD_COINS;
+        const rewardCoins = firstToday
+          ? (this.playingCatchupDay ? DAILY_LIMITED_CATCHUP_CLEAR_REWARD_COINS : DAILY_LIMITED_CLEAR_REWARD_COINS)
+          : DAILY_LIMITED_REPEAT_CLEAR_REWARD_COINS;
         this.lastClearRewardWasFirstToday = firstToday;
         this.lastClearRewardCoins = rewardCoins;
         addCoins(rewardCoins);

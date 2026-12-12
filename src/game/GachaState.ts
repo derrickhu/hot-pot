@@ -2,12 +2,19 @@ import {
   GACHA_PITY_THRESHOLD,
   GACHA_PULL_COST,
   GACHA_REWARD_POOL,
+  GACHA_TEN_PULL_COST,
+  type GachaRarity,
   type GachaReward,
 } from '@/config/economy';
 import { GACHA_STATE_KEY } from '@/config/CloudConfig';
+import { SR_COSMETICS, SSR_COSMETICS, type CosmeticDef } from '@/config/cosmetics';
 import { PersistService } from '@/core/PersistService';
-import { addFruitSliceTools, type FruitSliceInventoryToolKind } from '@/game/FruitSliceToolInventory';
-import { addTools, type ToolKind } from '@/game/ToolInventory';
+import {
+  addStarTokens,
+  grantCosmeticFromGacha,
+  type CosmeticGrantResult,
+} from '@/game/CosmeticCollectionState';
+import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { spendCoins } from '@/game/Wallet';
 
 export interface GachaState {
@@ -17,11 +24,40 @@ export interface GachaState {
   lastRewardAt: number;
 }
 
+export interface GachaResolvedDrop {
+  readonly rewardId: string;
+  readonly rarity: GachaRarity;
+  readonly label: string;
+  readonly ticketsGranted: number;
+  readonly starTokensGranted: number;
+  readonly cosmetic?: CosmeticDef;
+  readonly cosmeticGrant?: CosmeticGrantResult;
+  readonly isSuperBundle?: boolean;
+  readonly pityTriggered: boolean;
+  /** SSR 金蛋是否触发「紫变金」惊喜假动作反转 */
+  readonly fakeOut: boolean;
+}
+
 export interface GachaPullResult {
   ok: boolean;
   reason?: 'notEnoughCoins';
   reward?: GachaReward;
+  drop?: GachaResolvedDrop;
   pityTriggered?: boolean;
+  pullsUntilRare: number;
+  balance: number;
+  totalPulls: number;
+}
+
+export interface GachaBatchPullResult {
+  ok: boolean;
+  reason?: 'notEnoughCoins';
+  drops: GachaResolvedDrop[];
+  totalTicketsGranted: number;
+  totalStarTokensGranted: number;
+  newCosmetics: CosmeticDef[];
+  highestRarity: GachaRarity;
+  hasFakeOut: boolean;
   pullsUntilRare: number;
   balance: number;
   totalPulls: number;
@@ -51,25 +87,101 @@ export function pullGachaOnce(): GachaPullResult {
       totalPulls: current.totalPulls,
     };
   }
-  const forceRare = current.pullsSinceRare + 1 >= GACHA_PITY_THRESHOLD;
-  const reward = rollGachaReward(forceRare);
-  grantGachaReward(reward);
-  const hitRare = Boolean(reward.isRare || reward.kind === 'bundle');
-  const nextPullsSinceRare = hitRare ? 0 : current.pullsSinceRare + 1;
+  const forceSSR = current.pullsSinceRare + 1 >= GACHA_PITY_THRESHOLD;
+  const { reward, drop } = executeSingleRoll(forceSSR, current.totalPulls + 1);
+  const hitSSR = drop.rarity === 'SSR';
+  const nextPullsSinceRare = hitSSR ? 0 : current.pullsSinceRare + 1;
   const next: GachaState = {
     totalPulls: current.totalPulls + 1,
     pullsSinceRare: nextPullsSinceRare,
-    lastRewardId: reward.id,
+    lastRewardId: drop.rewardId,
     lastRewardAt: Date.now(),
   };
   writeGachaState(next);
   return {
     ok: true,
     reward,
-    pityTriggered: forceRare && hitRare,
+    drop,
+    pityTriggered: drop.pityTriggered,
     pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - nextPullsSinceRare),
     balance: spent.state.coins,
     totalPulls: next.totalPulls,
+  };
+}
+
+/** 十连抽（450 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
+export function pullGachaTen(): GachaBatchPullResult {
+  const current = readGachaState();
+  const spent = spendCoins(GACHA_TEN_PULL_COST);
+  if (!spent.ok) {
+    return {
+      ok: false,
+      reason: 'notEnoughCoins',
+      drops: [],
+      totalTicketsGranted: 0,
+      totalStarTokensGranted: 0,
+      newCosmetics: [],
+      highestRarity: 'R',
+      hasFakeOut: false,
+      pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - current.pullsSinceRare),
+      balance: spent.state.coins,
+      totalPulls: current.totalPulls,
+    };
+  }
+
+  let pullsSinceRare = current.pullsSinceRare;
+  let totalPulls = current.totalPulls;
+  let hitSSRInBatch = false;
+  const drops: GachaResolvedDrop[] = [];
+  let totalTicketsGranted = 0;
+  let totalStarTokensGranted = 0;
+  const newCosmetics: CosmeticDef[] = [];
+
+  for (let i = 0; i < 10; i += 1) {
+    const forceSSR =
+      pullsSinceRare + 1 >= GACHA_PITY_THRESHOLD
+      || (i === 9 && !hitSSRInBatch);
+    totalPulls += 1;
+    const { drop } = executeSingleRoll(forceSSR, totalPulls);
+    drops.push(drop);
+    totalTicketsGranted += drop.ticketsGranted;
+    totalStarTokensGranted += drop.starTokensGranted;
+    if (drop.cosmetic && drop.cosmeticGrant?.isNew) {
+      newCosmetics.push(drop.cosmetic);
+    }
+    if (drop.rarity === 'SSR') {
+      pullsSinceRare = 0;
+      hitSSRInBatch = true;
+    } else {
+      pullsSinceRare += 1;
+    }
+  }
+
+  const next: GachaState = {
+    totalPulls,
+    pullsSinceRare,
+    lastRewardId: drops[drops.length - 1]?.rewardId ?? current.lastRewardId,
+    lastRewardAt: Date.now(),
+  };
+  writeGachaState(next);
+
+  const highestRarity: GachaRarity = drops.some((d) => d.rarity === 'SSR')
+    ? 'SSR'
+    : drops.some((d) => d.rarity === 'SR')
+      ? 'SR'
+      : 'R';
+
+  return {
+    ok: true,
+    drops,
+    totalTicketsGranted,
+    totalStarTokensGranted,
+    newCosmetics,
+    highestRarity,
+    hasFakeOut: drops.some((d) => d.fakeOut),
+    pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - pullsSinceRare),
+    balance: spent.state.coins,
+    totalPulls,
   };
 }
 
@@ -81,54 +193,105 @@ function writeGachaState(next: GachaState): void {
   PersistService.writeJSON(GACHA_STATE_KEY, normalizeState(next));
 }
 
-function rollGachaReward(forceRare = false): GachaReward {
-  const candidates = forceRare
-    ? GACHA_REWARD_POOL.filter((reward) => reward.isRare || reward.kind === 'bundle')
+function executeSingleRoll(
+  forceSSR: boolean,
+  pullSeq: number,
+): { reward: GachaReward; drop: GachaResolvedDrop } {
+  const candidates = forceSSR
+    ? GACHA_REWARD_POOL.filter((r) => r.rarity === 'SSR')
     : GACHA_REWARD_POOL;
   const pool = candidates.length > 0 ? candidates : GACHA_REWARD_POOL;
   const totalWeight = pool.reduce((sum, reward) => sum + Math.max(0, reward.weight), 0);
   let ticket = Math.random() * Math.max(1, totalWeight);
+  let chosen = pool[pool.length - 1]!;
   for (const reward of pool) {
     ticket -= Math.max(0, reward.weight);
     if (ticket <= 0) {
-      return reward;
+      chosen = reward;
+      break;
     }
   }
-  return pool[pool.length - 1]!;
-}
 
-function grantGachaReward(reward: GachaReward): void {
-  const bowlToolCounts: Partial<Record<ToolKind, number>> = {};
-  const fruitSliceToolCounts: Partial<Record<FruitSliceInventoryToolKind, number>> = {};
-  const addBowlToolReward = (tool: ToolKind, count: number): void => {
-    bowlToolCounts[tool] = (bowlToolCounts[tool] ?? 0) + count;
-  };
-  const addFruitSliceToolReward = (tool: FruitSliceInventoryToolKind, count: number): void => {
-    fruitSliceToolCounts[tool] = (fruitSliceToolCounts[tool] ?? 0) + count;
-  };
+  if (chosen.kind === 'universalTicket') {
+    const ticketsGranted = Math.max(1, chosen.count);
+    const starTokensGranted = Math.max(0, chosen.starTokens ?? 0);
+    addUniversalToolTickets(ticketsGranted);
+    if (starTokensGranted > 0) addStarTokens(starTokensGranted);
+    return {
+      reward: chosen,
+      drop: {
+        rewardId: chosen.id,
+        rarity: chosen.rarity,
+        label: chosen.label,
+        ticketsGranted,
+        starTokensGranted,
+        pityTriggered: false,
+        fakeOut: false,
+      },
+    };
+  }
 
-  if (reward.kind === 'bowlTool') {
-    addBowlToolReward(reward.tool, reward.count);
-    addTools(bowlToolCounts);
-    return;
+  if (chosen.kind === 'cosmeticRoll') {
+    const list = chosen.cosmeticRarity === 'SSR' ? SSR_COSMETICS : SR_COSMETICS;
+    const picked = list[Math.floor(Math.random() * list.length)]!;
+    const grant = grantCosmeticFromGacha(picked.id);
+    const isSSR = chosen.cosmeticRarity === 'SSR';
+    const ticketsGranted = grant?.bonusTickets ?? 0;
+    const starTokensGranted = grant?.duplicateStarTokens ?? 0;
+    const fakeOut = isSSR && pullSeq % 2 === 1;
+    const label = grant?.isNew
+      ? `${picked.name}（新解锁）`
+      : grant?.upgradedStar
+        ? `${picked.name} 升至 ${grant.newStar}★`
+        : `${picked.name}（转果徽 +${starTokensGranted}）`;
+    return {
+      reward: chosen,
+      drop: {
+        rewardId: picked.id,
+        rarity: chosen.cosmeticRarity,
+        label,
+        ticketsGranted,
+        starTokensGranted,
+        cosmetic: picked,
+        cosmeticGrant: grant ?? undefined,
+        pityTriggered: forceSSR && isSSR,
+        fakeOut,
+      },
+    };
   }
-  if (reward.kind === 'fruitSliceTool') {
-    addFruitSliceToolReward(reward.tool, reward.count);
-    addFruitSliceTools(fruitSliceToolCounts);
-    return;
+
+  if (chosen.kind === 'superBundle') {
+    addUniversalToolTickets(chosen.tickets);
+    addStarTokens(chosen.starTokens);
+    return {
+      reward: chosen,
+      drop: {
+        rewardId: chosen.id,
+        rarity: 'SSR',
+        label: `全能超级礼盒（${chosen.tickets}券+${chosen.starTokens}果徽）`,
+        ticketsGranted: chosen.tickets,
+        starTokensGranted: chosen.starTokens,
+        isSuperBundle: true,
+        pityTriggered: forceSSR,
+        fakeOut: pullSeq % 2 === 1,
+      },
+    };
   }
-  for (const item of reward.rewards) {
-    if (item.kind === 'bowlTool') {
-      addBowlToolReward(item.tool, item.count);
-    } else if (item.kind === 'fruitSliceTool') {
-      addFruitSliceToolReward(item.tool, item.count);
-    } else {
-      const unexpected: never = item;
-      console.warn('[GachaState] unknown bundle reward item', unexpected);
-    }
-  }
-  addTools(bowlToolCounts);
-  addFruitSliceTools(fruitSliceToolCounts);
+
+  // Fallback for any legacy shape
+  addUniversalToolTickets(1);
+  return {
+    reward: chosen,
+    drop: {
+      rewardId: chosen.id,
+      rarity: 'R',
+      label: '万能道具券 ×1',
+      ticketsGranted: 1,
+      starTokensGranted: 0,
+      pityTriggered: false,
+      fakeOut: false,
+    },
+  };
 }
 
 function normalizeState(input: Partial<GachaState>): GachaState {
@@ -142,8 +305,6 @@ function normalizeState(input: Partial<GachaState>): GachaState {
 
 function normalizeCount(value: unknown): number {
   const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) {
-    return 0;
-  }
+  if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.floor(n);
 }

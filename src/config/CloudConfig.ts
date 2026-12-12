@@ -45,6 +45,8 @@ export const BOWL_SKIN_EQUIP_KEY = `${GAME_KEY}_bowl_skin_equip_v1`;
 export const CATALOG_MILESTONE_KEY = `${GAME_KEY}_catalog_milestone_v1`;
 export const DAILY_ACTIVITY_STATE_KEY = `${GAME_KEY}_daily_activity_v1`;
 export const MASTER_TOUR_STATE_KEY = `${GAME_KEY}_master_tour_v1`;
+export const UNIVERSAL_TOOL_TICKETS_KEY = `${GAME_KEY}_universal_tool_tickets_v1`;
+export const COSMETIC_COLLECTION_KEY = `${GAME_KEY}_cosmetic_collection_v1`;
 export const LEVEL_PASS_RATE_CACHE_KEY = `${GAME_KEY}_level_pass_rates_v1`;
 /**
  * 玩家自己授权拿到的微信昵称 + 头像 URL；仅用于排行榜显示。
@@ -72,6 +74,8 @@ export const CLOUD_SYNC_ALLOWLIST = [
   CATALOG_MILESTONE_KEY,
   DAILY_ACTIVITY_STATE_KEY,
   MASTER_TOUR_STATE_KEY,
+  UNIVERSAL_TOOL_TICKETS_KEY,
+  COSMETIC_COLLECTION_KEY,
 ] as const;
 
 export const CLOUD_SYNC_EXCLUDE_KEYS = [

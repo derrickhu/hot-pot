@@ -12,6 +12,8 @@ import {
   BOWL_RIM_UNLOCKS,
   BOWL_SOUP_ASSETS,
   BOWL_SOUP_UNLOCKS,
+  GACHA_BOWL_RIM_UNLOCKS,
+  GACHA_BOWL_SOUP_UNLOCKS,
   type BowlRimKey,
   type BowlSoupKey,
 } from '@/config/bowlSkins';
@@ -598,7 +600,9 @@ export class CatalogScene implements Scene {
           await loadBowlSubpackage();
           await Promise.all([
             ...BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
+            ...GACHA_BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
             ...BOWL_SOUP_UNLOCKS.map((u) => this.loadContentTexture(`catalog_soup_${u.key}`, BOWL_SOUP_ASSETS[u.key])),
+            ...GACHA_BOWL_SOUP_UNLOCKS.map((u) => this.loadContentTexture(`catalog_soup_${u.key}`, BOWL_SOUP_ASSETS[u.key])),
           ]);
         } else {
           await loadDailyRecipesSubpackage();
@@ -850,10 +854,31 @@ export class CatalogScene implements Scene {
       key: BowlRimKey | BowlSoupKey;
       label: string;
       levelNumber: number;
+      isGachaExclusive?: boolean;
       textureKey: string;
       unlocked: boolean;
       equipped: boolean;
     }> = [
+      ...GACHA_BOWL_RIM_UNLOCKS.map((u) => ({
+        kind: 'rim' as const,
+        key: u.key,
+        label: u.label,
+        levelNumber: 0,
+        isGachaExclusive: true,
+        textureKey: `catalog_rim_${u.key}`,
+        unlocked: isBowlRimUnlocked(u.key),
+        equipped: equippedRim === u.key,
+      })),
+      ...GACHA_BOWL_SOUP_UNLOCKS.map((u) => ({
+        kind: 'soup' as const,
+        key: u.key,
+        label: u.label,
+        levelNumber: 0,
+        isGachaExclusive: true,
+        textureKey: `catalog_soup_${u.key}`,
+        unlocked: isBowlSoupUnlocked(u.key),
+        equipped: equippedSoup === u.key,
+      })),
       ...BOWL_RIM_UNLOCKS.map((u) => ({
         kind: 'rim' as const,
         key: u.key,
@@ -925,7 +950,11 @@ export class CatalogScene implements Scene {
         q.position.set(0, iconCenterY);
         cell.addChild(q);
 
-        const lb = this.createCellLabel(`第${entry.levelNumber}关解锁`, false, 17);
+        const lb = this.createCellLabel(
+          entry.isGachaExclusive ? '扭蛋典藏' : `第${entry.levelNumber}关解锁`,
+          false,
+          17,
+        );
         lb.position.set(0, innerTop + innerH * 0.7);
         cell.addChild(lb);
       } else {

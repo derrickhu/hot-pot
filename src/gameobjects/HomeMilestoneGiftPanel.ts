@@ -239,8 +239,10 @@ export class HomeMilestoneGiftPanel {
     closeBtn.position.set(256, -244);
     this.panelRoot.addChild(closeBtn);
 
-    // 4. 2×3 对称发光大图标好礼陈列（零内框、零促销杂字，纯暖光晕 + 大图标 + 粗体 ×N！）
+    // 4. 居中对称发光大图标好礼陈列（零内框、零促销杂字，适配 3 项大礼或 2×3 六格）
     const allRewards: Array<
+      | { kind: 'universalTicket'; count: number; shortName: string }
+      | { kind: 'starTokens'; count: number; shortName: string }
       | { kind: 'bowlTool'; tool: 'addDish' | 'remove' | 'shuffle'; count: number; shortName: string }
       | { kind: 'fruitSliceTool'; tool: 'eliminate' | 'shuffle'; count: number; shortName: string }
       | { kind: 'coins'; count: number; shortName: string }
@@ -254,32 +256,38 @@ export class HomeMilestoneGiftPanel {
               : '果切打乱'
             : getRewardItemShortLabel(item),
       })),
+      ...(gift.starTokens && gift.starTokens > 0
+        ? [{ kind: 'starTokens' as const, count: gift.starTokens, shortName: '星光果徽' }]
+        : []),
       { kind: 'coins' as const, count: gift.coins, shortName: '金币' },
     ];
 
-    const cols = 3;
-    const colSpacing = 148;
-    const rowY = [-134, 34];
-    allRewards.slice(0, 6).forEach((item, idx) => {
+    const list = allRewards.slice(0, 6);
+    const singleRow = list.length <= 3;
+    const cols = singleRow ? list.length : 3;
+    const colSpacing = singleRow ? 162 : 148;
+    const rowY = singleRow ? [-48] : [-134, 34];
+    list.forEach((item, idx) => {
       const c = idx % cols;
       const r = Math.floor(idx / cols);
-      const cx = (c - 1) * colSpacing;
-      const cy = rowY[r] ?? 34;
+      const cx = (c - (cols - 1) / 2) * colSpacing;
+      const cy = rowY[r] ?? -48;
       const isCoins = item.kind === 'coins';
 
       // 柔和日光暖晕托底（无硬框，与手账水彩纸自然融为一体）
-      const aura = createSoftWarmAuraSprite(isCoins ? 138 : 128, isCoins ? 0xffd242 : 0xffe49e, isCoins ? 0.68 : 0.56);
+      const auraSize = singleRow ? 156 : isCoins ? 138 : 128;
+      const aura = createSoftWarmAuraSprite(auraSize, isCoins ? 0xffd242 : 0xffe49e, isCoins ? 0.68 : 0.56);
       aura.position.set(cx, cy - 10);
       this.panelRoot.addChild(aura);
 
-      const iconSize = isCoins ? 80 : 104;
+      const iconSize = singleRow ? (isCoins ? 94 : 116) : isCoins ? 80 : 104;
       const ic = createRewardIconNode(item, iconSize, () => createCoinIcon(Math.round(iconSize * 0.48)));
       ic.position.set(cx, cy - 10);
       this.panelRoot.addChild(ic);
 
       const qty = new PIXI.Text(`×${item.count}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: isCoins ? 26 : 24,
+        fontSize: singleRow ? 28 : isCoins ? 26 : 24,
         fill: isCoins ? 0xffe85c : 0xfffef6,
         fontWeight: '900',
         stroke: isCoins ? 0x732d08 : 0x522a12,
@@ -288,18 +296,18 @@ export class HomeMilestoneGiftPanel {
       });
       qty.anchor.set(0.5);
       qty.resolution = 2;
-      qty.position.set(cx, cy + 42);
+      qty.position.set(cx, cy + (singleRow ? 54 : 42));
       this.panelRoot.addChild(qty);
 
       const name = new PIXI.Text(item.shortName, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 16,
+        fontSize: singleRow ? 18 : 16,
         fill: 0x8c562c,
         fontWeight: '800',
       });
       name.anchor.set(0.5);
       name.resolution = 2;
-      name.position.set(cx, cy + 68);
+      name.position.set(cx, cy + (singleRow ? 82 : 68));
       this.panelRoot.addChild(name);
     });
 

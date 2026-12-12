@@ -2,8 +2,10 @@ import type { LevelMilestoneGiftDef } from '@/config/levelMilestoneGifts';
 import { LEVEL_MILESTONE_GIFTS } from '@/config/levelMilestoneGifts';
 import { LEVEL_MILESTONE_GIFT_STATE_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
 import { addFruitSliceTools, type FruitSliceInventoryToolKind } from '@/game/FruitSliceToolInventory';
 import { addTools, type ToolKind } from '@/game/ToolInventory';
+import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { addCoins } from '@/game/Wallet';
 
 export type LevelMilestoneGiftStatus = 'pending_ads' | 'claimable' | 'claimed';
@@ -92,19 +94,28 @@ export function claimLevelMilestoneGift(gift: LevelMilestoneGiftDef): boolean {
     return false;
   }
 
+  let universalTickets = 0;
   const bowlToolCounts: Partial<Record<ToolKind, number>> = {};
   const fruitSliceToolCounts: Partial<Record<FruitSliceInventoryToolKind, number>> = {};
   for (const item of gift.toolRewards) {
-    if (item.kind === 'bowlTool') {
+    if (item.kind === 'universalTicket') {
+      universalTickets += item.count;
+    } else if (item.kind === 'bowlTool') {
       bowlToolCounts[item.tool] = (bowlToolCounts[item.tool] ?? 0) + item.count;
     } else {
       fruitSliceToolCounts[item.tool] = (fruitSliceToolCounts[item.tool] ?? 0) + item.count;
     }
   }
+  if (universalTickets > 0) {
+    addUniversalToolTickets(universalTickets);
+  }
   addTools(bowlToolCounts);
   addFruitSliceTools(fruitSliceToolCounts);
   if (gift.coins > 0) {
     addCoins(gift.coins);
+  }
+  if (gift.starTokens && gift.starTokens > 0) {
+    addStarTokens(gift.starTokens);
   }
 
   const adViewsByGiftId = { ...state.adViewsByGiftId };

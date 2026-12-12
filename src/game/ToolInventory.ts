@@ -1,5 +1,11 @@
-import { TOOL_INVENTORY_KEY } from '@/config/CloudConfig';
-import { PersistService } from '@/core/PersistService';
+import {
+  addUniversalToolTickets,
+  canClaimDailyShareTicketReward,
+  claimDailyShareTicketReward,
+  consumeUniversalToolTicket,
+  getUniversalToolTicketCount,
+  readUniversalToolTicketsState,
+} from '@/game/UniversalToolTickets';
 
 export type ToolKind = 'addDish' | 'remove' | 'shuffle';
 
@@ -12,115 +18,62 @@ export interface ToolInventoryState {
 
 const DAILY_SHARE_REWARD_KIND: ToolKind = 'remove';
 
-const DEFAULT_TOOL_INVENTORY: ToolInventoryState = {
-  addDish: 0,
-  remove: 0,
-  shuffle: 0,
-  lastShareRewardDate: '',
-};
-const TOOL_KINDS: ToolKind[] = ['addDish', 'remove', 'shuffle'];
-
+/**
+ * 兼容代理层：全游道具库存已统一收口至 UniversalToolTickets（万能道具券），
+ * 保留既有导出签名，确保捞水果主线及历史调用方零破坏、100% 共享同一张万能券池。
+ */
 export function readToolInventory(): ToolInventoryState {
-  return normalizeToolInventory(PersistService.readJSON<Partial<ToolInventoryState>>(TOOL_INVENTORY_KEY) || {});
-}
-
-export function writeToolInventory(next: ToolInventoryState): void {
-  PersistService.writeJSON(TOOL_INVENTORY_KEY, normalizeToolInventory(next));
+  const state = readUniversalToolTicketsState();
+  return {
+    addDish: state.tickets,
+    remove: state.tickets,
+    shuffle: state.tickets,
+    lastShareRewardDate: state.lastShareRewardDate,
+  };
 }
 
 export function canClaimDailyShareToolReward(): boolean {
-  return readToolInventory().lastShareRewardDate !== todayKey();
+  return canClaimDailyShareTicketReward();
 }
 
 export function claimDailyShareCleanupReward(): { kind: ToolKind; count: number } | null {
-  const state = readToolInventory();
-  if (state.lastShareRewardDate === todayKey()) {
-    return null;
-  }
-  state[DAILY_SHARE_REWARD_KIND] += 1;
-  state.lastShareRewardDate = todayKey();
-  writeToolInventory(state);
-  return { kind: DAILY_SHARE_REWARD_KIND, count: state[DAILY_SHARE_REWARD_KIND] };
+  const res = claimDailyShareTicketReward();
+  if (!res.granted) return null;
+  return { kind: DAILY_SHARE_REWARD_KIND, count: res.count };
 }
 
-export function getToolCount(kind: ToolKind): number {
-  return readToolInventory()[kind];
+export function getToolCount(_kind: ToolKind): number {
+  return getUniversalToolTicketCount();
 }
 
-export function consumeTool(kind: ToolKind): { consumed: boolean; count: number } {
-  const state = readToolInventory();
-  if (state[kind] <= 0) {
-    return { consumed: false, count: 0 };
-  }
-  state[kind] -= 1;
-  writeToolInventory(state);
-  return { consumed: true, count: state[kind] };
+export function consumeTool(_kind: ToolKind): { consumed: boolean; count: number } {
+  return consumeUniversalToolTicket(1);
 }
 
-export function addTool(kind: ToolKind, count: number): ToolInventoryState {
-  return addTools({ [kind]: count });
+export function addTool(_kind: ToolKind, count: number): ToolInventoryState {
+  addUniversalToolTickets(count);
+  return readToolInventory();
 }
 
 export function addTools(counts: Partial<Record<ToolKind, number>>): ToolInventoryState {
-  const state = readToolInventory();
-  const next = { ...state };
-  let changed = false;
-  for (const kind of TOOL_KINDS) {
-    const amount = normalizeCount(counts[kind]);
-    if (amount <= 0) {
-      continue;
-    }
-    next[kind] += amount;
-    changed = true;
+  const total =
+    Math.max(0, Math.floor(Number(counts.addDish) || 0))
+    + Math.max(0, Math.floor(Number(counts.remove) || 0))
+    + Math.max(0, Math.floor(Number(counts.shuffle) || 0));
+  if (total > 0) {
+    addUniversalToolTickets(total);
   }
-  if (!changed) {
-    return state;
-  }
-  writeToolInventory(next);
-  return next;
+  return readToolInventory();
 }
 
 export function toolKindForIndex(index: number): ToolKind {
-  if (index === 0) {
-    return 'addDish';
-  }
-  if (index === 1) {
-    return 'remove';
-  }
+  if (index === 0) return 'addDish';
+  if (index === 1) return 'remove';
   return 'shuffle';
 }
 
 export function toolLabel(kind: ToolKind): string {
-  if (kind === 'addDish') {
-    return '加菜碟';
-  }
-  if (kind === 'remove') {
-    return '移除';
-  }
+  if (kind === 'addDish') return '加菜碟';
+  if (kind === 'remove') return '移除';
   return '打乱';
-}
-
-function normalizeToolInventory(input: Partial<ToolInventoryState>): ToolInventoryState {
-  return {
-    addDish: normalizeCount(input.addDish),
-    remove: normalizeCount(input.remove),
-    shuffle: normalizeCount(input.shuffle),
-    lastShareRewardDate: typeof input.lastShareRewardDate === 'string' ? input.lastShareRewardDate : '',
-  };
-}
-
-function normalizeCount(value: unknown): number {
-  const n = Number(value);
-  if (!Number.isFinite(n) || n <= 0) {
-    return 0;
-  }
-  return Math.floor(n);
-}
-
-function todayKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
 }

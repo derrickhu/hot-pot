@@ -2582,7 +2582,7 @@ export class BowlScene implements Scene {
       const btnHalfH = btnH / 2;
       const gap = 14;
       this.redrawInventoryUseButtonBg(btnW, btnH);
-      this.toolHelpInventoryText.text = `使用 1/${ownedCount}`;
+      this.toolHelpInventoryText.text = `用万能券（余 ${ownedCount}）`;
       this.toolHelpInventoryBtn.position.set(0, extraNoteBottom + gap + btnHalfH);
       this.toolHelpInventoryBtn.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
       this.toolHelpInventoryBtn.visible = true;
@@ -2604,7 +2604,7 @@ export class BowlScene implements Scene {
       const coinBtnW = Math.min(340, Game.logicWidth * 0.62);
       const coinBtnH = 68;
       this.redrawCoinUseButtonBg(coinBtnW, coinBtnH);
-      this.toolHelpCoinText.text = `${BOWL_TOOL_COIN_COST} 金币直接用（余 ${getCoinBalance()}）`;
+      this.toolHelpCoinText.text = `${BOWL_TOOL_COIN_COST} 金币急用（余 ${getCoinBalance()}）`;
       this.toolHelpCoinBtn.position.set(0, freeBtnY + btnHalfH + 12 + coinBtnH / 2);
       this.toolHelpCoinBtn.hitArea = new PIXI.Rectangle(-coinBtnW / 2, -coinBtnH / 2, coinBtnW, coinBtnH);
       this.toolHelpCoinBtn.visible = true;
