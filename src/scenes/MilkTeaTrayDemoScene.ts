@@ -190,39 +190,39 @@ const BOARD_ROWS = 6;
 const TRAY_CAPACITY = 6;
 const BOTTOM_TRAY_COUNT = 3;
 
-const BOARD_CELL_W = 144;
-const BOARD_CELL_H = 104;
-const BOARD_GAP = 8;
+const BOARD_CELL_W = 176;
+const BOARD_CELL_H = 124;
+const BOARD_GAP = 6;
 const TOOL_FX_GREEN_GLOW = 0x7ae856;
 const TOOL_FX_GREEN_FILL = 0x6fdc52;
-const BOARD_TRAY_W = 142;
-const BOARD_TRAY_H = 100;
-const PENDING_TRAY_W = 158;
-const PENDING_TRAY_H = 108;
-/** 托盘内新款矮胖招牌果茶杯：高度比 0.58 + 槽宽约束 0.30，色彩更饱满且彻底零向上穿帮压木箱 */
-const TRAY_CUP_HEIGHT_RATIO = 0.58;
-const TRAY_CUP_WIDTH_RATIO = 0.31;
-/** 顶部暖奶订单轨饮品杯尺寸（等比装框，兼容宽口抹茶杯/椰壳/梅森罐） */
-const ORDER_CUP_HEIGHT = 74;
-const ORDER_CUP_MAX_WIDTH = 76;
+const BOARD_TRAY_W = 174;
+const BOARD_TRAY_H = 120;
+const PENDING_TRAY_W = 220;
+const PENDING_TRAY_H = 142;
+/** 放大版粗描边简形招牌果茶杯：高度比 0.67 + 槽宽 0.345，像素面积近乎翻倍、一眼清晰不费眼 */
+const TRAY_CUP_HEIGHT_RATIO = 0.67;
+const TRAY_CUP_WIDTH_RATIO = 0.345;
+/** 顶部暖奶订单轨大号饮品杯 */
+const ORDER_CUP_HEIGHT = 82;
+const ORDER_CUP_MAX_WIDTH = 86;
 const ORDER_BAG_W = 112;
 const ORDER_BAG_H = 98;
-const ORDER_BAG_X = 248;
+const ORDER_BAG_X = 268;
 const ORDER_BAG_Y = -92;
 const ORDER_BAG_EXIT_X = -120;
 const SHOP_INFO_PANEL_TARGET_W = 340;
 
 function getOrderCupStep(orderCount: number): number {
   if (orderCount >= 6) {
-    return 84;
+    return 96;
   }
   if (orderCount >= 5) {
-    return 98;
+    return 112;
   }
-  return 118;
+  return 132;
 }
-const PENDING_TRAY_SLOT_START_X = -210;
-const PENDING_TRAY_SLOT_STEP = 210;
+const PENDING_TRAY_SLOT_START_X = -234;
+const PENDING_TRAY_SLOT_STEP = 234;
 const DRAG_LIFT_OFFSET_Y = -12;
 const DRAG_SNAP_DURATION = 0.26;
 const DROP_SNAP_RADIUS = 92;
@@ -483,15 +483,15 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.messageText.visible = false;
     this.messageText.position.set(W / 2, top + 92);
 
-    // 响应式纵深排布：兼容 19.5:9 与 9:16 紧凑屏，给小熊窗台留出呼吸位，棋盘完整嵌于亚麻餐垫内
+    // 响应式纵深排布：最大化放大棋盘格与底部待放托盘，兼容 19.5:9 满尺寸与 9:16 紧凑屏
     const isCompact = H < 1420;
-    const orderY = isCompact ? Math.round(H * 0.258) : Math.max(top + 286, Math.round(H * 0.252));
-    const toolsY = H - (isCompact ? 68 : 88);
-    const trayY = toolsY - (isCompact ? 112 : 146);
-    const availBoardH = Math.max(460, trayY - 68 - (orderY + 64));
+    const orderY = isCompact ? Math.round(H * 0.242) : Math.max(top + 258, Math.round(H * 0.238));
+    const toolsY = H - (isCompact ? 62 : 74);
+    const trayY = toolsY - (isCompact ? 116 : 136);
+    const availBoardH = Math.max(500, trayY - 76 - (orderY + 66));
     const rawBoardH = BOARD_ROWS * BOARD_CELL_H + (BOARD_ROWS - 1) * BOARD_GAP;
     this.boardScale = Math.min(1, availBoardH / rawBoardH);
-    const boardY = Math.round((orderY + 66 + (trayY - 66)) / 2);
+    const boardY = Math.round((orderY + 68 + (trayY - 76)) / 2);
 
     this.orderRoot.position.set(W / 2, orderY);
     this.boardRoot.position.set(W / 2, boardY);
@@ -756,8 +756,8 @@ export class MilkTeaTrayDemoScene implements Scene {
     const top = Game.safeTop;
     const y = gameTopBarY(top);
 
-    // 精准避让左侧金币条 (x≈262) 与右侧微信胶囊，杜绝任何重叠且不遮挡下方小熊脸部！
-    const pillLeft = 266;
+    // 精准避让左侧金币条 (x≈262) 与右侧微信真机「游戏圈手柄+胶囊」(capsuleLeft-76)，零碰撞！
+    const pillLeft = 264;
     const capsule = typeof wx !== 'undefined'
       ? (wx.getMenuButtonBoundingClientRect?.() as { left?: number } | undefined)
       : undefined;
@@ -765,10 +765,10 @@ export class MilkTeaTrayDemoScene implements Scene {
     const capsuleLeftDesign = capsuleLeft > 0
       ? Math.floor((capsuleLeft * Game.dpr - Game.stageOffsetX) / Game.scale)
       : 556;
-    const pillRight = Math.min(556, Math.max(464, capsuleLeftDesign - 14));
+    const pillRight = Math.min(486, Math.max(442, capsuleLeftDesign - 76));
     const pillCx = Math.round((pillLeft + pillRight) / 2);
-    const rootW = Math.min(256, Math.max(194, pillRight - pillLeft));
-    const rootH = 48;
+    const rootW = Math.min(218, Math.max(176, pillRight - pillLeft));
+    const rootH = 46;
     this.shopStatusRoot.position.set(pillCx, y);
 
     // 温暖深焙木质轻胶囊（与每日限定/果切顶栏视觉语言 100% 统一，高对比易读）
@@ -1019,7 +1019,7 @@ export class MilkTeaTrayDemoScene implements Scene {
 
     // 左侧轻便本局主题标牌（一目了然看出普通局 / 高峰挑战 / 畅饮狂欢局！）
     const themePill = new PIXI.Container();
-    themePill.position.set(-224, -76);
+    themePill.position.set(-246, -78);
     const isFiesta = levelDef.role === 'fiesta';
     const isPeak = levelDef.role === 'peak';
     const tagBg = new PIXI.Graphics();
@@ -1048,7 +1048,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       if (panelTex) {
         const panel = new PIXI.Sprite(panelTex);
         panel.anchor.set(0.5);
-        const targetW = Math.min(640, Game.logicWidth - 54);
+        const targetW = Math.min(686, Game.logicWidth - 36);
         panel.scale.set(targetW / panelTex.width);
         panel.position.set(0, 0);
         this.orderRoot.addChild(panel);
@@ -1056,7 +1056,7 @@ export class MilkTeaTrayDemoScene implements Scene {
         const panel = new PIXI.Graphics();
         panel.beginFill(0xfff8ea, 0.96);
         panel.lineStyle(5, 0xb87338, 1);
-        panel.drawRoundedRect(-310, -56, 620, 112, 24);
+        panel.drawRoundedRect(-334, -58, 668, 116, 24);
         panel.endFill();
         this.orderRoot.addChild(panel);
       }
@@ -1071,7 +1071,7 @@ export class MilkTeaTrayDemoScene implements Scene {
         const coaster = new PIXI.Graphics();
         coaster.beginFill(this.orderCompleted[index] ? 0xd9efcf : 0xf2e3c6, 0.9);
         coaster.lineStyle(1.8, this.orderCompleted[index] ? 0x6ab852 : 0xd6b482, 0.65);
-        coaster.drawCircle(0, 2, 38);
+        coaster.drawCircle(0, 2, 43);
         coaster.endFill();
         root.addChild(coaster);
 
@@ -1280,7 +1280,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       root.eventMode = this.canDragPendingTrays() ? 'static' : 'none';
       root.cursor = 'grab';
       root.alpha = this.canDragPendingTrays() ? 1 : 0.72;
-      root.hitArea = new PIXI.Rectangle(-95, -72, 190, 132);
+      root.hitArea = new PIXI.Rectangle(-114, -76, 228, 152);
       root.on('pointerdown', (event) => this.startDragTray(event, index));
       root.addChild(this.createTrayVisual(tray, PENDING_TRAY_W, PENDING_TRAY_H, false));
       this.trayRoot.addChild(root);
@@ -1307,20 +1307,20 @@ export class MilkTeaTrayDemoScene implements Scene {
       if (tex) {
         const sprite = new PIXI.Sprite(tex);
         sprite.anchor.set(0.5);
-        sprite.scale.set(Math.min(126 / tex.width, 90 / tex.height));
+        sprite.scale.set(Math.min(154 / tex.width, 108 / tex.height));
         root.addChild(sprite);
         return root;
       }
       const box = new PIXI.Graphics();
       box.beginFill(0xc88745, 0.96);
       box.lineStyle(4, 0x8a5a2c, 1);
-      box.drawRoundedRect(-58, -39, 116, 78, 8);
+      box.drawRoundedRect(-72, -48, 144, 96, 10);
       box.endFill();
       root.addChild(box);
       return root;
     }
 
-    // 统一夏日果茶吧台场景化解锁盖板（彻底告别廉价灰塑按钮！）
+    // 统一夏日果茶吧台场景化解锁盖板（放大适配 176×124 格子，清晰大气！）
     const coverKey = blocker.kind === 'coin'
       ? MILK_TEA_DEMO_TEXTURE_KEYS.lockCoin
       : blocker.kind === 'share'
@@ -1330,28 +1330,28 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (coverTex) {
       const sp = new PIXI.Sprite(coverTex);
       sp.anchor.set(0.5);
-      sp.scale.set(Math.min(136 / coverTex.width, 98 / coverTex.height));
+      sp.scale.set(Math.min(164 / coverTex.width, 116 / coverTex.height));
       root.addChild(sp);
     } else {
       const fb = new PIXI.Graphics();
       fb.beginFill(0xf7e7cc, 0.96);
       fb.lineStyle(3, 0xb87a42, 1);
-      fb.drawRoundedRect(-64, -44, 128, 88, 16);
+      fb.drawRoundedRect(-76, -52, 152, 104, 16);
       fb.endFill();
       root.addChild(fb);
     }
 
     if (blocker.kind === 'coin') {
-      const icon = createCoinIcon(15);
-      icon.position.set(-20, 4);
+      const icon = createCoinIcon(17);
+      icon.position.set(-22, 4);
       root.addChild(icon);
       const text = new PIXI.Text(`${blocker.cost}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 25,
+        fontSize: 28,
         fill: 0x733a14,
         fontWeight: '900',
         stroke: 0xfff9ea,
-        strokeThickness: 4,
+        strokeThickness: 4.5,
         lineJoin: 'round',
       });
       text.anchor.set(0, 0.5);
@@ -1361,33 +1361,33 @@ export class MilkTeaTrayDemoScene implements Scene {
     } else if (blocker.kind === 'share') {
       const text = new PIXI.Text('分享解锁', {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 21,
+        fontSize: 24,
         fill: 0x2d6a3c,
         fontWeight: '900',
         stroke: 0xf7fff4,
-        strokeThickness: 4.5,
+        strokeThickness: 5,
         lineJoin: 'round',
       });
       text.anchor.set(0.5);
       text.resolution = 2;
-      text.position.set(-4, 8);
+      text.position.set(-4, 10);
       root.addChild(text);
     } else {
-      const vid = createStorybookVideoIcon(0.76);
+      const vid = createStorybookVideoIcon(0.84);
       const text = new PIXI.Text('解锁', {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 22,
+        fontSize: 25,
         fill: 0x8f3a1c,
         fontWeight: '900',
         stroke: 0xfff9ee,
-        strokeThickness: 4.5,
+        strokeThickness: 5,
         lineJoin: 'round',
       });
       text.anchor.set(0, 0.5);
       text.resolution = 2;
-      const totalW = 24 + 6 + text.width;
-      vid.position.set(-totalW / 2 + 12, 10);
-      text.position.set(-totalW / 2 + 30, 9);
+      const totalW = 28 + 6 + text.width;
+      vid.position.set(-totalW / 2 + 14, 12);
+      text.position.set(-totalW / 2 + 34, 11);
       root.addChild(vid, text);
     }
     return root;
@@ -4518,8 +4518,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       }
       const cupHeight = height * TRAY_CUP_HEIGHT_RATIO;
       const cupMaxW = width * TRAY_CUP_WIDTH_RATIO;
-      const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.88);
-      cup.position.set(pos.x, pos.y + height * 0.08);
+      const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.84);
+      cup.position.set(pos.x, pos.y + height * 0.09);
       root.addChild(cup);
     });
 
@@ -4540,8 +4540,8 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private trayHolePositions(width: number, height: number): Array<{ x: number; y: number }> {
-    const xs = [-0.27, 0, 0.27].map((n) => n * width);
-    const ys = [-0.15, 0.19].map((n) => n * height);
+    const xs = [-0.28, 0, 0.28].map((n) => n * width);
+    const ys = [-0.14, 0.21].map((n) => n * height);
     return [
       { x: xs[0], y: ys[0] },
       { x: xs[1], y: ys[0] },
