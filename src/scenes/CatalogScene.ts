@@ -134,7 +134,13 @@ function destroyContainerChildren(container: PIXI.Container): void {
   children.forEach((child) => child.destroy({ children: true }));
 }
 
-/** 图鉴：水果图鉴 / 徽章图鉴 / 冰饮制作 */
+let nextCatalogInitialTab: CatalogTab | null = null;
+
+export function setNextCatalogInitialTab(tab: CatalogTab): void {
+  nextCatalogInitialTab = tab;
+}
+
+/** 图鉴：水果图鉴 / 徽章图鉴 / 碗汤换装 / 冰饮制作 */
 export class CatalogScene implements Scene {
   readonly name = 'catalog';
   readonly container = new PIXI.Container();
@@ -222,6 +228,12 @@ export class CatalogScene implements Scene {
 
   onEnter(): void {
     this.active = true;
+    if (nextCatalogInitialTab) {
+      this.activeTab = nextCatalogInitialTab;
+      nextCatalogInitialTab = null;
+      this.scrollY = 0;
+      this.refreshTabs();
+    }
     this.loadedTabs.delete('drink');
     this.coinBar.refresh();
     this.renderMilestoneBar();
