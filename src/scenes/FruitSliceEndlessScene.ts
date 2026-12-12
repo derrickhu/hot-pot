@@ -92,6 +92,7 @@ import {
 } from '@/utils/storybookUiKit';
 import { preloadStorybookModalBoardsV2 } from '@/utils/storybookModalBoards';
 import { TextureCache } from '@/utils/TextureCache';
+import { createFullBleedDim, getStorybookModalV2Tex } from '@/utils/storybookModalBoards';
 import { FRUIT_SLICE_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { isFruitSliceTutorialDone, markFruitSliceTutorialDone } from '@/utils/tutorialState';
 import { shareGame } from '@/utils/wechatShare';
@@ -2734,18 +2735,28 @@ export class FruitSliceEndlessScene implements Scene {
     const root = new PIXI.Container();
     root.eventMode = 'static';
     root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(0, 0, W, H);
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
+    root.hitArea = new PIXI.Rectangle(-bleedX, 0, W + bleedX * 2, H);
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x160d06, 0.74);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    root.addChild(dim);
+    root.addChild(createFullBleedDim(0.74, 0x160d06));
 
     const burstRoot = new PIXI.Container();
     burstRoot.position.set(centerX, centerY);
     root.addChild(burstRoot);
-    const rays = this.buildRewardRays(20, 84, 220, 0xffe27a, 0.42);
+    const raysTex = getStorybookModalV2Tex('stageRaysGold');
+    let rays: PIXI.Container;
+    if (raysTex) {
+      rays = new PIXI.Container();
+      const rsp = new PIXI.Sprite(raysTex);
+      rsp.anchor.set(0.5);
+      rsp.width = 460;
+      rsp.height = 460;
+      rsp.alpha = 0.78;
+      rsp.blendMode = PIXI.BLEND_MODES.ADD;
+      rays.addChild(rsp);
+    } else {
+      rays = this.buildRewardRays(20, 84, 220, 0xffe27a, 0.42);
+    }
     burstRoot.addChild(rays);
 
     const title = new PIXI.Text('获得金币', {

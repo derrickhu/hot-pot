@@ -9,6 +9,11 @@ import {
   GACHA_RESULT_TITLE_RIBBON_KEY,
   preloadGachaRewardIconTextures,
 } from '@/utils/gachaRewardIcons';
+import {
+  createFullBleedDim,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
 import { TextureCache } from '@/utils/TextureCache';
 
 export interface MilestoneGiftRewardOverlayOptions {
@@ -32,7 +37,10 @@ export class MilestoneGiftRewardOverlay {
   }
 
   static async preload(): Promise<void> {
-    await preloadGachaRewardIconTextures();
+    await Promise.all([
+      preloadGachaRewardIconTextures(),
+      preloadStorybookModalBoardsV2(),
+    ]);
   }
 
   show(gift: LevelMilestoneGiftDef): void {
@@ -45,20 +53,16 @@ export class MilestoneGiftRewardOverlay {
 
     AudioManager.playGachaRewardRevealSound();
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x06121b, 0.74);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
+    const dim = createFullBleedDim(0.74, 0x06121b);
     this.root.addChild(dim);
 
     const burstRoot = new PIXI.Container();
     burstRoot.position.set(centerX, centerY);
     this.root.addChild(burstRoot);
-    this.burstRays = this.buildRays(20, 84, 250, 0xffe27a, 0.42);
+    this.burstRays = this.buildOpticalRays(490, 0.72);
     burstRoot.addChild(this.burstRays);
-    this.burstRingRays = this.buildRays(14, 110, 200, 0xffffff, 0.22);
-    this.burstRingRays.rotation = Math.PI / 14;
+    this.burstRingRays = this.buildOpticalRays(390, 0.4);
+    this.burstRingRays.rotation = Math.PI / 7;
     burstRoot.addChild(this.burstRingRays);
 
     const titleY = centerY - 200;
@@ -263,7 +267,7 @@ export class MilestoneGiftRewardOverlay {
 
   private createTitleRibbon(): PIXI.Container {
     const root = new PIXI.Container();
-    const tex = TextureCache.get(GACHA_RESULT_TITLE_RIBBON_KEY);
+    const tex = TextureCache.get(GACHA_RESULT_TITLE_RIBBON_KEY) ?? getStorybookModalV2Tex('ribbonV3');
     if (tex && tex !== PIXI.Texture.EMPTY) {
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);
@@ -281,22 +285,28 @@ export class MilestoneGiftRewardOverlay {
     return root;
   }
 
-  private buildRays(
-    count: number,
-    innerR: number,
-    outerR: number,
-    color: number,
-    alpha: number,
-  ): PIXI.Container {
+  /** 手绘水彩金光旋转光轮（vfx_stage_rays_gold，替代旧三角扇形程序射线） */
+  private buildOpticalRays(size: number, alpha: number): PIXI.Container {
     const root = new PIXI.Container();
+    const raysTex = getStorybookModalV2Tex('stageRaysGold');
+    if (raysTex) {
+      const sp = new PIXI.Sprite(raysTex);
+      sp.anchor.set(0.5);
+      sp.width = size;
+      sp.height = size;
+      sp.alpha = alpha;
+      sp.blendMode = PIXI.BLEND_MODES.ADD;
+      root.addChild(sp);
+      return root;
+    }
     const g = new PIXI.Graphics();
-    for (let i = 0; i < count; i += 1) {
-      const a0 = (i / count) * Math.PI * 2;
-      const a1 = ((i + 0.45) / count) * Math.PI * 2;
-      g.beginFill(color, alpha);
-      g.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
-      g.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
-      g.lineTo(Math.cos(a0 + 0.08) * outerR * 0.92, Math.sin(a0 + 0.08) * outerR * 0.92);
+    for (let i = 0; i < 16; i += 1) {
+      const a0 = (i / 16) * Math.PI * 2;
+      const a1 = ((i + 0.45) / 16) * Math.PI * 2;
+      g.beginFill(0xffe27a, alpha * 0.45);
+      g.moveTo(Math.cos(a0) * 80, Math.sin(a0) * 80);
+      g.lineTo(Math.cos(a1) * (size * 0.48), Math.sin(a1) * (size * 0.48));
+      g.lineTo(Math.cos(a0 + 0.08) * (size * 0.44), Math.sin(a0 + 0.08) * (size * 0.44));
       g.closePath();
       g.endFill();
     }

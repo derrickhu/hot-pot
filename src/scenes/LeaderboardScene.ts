@@ -24,6 +24,18 @@ import {
   warmupFriendRankContext,
   type FriendRankTab,
 } from '@/utils/friendRanking';
+import { loadCatalogAssetsSubpackage } from '@/utils/loadBowlSubpackage';
+import {
+  createFullBleedDim,
+  createStorybookCtaPill,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import {
+  attachStorybookPressScale,
+  createStorybookCloseButton,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
 /** 排行榜分类标签：世界榜 / 好友榜（好友榜接入微信开放数据域） */
@@ -99,30 +111,30 @@ export function openLeaderboardWithProfile(board: RankBoard = RANK_BOARD_BOWL): 
   SceneManager.switchTo('leaderboard');
 }
 
-/** 头像槽位水果 emoji 兜底，依次对应前若干名；自己行另用一个深色水果以呼应 UI 图 */
-const AVATAR_FRUIT_FOR_RANK: readonly string[] = ['🍈', '🍋', '🍇', '🍑', '🍒', '🍓', '🥝', '🍊', '🍉', '🍐'];
-const AVATAR_FRUIT_FOR_ME = '🥥';
+/** 头像槽位手绘水果图兜底（复用 fruit_book 真手绘水果贴图，彻底杜绝系统 Emoji） */
+const FRUIT_BOOK_DIR = 'subpackages/catalog_assets/assets/images/fruit_book';
+const AVATAR_FRUIT_ASSETS: readonly string[] = [
+  `${FRUIT_BOOK_DIR}/fruit_v5_watermelon_whole.png`,
+  `${FRUIT_BOOK_DIR}/fruit_lemon_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_grape_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_peach_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_v5_strawberry_whole.png`,
+  `${FRUIT_BOOK_DIR}/fruit_kiwi_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_orange_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_apple_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_mango_a.png`,
+  `${FRUIT_BOOK_DIR}/fruit_v5_pineapple_whole.png`,
+];
+const AVATAR_FRUIT_ME_ASSET = `${FRUIT_BOOK_DIR}/fruit_young_coconut_whole.png`;
 
-/** 上下色调统一：对齐首页与捞水果的日系暖木手绘粗墨线风格（暖焦糖木 + 奶白手账 + 巧克力粗描边） */
-const COLOR_HEADER_PURPLE = 0xd68f48;
-const COLOR_HEADER_PURPLE_DEEP = 0xb36a28;
-const COLOR_CARD_WHITE = 0xfff8eb;
 const COLOR_CARD_STROKE = 0x6b3c1c;
-const COLOR_ROW_BG = 0xfffcf4;
-const COLOR_ROW_STROKE = 0xd1b080;
-const COLOR_ME_BG = 0xffb347;
-const COLOR_ME_STROKE = 0x8a4214;
-const COLOR_TAB_INACTIVE_BG = 0xf4e6cc;
-const COLOR_TAB_INACTIVE_STROKE = 0xa87c4f;
+const COLOR_ROW_STROKE = 0xd8b88c;
 const COLOR_TAB_INACTIVE_TEXT = 0x7c4b24;
-const COLOR_TAB_ACTIVE_BG = 0xff9b28;
-const COLOR_TAB_ACTIVE_STROKE = 0x5c2e14;
-const COLOR_TAB_ACTIVE_TEXT = 0xfffef8;
-const COLOR_CLOSE_RED = 0xec5b4a;
-const COLOR_TITLE_TEXT = 0xffe875;
-const COLOR_TITLE_STROKE = 0x522d18;
+const COLOR_TITLE_TEXT = 0xffe454;
+const COLOR_TITLE_STROKE = 0x5c2b10;
 
 const TOP_RANK_ROW_STYLE: Record<number, {
+  tint: number;
   fill: number;
   stroke: number;
   medalCore: number;
@@ -130,6 +142,7 @@ const TOP_RANK_ROW_STYLE: Record<number, {
   ribbon: number;
 }> = {
   1: {
+    tint: 0xfff0be,
     fill: 0xfff3cf,
     stroke: 0xefbd48,
     medalCore: 0xf8c84f,
@@ -137,6 +150,7 @@ const TOP_RANK_ROW_STYLE: Record<number, {
     ribbon: 0xe84848,
   },
   2: {
+    tint: 0xeaf4ff,
     fill: 0xeaf4ff,
     stroke: 0xb5cbe0,
     medalCore: 0xd8e2ec,
@@ -144,6 +158,7 @@ const TOP_RANK_ROW_STYLE: Record<number, {
     ribbon: 0x5f8fc1,
   },
   3: {
+    tint: 0xffe6d4,
     fill: 0xffeadb,
     stroke: 0xe1a078,
     medalCore: 0xe79768,
@@ -158,6 +173,7 @@ const TOP_RANK_ROW_STYLE: Record<number, {
  */
 interface RankRowView extends PIXI.Container {
   __bg: PIXI.Graphics;
+  __bgSprite: PIXI.Sprite;
   __badgeSlot: PIXI.Container;
   __avatarSlot: PIXI.Container;
   __name: PIXI.Text;
@@ -203,11 +219,15 @@ export class LeaderboardScene implements Scene {
   private errorText = '';
   private requestSeq = 0;
   private time = 0;
-  /** 卡片实际几何尺寸，layout 时确定，用于子节点定位 */
+  /** 卡片实际几何尺寸（对齐 daily_board_bg_v2 内嵌奶白画布），layout 时确定 */
   private cardX = 0;
   private cardY = 0;
   private cardW = 0;
   private cardH = 0;
+  private boardCenterX = 0;
+  private boardCenterY = 0;
+  private boardScale = 1;
+  private fruitAvatarsRequested = false;
   /**
    * 自己行上方"使用微信资料"按钮在 PIXI 设计坐标系下的矩形（设计像素，左上原点）。
    * Game.update 每帧把它换算成 CSS 像素并同步覆盖透明 wx.createUserInfoButton。
@@ -287,6 +307,19 @@ export class LeaderboardScene implements Scene {
     this.friendScrollY = 0;
     this.buildLayout();
     this.preloadRankMedals();
+    if (!TextureCache.get('__home_bg')) {
+      void TextureCache.load('__home_bg', 'assets/images/home_bg_summer.jpg').then(() => {
+        if (this.sceneActive) {
+          this.drawBackdrop();
+        }
+      });
+    }
+    void preloadStorybookModalBoardsV2().then(() => {
+      if (this.sceneActive) {
+        this.buildLayout();
+      }
+    });
+    this.preloadAvatarFruits();
     // 进入时先等待"当前进度上报"落库再拉列表，避免玩家自己看不到自己；
     // 上报失败也继续 list（不阻塞看其他玩家成绩）
     void this.loadWorldBoardWithFlush(this.worldBoard);
@@ -338,19 +371,25 @@ export class LeaderboardScene implements Scene {
     }
   }
 
-  /** 统一布局入口：根据当前 logic 尺寸重算卡片几何并重绘所有装饰 */
+  /** 统一布局入口：对齐一体化手绘夏日果店暖木看板（daily_board_bg_v2.png），杜绝旧程序白框 */
   private buildLayout(): void {
     const W = Game.logicWidth;
     const H = Game.logicHeight;
     const top = Game.safeTop;
 
-    const sidePad = 30;
-    this.cardW = W - sidePad * 2;
-    const reservedTop = top + 110;
-    const reservedBottom = 56;
-    this.cardH = Math.min(H - reservedTop - reservedBottom, Math.round(H * 0.78));
-    this.cardX = (W - this.cardW) / 2;
-    this.cardY = reservedTop;
+    const baseBoardW = 720;
+    const baseBoardH = 910;
+    const maxW = W - 6;
+    const maxH = H - Math.max(92, top + 46);
+    this.boardScale = Math.min(1.04, maxW / baseBoardW, maxH / baseBoardH);
+    this.boardCenterX = Math.round(W / 2);
+    this.boardCenterY = Math.round(top + (H - top) * 0.515);
+
+    // 精确贴合 daily_board_bg_v2 内部奶白羊皮画布边界（-264..+264, -294..+358）
+    this.cardW = Math.round(528 * this.boardScale);
+    this.cardH = Math.round(652 * this.boardScale);
+    this.cardX = Math.round(this.boardCenterX - this.cardW / 2);
+    this.cardY = Math.round(this.boardCenterY - 294 * this.boardScale);
 
     this.drawBackdrop();
     this.drawTrophyDeco();
@@ -358,240 +397,100 @@ export class LeaderboardScene implements Scene {
     this.redraw();
   }
 
-  /** 背景：复用首页手绘夏果底图 + 暖棕压暗蒙层，与福利/签到/设置弹窗保持同一世界观 */
+  /** 背景：复用首页手绘夏果底图 + 全出血暖棕压暗蒙层（宽屏无左右亮边） */
   private drawBackdrop(): void {
     destroyContainerChildren(this.backdrop);
     const W = Game.logicWidth;
     const H = Game.logicHeight;
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
 
     const baseFill = new PIXI.Graphics();
     baseFill.beginFill(0xe5f2e8);
-    baseFill.drawRect(0, 0, W, H);
+    baseFill.drawRect(-bleedX, 0, W + bleedX * 2, H);
     baseFill.endFill();
     this.backdrop.addChild(baseFill);
 
     const homeBgTex = TextureCache.get('__home_bg');
     if (homeBgTex) {
       const sp = new PIXI.Sprite(homeBgTex);
-      const scale = Math.max(W / homeBgTex.width, H / homeBgTex.height);
+      const scale = Math.max((W + bleedX * 2) / homeBgTex.width, H / homeBgTex.height);
       sp.scale.set(scale);
       sp.anchor.set(0.5);
       sp.position.set(W / 2, H / 2);
       this.backdrop.addChild(sp);
     }
 
-    const scrim = new PIXI.Graphics();
-    scrim.beginFill(0x3a2210, 0.52);
-    scrim.drawRect(0, 0, W, H);
-    scrim.endFill();
-    this.backdrop.addChild(scrim);
+    this.backdrop.addChild(createFullBleedDim(0.56, 0x241309));
   }
 
-  /** 顶部奖杯 + 月桂叶矢量装饰；卡片在它的下面 */
+  /** 顶部荣誉奖杯手绘徽章（使用 modal_trophy_v2.png 替代旧矢量奖杯与月桂） */
   private drawTrophyDeco(): void {
     destroyContainerChildren(this.trophyDeco);
-    const W = Game.logicWidth;
-    const cy = this.cardY - 38;
-    const cx = W / 2;
-
-    const laurelLeft = this.createLaurelLeaf();
-    laurelLeft.position.set(cx - 110, cy + 18);
-    this.trophyDeco.addChild(laurelLeft);
-
-    const laurelRight = this.createLaurelLeaf();
-    laurelRight.scale.x = -1;
-    laurelRight.position.set(cx + 110, cy + 18);
-    this.trophyDeco.addChild(laurelRight);
-
-    const trophy = this.createTrophyIcon();
-    trophy.position.set(cx, cy);
-    this.trophyDeco.addChild(trophy);
+    // 奖杯徽章直接一体嵌入顶部拱形木匾左侧（见 buildChrome），不再在看板外悬浮生硬矢量图形
   }
 
-  /** 月桂叶（用三组椭圆叶片堆叠的简化矢量） */
-  private createLaurelLeaf(): PIXI.Container {
-    const root = new PIXI.Container();
-    const g = new PIXI.Graphics();
-    g.beginFill(0xefb540);
-    for (let i = 0; i < 5; i += 1) {
-      const x = -i * 16;
-      const y = i * 6 - 10;
-      g.drawEllipse(x, y, 12, 22);
-    }
-    g.endFill();
-    g.beginFill(0xd99026, 0.8);
-    for (let i = 0; i < 5; i += 1) {
-      const x = -i * 16;
-      const y = i * 6 - 10;
-      g.drawEllipse(x - 4, y - 6, 6, 10);
-    }
-    g.endFill();
-    root.addChild(g);
-    return root;
-  }
-
-  /** 奖杯：杯体 + 双耳 + 五角星 + 底座 */
-  private createTrophyIcon(): PIXI.Container {
-    const root = new PIXI.Container();
-
-    // 双耳
-    const handle = new PIXI.Graphics();
-    handle.lineStyle(8, 0xc88517, 1);
-    handle.arc(-30, 4, 18, -Math.PI * 0.85, Math.PI * 0.35);
-    handle.arc(30, 4, 18, Math.PI * 0.65, -Math.PI * 0.35, true);
-    root.addChild(handle);
-
-    // 杯体
-    const cup = new PIXI.Graphics();
-    cup.beginFill(0xf7c64a);
-    cup.lineStyle(4, 0xc88517, 1);
-    cup.moveTo(-30, -22);
-    cup.lineTo(30, -22);
-    cup.lineTo(22, 22);
-    cup.lineTo(-22, 22);
-    cup.closePath();
-    cup.endFill();
-
-    cup.beginFill(0xffd97a, 0.6);
-    cup.drawPolygon([-18, -18, -12, -18, -8, 18, -14, 18]);
-    cup.endFill();
-
-    // 底座柄 + 底盘
-    cup.beginFill(0xefb540);
-    cup.lineStyle(3, 0xc88517, 1);
-    cup.drawRoundedRect(-10, 22, 20, 12, 4);
-    cup.drawRoundedRect(-28, 32, 56, 12, 6);
-    cup.endFill();
-
-    root.addChild(cup);
-
-    // 中心五角星
-    const star = new PIXI.Graphics();
-    star.beginFill(0xff4d3d);
-    star.lineStyle(2, 0xb73022, 1);
-    this.drawStar(star, 0, -2, 5, 14, 6);
-    star.endFill();
-    root.addChild(star);
-
-    root.scale.set(1.1);
-    return root;
-  }
-
-  private drawStar(g: PIXI.Graphics, x: number, y: number, n: number, outer: number, inner: number): void {
-    const step = Math.PI / n;
-    const pts: number[] = [];
-    for (let i = 0; i < n * 2; i += 1) {
-      const r = i % 2 === 0 ? outer : inner;
-      const a = -Math.PI / 2 + i * step;
-      pts.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
-    }
-    g.drawPolygon(pts);
-  }
-
-  /** 弹窗外壳：白色卡片 + 紫色标题横幅 + 关闭按钮 */
+  /** 弹窗外壳：一体化手绘鲜果暖木看板（daily_board_bg_v2.png）+ 顶部拱形木匾标题 + 珊瑚红陶瓷关闭钮 */
   private buildChrome(): void {
     destroyContainerChildren(this.cardChrome);
-    const W = Game.logicWidth;
+    const s = this.boardScale;
 
-    // 卡片阴影
-    const shadow = new PIXI.Graphics();
-    shadow.beginFill(0x1a2456, 0.32);
-    shadow.drawRoundedRect(this.cardX + 6, this.cardY + 10, this.cardW, this.cardH, 32);
-    shadow.endFill();
-    this.cardChrome.addChild(shadow);
+    const boardTex = getStorybookModalV2Tex('dailyBoard');
+    if (boardTex) {
+      const sp = new PIXI.Sprite(boardTex);
+      sp.anchor.set(0.5);
+      sp.width = 720 * s;
+      sp.height = 910 * s;
+      sp.position.set(this.boardCenterX, this.boardCenterY);
+      this.cardChrome.addChild(sp);
+    } else {
+      const card = new PIXI.Graphics();
+      card.beginFill(0xfff9ec);
+      card.lineStyle(10, 0xb86d35, 1);
+      card.drawRoundedRect(this.cardX - 18, this.cardY - 34, this.cardW + 36, this.cardH + 56, 32);
+      card.endFill();
+      this.cardChrome.addChild(card);
+    }
 
-    // 白色卡片底
-    const card = new PIXI.Graphics();
-    card.beginFill(COLOR_CARD_WHITE);
-    card.lineStyle(3, COLOR_CARD_STROKE, 1);
-    card.drawRoundedRect(this.cardX, this.cardY, this.cardW, this.cardH, 32);
-    card.endFill();
-    this.cardChrome.addChild(card);
+    // 顶部拱形暖木匾大标题 + 迷你手绘金奖杯
+    const titleY = Math.round(this.boardCenterY - 378 * s);
+    const trophyTex = getStorybookModalV2Tex('trophy');
+    if (trophyTex) {
+      const tsp = new PIXI.Sprite(trophyTex);
+      tsp.anchor.set(0.5);
+      const tSize = 54 * s;
+      const tScale = tSize / Math.max(trophyTex.width, trophyTex.height);
+      tsp.scale.set(tScale);
+      tsp.position.set(this.boardCenterX - 86 * s, titleY - 2);
+      this.cardChrome.addChild(tsp);
+    }
 
-    // 紫色标题横幅（带左右飘带凹口）
-    const banner = this.createTitleBanner('排行榜');
-    banner.position.set(W / 2, this.cardY + 4);
-    this.cardChrome.addChild(banner);
-
-    // 红色叉号关闭按钮
-    const close = this.createCloseButton();
-    close.position.set(this.cardX + this.cardW - 28, this.cardY + 36);
-    close.eventMode = 'static';
-    close.cursor = 'pointer';
-    close.hitArea = new PIXI.Rectangle(-32, -32, 64, 64);
-    close.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      SceneManager.switchTo('home');
-    });
-    this.cardChrome.addChild(close);
-  }
-
-  /** 紫色横幅：圆角 + 两侧三角飘带凹口，标题文字带白色描边 */
-  private createTitleBanner(text: string): PIXI.Container {
-    const root = new PIXI.Container();
-    const w = Math.min(440, this.cardW * 0.66);
-    const h = 76;
-
-    const ribbon = new PIXI.Graphics();
-    // 下方暗紫底，模拟悬空挂带
-    ribbon.beginFill(COLOR_HEADER_PURPLE_DEEP);
-    ribbon.drawRoundedRect(-w / 2 - 18, -h / 2 + 12, w + 36, h - 12, 18);
-    ribbon.endFill();
-    // 上方亮紫主体
-    ribbon.beginFill(COLOR_HEADER_PURPLE);
-    ribbon.lineStyle(3, 0xffffff, 0.5);
-    ribbon.drawRoundedRect(-w / 2, -h / 2, w, h, 22);
-    ribbon.endFill();
-    // 飘带凹口（左右各一个V形）
-    ribbon.lineStyle(0);
-    ribbon.beginFill(COLOR_HEADER_PURPLE_DEEP);
-    ribbon.drawPolygon([-w / 2 - 16, -h / 2 + 12, -w / 2 - 2, h / 2 - 4, -w / 2 - 30, h / 2 - 4]);
-    ribbon.drawPolygon([w / 2 + 16, -h / 2 + 12, w / 2 + 2, h / 2 - 4, w / 2 + 30, h / 2 - 4]);
-    ribbon.endFill();
-    root.addChild(ribbon);
-
-    const title = new PIXI.Text(text, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 42,
+    const title = new PIXI.Text('排行榜', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: Math.round(36 * s),
       fill: COLOR_TITLE_TEXT,
       fontWeight: '900',
       stroke: COLOR_TITLE_STROKE,
-      strokeThickness: 6,
+      strokeThickness: 7.5,
       lineJoin: 'round',
-      letterSpacing: 4,
+      letterSpacing: 3,
+      dropShadow: true,
+      dropShadowColor: 0x4a200a,
+      dropShadowAlpha: 0.35,
+      dropShadowDistance: 3,
+      dropShadowBlur: 2,
     });
     title.anchor.set(0.5);
     title.resolution = 2;
-    title.position.set(0, -2);
-    root.addChild(title);
+    title.position.set(trophyTex ? this.boardCenterX + 24 * s : this.boardCenterX, titleY);
+    this.cardChrome.addChild(title);
 
-    return root;
-  }
-
-  /** 红色圆形关闭按钮（X 图标） */
-  private createCloseButton(): PIXI.Container {
-    const root = new PIXI.Container();
-    const ring = new PIXI.Graphics();
-    ring.beginFill(0xffffff);
-    ring.drawCircle(0, 0, 32);
-    ring.endFill();
-    root.addChild(ring);
-
-    const disk = new PIXI.Graphics();
-    disk.beginFill(COLOR_CLOSE_RED);
-    disk.lineStyle(3, 0xb83a3a, 1);
-    disk.drawCircle(0, 0, 27);
-    disk.endFill();
-    root.addChild(disk);
-
-    const cross = new PIXI.Graphics();
-    cross.lineStyle(6, 0xffffff, 1, 0.5, false);
-    cross.moveTo(-10, -10);
-    cross.lineTo(10, 10);
-    cross.moveTo(10, -10);
-    cross.lineTo(-10, 10);
-    root.addChild(cross);
-    return root;
+    // 右上角手绘珊瑚红陶瓷关闭钮
+    const close = createStorybookCloseButton(Math.round(56 * s), () => {
+      AudioManager.playButtonSound();
+      SceneManager.switchTo('home');
+    });
+    close.position.set(this.boardCenterX + 272 * s, this.boardCenterY - 334 * s);
+    this.cardChrome.addChild(close);
   }
 
   /** 先把当前最高进度上报落库，再拉列表，保证「自己」一定能看到 */
@@ -720,7 +619,7 @@ export class LeaderboardScene implements Scene {
     this.drawMineRow(this.worldResult?.mine ?? null, list);
   }
 
-  /** 两级 Tab：上方玩法（叠碗/果切），下方范围（世界/好友） */
+  /** 两级手绘页签：上方玩法（捞水果 / 果切挑战），下方范围（世界榜 / 好友榜） */
   private drawTabs(): void {
     this.drawBoardTabs();
     this.drawRankSourceTabs();
@@ -728,47 +627,30 @@ export class LeaderboardScene implements Scene {
 
   private drawBoardTabs(): void {
     const W = Game.logicWidth;
-    const tabY = this.cardY + 76;
-    const tabH = 54;
-    const bowlW = Math.min(250, this.cardW * 0.37);
-    const fruitW = Math.min(226, this.cardW * 0.33);
-    const gap = 30;
-    const totalW = bowlW + fruitW + gap;
-    const startX = (W - totalW) / 2;
+    const tabY = this.cardY + 26;
+    const tabH = 48;
+    const gap = 16;
+    const tabW = Math.min(238, Math.floor((this.cardW - 32 - gap) / 2));
     this.cardContent.addChild(
-      this.createBoardTab(startX + bowlW / 2, tabY, bowlW, tabH, RANK_BOARD_BOWL)
+      this.createBoardTab(W / 2 - tabW / 2 - gap / 2, tabY, tabW, tabH, RANK_BOARD_BOWL),
     );
     this.cardContent.addChild(
-      this.createBoardTab(startX + bowlW + gap + fruitW / 2, tabY, fruitW, tabH, RANK_BOARD_FRUIT)
+      this.createBoardTab(W / 2 + tabW / 2 + gap / 2, tabY, tabW, tabH, RANK_BOARD_FRUIT),
     );
   }
 
   private drawRankSourceTabs(): void {
     const W = Game.logicWidth;
-    const tabY = this.cardY + 150;
-    const tabW = this.cardW - 62;
-    const tabH = 62;
-    const root = new PIXI.Container();
-    root.position.set(W / 2, tabY);
-
-    const base = new PIXI.Graphics();
-    base.beginFill(0xfffaf4);
-    base.lineStyle(3, 0xe2d3bd, 1);
-    base.drawRoundedRect(-tabW / 2, -tabH / 2, tabW, tabH, tabH / 2);
-    base.endFill();
-    root.addChild(base);
-
-    const selectedX = this.activeTab === 'world' ? -tabW / 4 : tabW / 4;
-    const active = new PIXI.Graphics();
-    active.beginFill(0xffc75a);
-    active.lineStyle(3, 0xd89525, 1);
-    active.drawRoundedRect(selectedX - tabW / 4 + 5, -tabH / 2 + 5, tabW / 2 - 10, tabH - 10, (tabH - 10) / 2);
-    active.endFill();
-    root.addChild(active);
-
-    root.addChild(this.createRankSourceSegment(-tabW / 4, 0, tabW / 2, tabH, '世界榜', 'world'));
-    root.addChild(this.createRankSourceSegment(tabW / 4, 0, tabW / 2, tabH, '好友榜', 'friend'));
-    this.cardContent.addChild(root);
+    const tabY = this.cardY + 82;
+    const tabH = 46;
+    const gap = 16;
+    const tabW = Math.min(238, Math.floor((this.cardW - 32 - gap) / 2));
+    this.cardContent.addChild(
+      this.createRankSourceSegment(W / 2 - tabW / 2 - gap / 2, tabY, tabW, tabH, '世界榜', 'world'),
+    );
+    this.cardContent.addChild(
+      this.createRankSourceSegment(W / 2 + tabW / 2 + gap / 2, tabY, tabW, tabH, '好友榜', 'friend'),
+    );
   }
 
   private createBoardTab(cx: number, cy: number, w: number, h: number, board: RankBoard): PIXI.Container {
@@ -778,26 +660,36 @@ export class LeaderboardScene implements Scene {
     root.position.set(cx, cy);
     root.eventMode = 'static';
     root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(-w / 2 - 6, -h / 2 - 6, w + 12, h + 12);
+    root.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
+    attachStorybookPressScale(root, 1);
 
-    const bg = new PIXI.Graphics();
-    bg.beginFill(selected ? 0x86cf69 : 0xfffaf4);
-    bg.lineStyle(4, selected ? 0x3d9635 : 0xe3d4bd, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    bg.endFill();
-    root.addChild(bg);
+    const tex = getStorybookModalV2Tex(selected ? 'ctaGreen' : 'tabInactive');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      root.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.beginFill(selected ? 0x52c43a : 0xead5b2);
+      bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      bg.endFill();
+      root.addChild(bg);
+    }
 
     const label = new PIXI.Text(meta.label, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 24,
-      fill: selected ? 0xffffff : COLOR_TAB_INACTIVE_TEXT,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: selected ? 23 : 21,
+      fill: selected ? 0xfffef8 : COLOR_TAB_INACTIVE_TEXT,
       fontWeight: '900',
-      stroke: selected ? 0x35732b : 0xffffff,
-      strokeThickness: selected ? 5 : 2,
+      stroke: 0x1e5c10,
+      strokeThickness: selected ? 4.5 : 0,
       lineJoin: 'round',
     });
     label.anchor.set(0.5);
     label.resolution = 2;
+    label.position.set(0, -1);
     root.addChild(label);
     root.on('pointertap', () => this.switchBoard(board));
     return root;
@@ -812,93 +704,63 @@ export class LeaderboardScene implements Scene {
     tab: BoardTab,
   ): PIXI.Container {
     const selected = this.activeTab === tab;
-    const color = selected ? 0x7a5425 : 0xa89684;
     const root = new PIXI.Container();
     root.position.set(cx, cy);
     root.eventMode = 'static';
     root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+    root.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
+    attachStorybookPressScale(root, 1);
 
-    const text = new PIXI.Text(label, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 30,
-      fill: color,
-      fontWeight: '900',
-      stroke: selected ? 0xffffff : 0xfffbf5,
-      strokeThickness: selected ? 2 : 1,
-      lineJoin: 'round',
-    });
-    text.anchor.set(0.5);
-    text.resolution = 2;
-    root.addChild(text);
-    root.on('pointertap', () => this.switchTab(tab));
-    return root;
-  }
-
-  private createTab(cx: number, cy: number, w: number, label: string, tab: BoardTab): PIXI.Container {
-    const selected = this.activeTab === tab;
-    const h = 54;
-    const root = new PIXI.Container();
-    root.position.set(cx, cy);
-    root.eventMode = 'static';
-    root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(-w / 2 - 6, -h / 2 - 6, w + 12, h + 12);
-
-    const bg = new PIXI.Graphics();
-    if (selected) {
-      bg.beginFill(0xffb83b);
-      bg.lineStyle(3, COLOR_TAB_ACTIVE_STROKE, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 26);
-      bg.endFill();
-      // 顶部高光
-      bg.beginFill(COLOR_TAB_ACTIVE_BG, 0.85);
-      bg.drawRoundedRect(-w / 2 + 4, -h / 2 + 4, w - 8, h - 14, 22);
-      bg.endFill();
+    const tex = getStorybookModalV2Tex(selected ? 'tabActive' : 'tabInactive');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      root.addChild(sp);
     } else {
-      bg.beginFill(COLOR_TAB_INACTIVE_BG);
-      bg.lineStyle(3, COLOR_TAB_INACTIVE_STROKE, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 26);
+      const bg = new PIXI.Graphics();
+      bg.beginFill(selected ? 0xffa629 : 0xead5b2);
+      bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
       bg.endFill();
+      root.addChild(bg);
     }
-    root.addChild(bg);
 
     const text = new PIXI.Text(label, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 26,
-      fill: selected ? COLOR_TAB_ACTIVE_TEXT : COLOR_TAB_INACTIVE_TEXT,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: selected ? 23 : 21,
+      fill: selected ? 0xfffef8 : COLOR_TAB_INACTIVE_TEXT,
       fontWeight: '900',
-      stroke: selected ? 0xc97f1a : 0xffffff,
-      strokeThickness: selected ? 4 : 0,
+      stroke: 0x6b2f0b,
+      strokeThickness: selected ? 4.5 : 0,
       lineJoin: 'round',
-      letterSpacing: 2,
     });
     text.anchor.set(0.5);
     text.resolution = 2;
+    text.position.set(0, -1);
     root.addChild(text);
-
     root.on('pointertap', () => this.switchTab(tab));
     return root;
   }
 
   /** 排行榜列表可视区域：底部固定自己行，列表在上方可滚动 */
   private getListArea(): { x: number; y: number; w: number; h: number } {
-    const rowH = 84;
-    const startY = this.cardY + 226;
-    const ctaReserve = UserProfileService.hasRealProfile() ? 0 : 84;
-    const reservedForMine = 110 + ctaReserve;
+    const startY = this.cardY + 114;
+    const ctaReserve = UserProfileService.hasRealProfile() ? 0 : 62;
+    const reservedForMine = 88 + ctaReserve;
     return {
-      x: this.cardX + 28,
+      x: this.cardX + 12,
       y: startY,
-      w: this.cardW - 56,
+      w: this.cardW - 24,
       h: Math.max(120, this.cardY + this.cardH - reservedForMine - startY),
     };
   }
 
   /** 好友榜 sharedCanvas 可视区域：与 drawFriendBoard 保持一致 */
   private getFriendListArea(): { x: number; y: number; w: number; h: number } {
-    const topY = this.cardY + 226;
-    const bottomY = this.cardY + this.cardH - 26;
-    const sidePad = 28;
+    const topY = this.cardY + 114;
+    const bottomY = this.cardY + this.cardH - 12;
+    const sidePad = 12;
     return {
       x: this.cardX + sidePad,
       y: topY,
@@ -909,15 +771,15 @@ export class LeaderboardScene implements Scene {
 
   /** 列表区域：底部自己行固定，上方 records 可拖动滚动 */
   private drawList(records: RankRecord[]): void {
-    const rowH = 84;
-    const gap = 10;
+    const rowH = 74;
+    const gap = 8;
     const area = this.getListArea();
     this.worldListRecords = records;
     this.worldScrollY = this.clampScrollY(this.worldScrollY, records.length, area.h, rowH, gap);
 
     const mask = new PIXI.Graphics();
     mask.beginFill(0xffffff);
-    mask.drawRect(area.x - 8, area.y - 4, area.w + 16, area.h + 8);
+    mask.drawRect(area.x - 6, area.y - 4, area.w + 12, area.h + 8);
     mask.endFill();
     mask.renderable = false;
     this.cardContent.addChild(mask);
@@ -950,8 +812,8 @@ export class LeaderboardScene implements Scene {
     const records = this.worldListRecords;
     if (!content) return;
 
-    const rowH = 84;
-    const gap = 10;
+    const rowH = 74;
+    const gap = 8;
     const step = rowH + gap;
     const area = this.getListArea();
     const startIndex = Math.max(0, Math.floor(-this.worldScrollY / step) - 1);
@@ -1001,9 +863,15 @@ export class LeaderboardScene implements Scene {
 
   /** 构建一行可复用的容器骨架，所有可变内容都放在 named slot 里 */
   private createRankRowTemplate(): RankRowView {
-    const w = this.cardW - 56;
+    const w = this.cardW - 24;
     const root = new PIXI.Container() as RankRowView;
     root.eventMode = 'none';
+
+    const bgSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    bgSprite.anchor.set(0.5);
+    bgSprite.visible = false;
+    root.addChild(bgSprite);
+    root.__bgSprite = bgSprite;
 
     const bg = new PIXI.Graphics();
     root.addChild(bg);
@@ -1011,44 +879,44 @@ export class LeaderboardScene implements Scene {
 
     const badgeSlot = new PIXI.Container();
     badgeSlot.eventMode = 'none';
-    badgeSlot.position.set(-w / 2 + 36, 0);
+    badgeSlot.position.set(-w / 2 + 38, 0);
     root.addChild(badgeSlot);
     root.__badgeSlot = badgeSlot;
 
     const avatarSlot = new PIXI.Container();
     avatarSlot.eventMode = 'none';
-    avatarSlot.position.set(-w / 2 + 112, 0);
+    avatarSlot.position.set(-w / 2 + 104, 0);
     root.addChild(avatarSlot);
     root.__avatarSlot = avatarSlot;
 
     const name = new PIXI.Text('', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 25,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 23,
       fill: 0x5a3318,
       fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 1,
+      stroke: 0xfffcf4,
+      strokeThickness: 2,
       lineJoin: 'round',
     });
     name.anchor.set(0, 0.5);
     name.resolution = 2;
-    name.position.set(-w / 2 + 170, 0);
+    name.position.set(-w / 2 + 146, 0);
     name.eventMode = 'none';
     root.addChild(name);
     root.__name = name;
 
     const value = new PIXI.Text('', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 26,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 24,
       fill: 0xd25a36,
       fontWeight: '900',
-      stroke: 0xffffff,
+      stroke: 0xfffcf4,
       strokeThickness: 2,
       lineJoin: 'round',
     });
     value.anchor.set(1, 0.5);
     value.resolution = 2;
-    value.position.set(w / 2 - 32, 0);
+    value.position.set(w / 2 - 22, 0);
     value.eventMode = 'none';
     root.addChild(value);
     root.__value = value;
@@ -1057,33 +925,41 @@ export class LeaderboardScene implements Scene {
   }
 
   /**
-   * 复用现有 row：清掉 badge / avatar 旧子节点，再重画背景 + 写入新文案。
-   * 关键：name / value 的 PIXI.Text 是同一个实例，仅在 string 变化时才 set .text，
-   * 这样 Text 内部不会再 rasterize 一次画布。
+   * 复用现有 row：手绘羊皮条卡底（questStrip）承载前三名与自己行，4+ 名用温暖手账细线。
    */
   private updateRankRowContent(row: RankRowView, record: RankRecord, listIndex: number): void {
-    const w = this.cardW - 56;
-    const h = 84;
+    const w = this.cardW - 24;
+    const h = 74;
     const rank = record.rank ?? listIndex + 1;
     const topStyle = TOP_RANK_ROW_STYLE[rank];
+    const stripTex = getStorybookModalV2Tex('questStrip');
 
     const bg = row.__bg;
     bg.clear();
-    if (topStyle) {
-      bg.beginFill(topStyle.fill);
-      bg.lineStyle(3, topStyle.stroke, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
-      bg.endFill();
-    } else if (record.isMe) {
-      bg.beginFill(0xffedb0);
-      bg.lineStyle(3, 0xefbd48, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
-      bg.endFill();
+    if ((topStyle || record.isMe) && stripTex) {
+      row.__bgSprite.texture = stripTex;
+      row.__bgSprite.width = w;
+      row.__bgSprite.height = h;
+      row.__bgSprite.tint = topStyle ? topStyle.tint : 0xffe8a6;
+      row.__bgSprite.visible = true;
     } else {
-      bg.lineStyle(1, COLOR_ROW_STROKE, 0.75);
-      bg.moveTo(-w / 2 + 18, h / 2);
-      bg.lineTo(w / 2 - 18, h / 2);
+      row.__bgSprite.visible = false;
+      if (topStyle || record.isMe) {
+        bg.beginFill(topStyle ? topStyle.fill : 0xffedb0);
+        bg.lineStyle(2.5, topStyle ? topStyle.stroke : 0xefbd48, 1);
+        bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
+        bg.endFill();
+      } else {
+        bg.lineStyle(1.5, COLOR_ROW_STROKE, 0.65);
+        bg.moveTo(-w / 2 + 16, h / 2);
+        bg.lineTo(w / 2 - 16, h / 2);
+      }
     }
+
+    row.__badgeSlot.position.set(-w / 2 + 38, 0);
+    row.__avatarSlot.position.set(-w / 2 + 104, 0);
+    row.__name.position.set(-w / 2 + 146, 0);
+    row.__value.position.set(w / 2 - 22, 0);
 
     destroyContainerChildren(row.__badgeSlot);
     const badge = this.createRankBadge(rank, record.isMe);
@@ -1095,7 +971,7 @@ export class LeaderboardScene implements Scene {
     row.__avatarSlot.addChild(avatar);
 
     const displayName = this.resolveDisplayName(record);
-    const desiredFont = topStyle ? 28 : 25;
+    const desiredFont = topStyle ? 24 : 22;
     const desiredStroke = topStyle ? 2 : 1;
     if (row.__lastNameFontSize !== desiredFont) {
       (row.__name.style as PIXI.TextStyle).fontSize = desiredFont;
@@ -1109,6 +985,11 @@ export class LeaderboardScene implements Scene {
       row.__name.text = displayName;
       row.__lastName = displayName;
     }
+    const maxNameW = w - 256;
+    row.__name.scale.set(1);
+    if (row.__name.width > maxNameW) {
+      row.__name.scale.set(maxNameW / row.__name.width);
+    }
 
     const newVal = this.formatRecordValue(record);
     if (row.__lastValue !== newVal) {
@@ -1118,61 +999,9 @@ export class LeaderboardScene implements Scene {
   }
 
   private createRankRow(record: RankRecord, listIndex: number): PIXI.Container {
-    const root = new PIXI.Container();
-    const w = this.cardW - 56;
-    const h = 84;
-    const rank = record.rank ?? listIndex + 1;
-    const topStyle = TOP_RANK_ROW_STYLE[rank];
-
-    const bg = new PIXI.Graphics();
-    if (topStyle) {
-      bg.beginFill(topStyle.fill);
-      bg.lineStyle(3, topStyle.stroke, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
-      bg.endFill();
-    } else if (record.isMe) {
-      bg.beginFill(0xffedb0);
-      bg.lineStyle(3, 0xefbd48, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
-      bg.endFill();
-    } else {
-      bg.lineStyle(1, COLOR_ROW_STROKE, 0.75);
-      bg.moveTo(-w / 2 + 18, h / 2);
-      bg.lineTo(w / 2 - 18, h / 2);
-    }
-    root.addChild(bg);
-
-    // 左侧：奖牌徽章 / 序号
-    const badge = this.createRankBadge(rank, record.isMe);
-    badge.position.set(-w / 2 + 36, topStyle ? -2 : 0);
-    root.addChild(badge);
-
-    // 圆形头像（优先远程头像，回退到水果 emoji）
-    const avatar = this.createAvatar(record, rank);
-    avatar.position.set(-w / 2 + 112, 0);
-    root.addChild(avatar);
-
-    // 名字
-    const displayName = this.resolveDisplayName(record);
-    const name = new PIXI.Text(displayName, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: topStyle ? 28 : 25,
-      fill: 0x5a3318,
-      fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: topStyle ? 2 : 1,
-      lineJoin: 'round',
-    });
-    name.anchor.set(0, 0.5);
-    name.resolution = 2;
-    name.position.set(-w / 2 + 170, 0);
-    root.addChild(name);
-
-    const value = this.createValueText(record);
-    value.position.set(w / 2 - 32, 0);
-    root.addChild(value);
-
-    return root;
+    const row = this.createRankRowTemplate();
+    this.updateRankRowContent(row, record, listIndex);
+    return row;
   }
 
   private clampScrollY(scrollY: number, itemCount: number, viewportH: number, rowH: number, gap: number): number {
@@ -1312,7 +1141,7 @@ export class LeaderboardScene implements Scene {
 
     const list = this.worldResult?.list ?? [];
     const area = this.getListArea();
-    this.worldScrollY = this.clampScrollY(this.dragStartScrollY + dy, list.length, area.h, 84, 10);
+    this.worldScrollY = this.clampScrollY(this.dragStartScrollY + dy, list.length, area.h, 74, 8);
     this.renderWorldVisibleRows();
   }
 
@@ -1450,7 +1279,27 @@ export class LeaderboardScene implements Scene {
     return null;
   }
 
-  /** 奖牌徽章：前 3 名金/银/铜 + 丝带，4+ 显示数字（自己行另用 99+ 兜底） */
+  private preloadAvatarFruits(): void {
+    if (this.fruitAvatarsRequested) return;
+    this.fruitAvatarsRequested = true;
+    void (async () => {
+      try {
+        await loadCatalogAssetsSubpackage();
+        const jobs: Array<Promise<unknown>> = AVATAR_FRUIT_ASSETS.map((src, i) =>
+          TextureCache.load(`lb_fruit_avatar_${i}`, src),
+        );
+        jobs.push(TextureCache.load('lb_fruit_avatar_me', AVATAR_FRUIT_ME_ASSET));
+        await Promise.all(jobs);
+        if (this.sceneActive) {
+          this.redraw();
+        }
+      } catch (error) {
+        console.warn('[LeaderboardScene] preload avatar fruits failed', error);
+      }
+    })();
+  }
+
+  /** 奖牌徽章：前 3 名手绘金/银/铜奖牌，4+ 显示暖棕数字（自己行另用 99+ 兜底） */
   private createRankBadge(rank: number, isMe: boolean): PIXI.Container {
     const root = new PIXI.Container();
     if (rank <= 3) {
@@ -1459,33 +1308,24 @@ export class LeaderboardScene implements Scene {
       if (medalTex) {
         const medal = new PIXI.Sprite(medalTex);
         medal.anchor.set(0.5);
-        medal.width = 82;
-        medal.height = 82;
+        medal.width = 66;
+        medal.height = 66;
         root.addChild(medal);
         return root;
       }
 
-      const ribbon = new PIXI.Graphics();
-      ribbon.beginFill(palette.ribbon);
-      ribbon.drawPolygon([-14, -8, -2, -8, -2, 28, -9, 22, -16, 28]);
-      ribbon.drawPolygon([14, -8, 2, -8, 2, 28, 9, 22, 16, 28]);
-      ribbon.endFill();
-      root.addChild(ribbon);
-
       const disk = new PIXI.Graphics();
       disk.beginFill(palette.medalEdge);
-      disk.drawCircle(0, 0, 30);
+      disk.drawCircle(0, 0, 24);
       disk.endFill();
       disk.beginFill(palette.medalCore);
-      disk.drawCircle(0, 0, 25);
-      disk.endFill();
-      disk.beginFill(0xffffff, 0.35);
-      disk.drawCircle(-8, -9, 8);
+      disk.drawCircle(0, 0, 20);
       disk.endFill();
       root.addChild(disk);
 
       const numText = new PIXI.Text(String(rank), {
-        fontSize: 28,
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 24,
         fill: 0x5a3318,
         fontWeight: '900',
         stroke: 0xffffff,
@@ -1500,13 +1340,12 @@ export class LeaderboardScene implements Scene {
 
     // 4+ 名次：纯数字（自己行特殊显示 99+）
     const display = isMe && rank > 99 ? '99+' : String(rank);
-    const sizeMap: Record<string, number> = { '99+': 26 };
     const label = new PIXI.Text(display, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: sizeMap[display] ?? 32,
-      fill: 0x9b8268,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: display === '99+' ? 22 : 28,
+      fill: 0x8f6c4c,
       fontWeight: '900',
-      stroke: 0xffffff,
+      stroke: 0xfffcf4,
       strokeThickness: 2,
       lineJoin: 'round',
     });
@@ -1516,49 +1355,40 @@ export class LeaderboardScene implements Scene {
     return root;
   }
 
-  /** 圆形水果头像：白色圆 + 描边 + emoji */
+  /** 圆形手绘鲜果头像：釉面瓷圈 + 真实手绘水果贴图（彻底淘汰系统 Emoji 头像） */
   private createFruitAvatar(rank: number, isMe: boolean): PIXI.Container {
     const root = new PIXI.Container();
     const ring = new PIXI.Graphics();
-    ring.beginFill(0xffffff);
-    ring.lineStyle(3, isMe ? 0xa14400 : 0xe9d8b9, 1);
-    ring.drawCircle(0, 0, 30);
+    ring.beginFill(0xfff9ec);
+    ring.lineStyle(3, isMe ? 0xc26518 : 0xdcb98a, 1);
+    ring.drawCircle(0, 0, 26);
     ring.endFill();
     root.addChild(ring);
 
-    const fruit = isMe
-      ? AVATAR_FRUIT_FOR_ME
-      : (AVATAR_FRUIT_FOR_RANK[(rank - 1) % AVATAR_FRUIT_FOR_RANK.length] ?? '🍎');
-    const emoji = new PIXI.Text(fruit, {
-      fontSize: 38,
-      fill: 0xffffff,
-    });
-    emoji.anchor.set(0.5);
-    emoji.resolution = 2;
-    emoji.position.set(0, 1);
-    root.addChild(emoji);
+    const key = isMe
+      ? 'lb_fruit_avatar_me'
+      : `lb_fruit_avatar_${Math.max(0, rank - 1) % AVATAR_FRUIT_ASSETS.length}`;
+    const tex = TextureCache.get(key);
+    if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 2) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      const scale = 42 / Math.max(tex.width, tex.height);
+      sp.scale.set(scale);
+      root.addChild(sp);
+    } else {
+      const dot = new PIXI.Graphics();
+      dot.beginFill(isMe ? 0xf2a33a : 0x86c963, 0.85);
+      dot.drawCircle(0, 0, 12);
+      dot.endFill();
+      root.addChild(dot);
+    }
     return root;
-  }
-
-  private createValueText(record: RankRecord): PIXI.Text {
-    const text = new PIXI.Text(this.formatRecordValue(record), {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 26,
-      fill: 0xd25a36,
-      fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 2,
-      lineJoin: 'round',
-    });
-    text.anchor.set(1, 0.5);
-    text.resolution = 2;
-    return text;
   }
 
   /** 卡片底部固定的自己一行（已上榜时也会重复显示，便于快速定位） */
   private drawMineRow(mine: RankRecord | null, list: RankRecord[] = []): void {
-    const rowH = 84;
-    const y = this.cardY + this.cardH - rowH / 2 - 26;
+    const rowH = 74;
+    const y = this.cardY + this.cardH - rowH / 2 - 10;
 
     // 默认隐藏 CTA：在下面如果"自己未授权"再打开
     this.weChatProfileButtonRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -1571,7 +1401,6 @@ export class LeaderboardScene implements Scene {
     if (mine) {
       record = { ...mine, isMe: true };
     } else {
-      // 兜底：列表里若已包含 isMe=true 的记录则复用，否则用占位
       const meInList = list.find((it) => it.isMe);
       if (meInList) {
         record = { ...meInList, isMe: true };
@@ -1590,88 +1419,102 @@ export class LeaderboardScene implements Scene {
       }
     }
 
-    // 没排名时显示 99+，符合 UI 图样式
     if (record.rank == null || record.rank > 99) {
-      record.rank = 100; // 仅用于 createRankBadge 内部判断 >99 路径
+      record.rank = 100;
     }
     const row = this.createRankRow(record, 99);
     row.position.set(Game.logicWidth / 2, y);
     this.mineLayer.addChild(row);
 
-    // 未授权微信资料 → 在自己行上方再叠一条"用微信头像昵称"的 CTA 提示
+    // 未授权微信资料 → 在自己行上方叠一条手绘授权提示条
     if (!UserProfileService.hasRealProfile()) {
-      const cta = this.createWeChatProfileCta(rowH);
-      // 先设置 position + 挂到父链，再让 createWeChatProfileCta 内部用 toGlobal 同步算坐标
-      cta.position.set(Game.logicWidth / 2, y - rowH / 2 - 28);
+      const cta = this.createWeChatProfileCta();
+      cta.position.set(Game.logicWidth / 2, y - rowH / 2 - 31);
       this.mineLayer.addChild(cta);
-      // 真正写入透明按钮坐标 —— 同步执行，避免和 update() 每帧调用 sync 之间的清零/重建窗口
       this.applyWeChatProfileCtaRect(cta);
     }
   }
 
   /**
-   * 自己行上方的提示条：「使用微信昵称和头像上榜」
-   * 把"授权"绿色按钮在 root 局部坐标里的中心点存到 root._authBtnCenter，
-   * 真正写入 weChatProfileButtonRect 由 applyWeChatProfileCtaRect 在挂载后同步完成，
-   * 这样避免和 update() 每帧的 syncWeChatProfileNativeBtn 之间出现"rect=0 短暂窗口期"。
+   * 自己行上方的手绘授权条：「使用微信昵称头像上榜」
+   * 保留 _authBtnLocalX/_authBtnW/_authBtnH 供 applyWeChatProfileCtaRect 精准贴合原生 wx.createUserInfoButton。
    */
-  private createWeChatProfileCta(rowH: number): PIXI.Container {
+  private createWeChatProfileCta(): PIXI.Container {
     const root = new PIXI.Container();
-    const w = this.cardW - 56;
-    const h = 56;
+    const w = this.cardW - 24;
+    const h = 52;
 
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xfff3d6);
-    bg.lineStyle(2, 0xf5b94a, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 18);
-    bg.endFill();
-    root.addChild(bg);
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      root.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0xfff3d6);
+      bg.lineStyle(2, 0xe8b55d, 1);
+      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
+      bg.endFill();
+      root.addChild(bg);
+    }
 
-    const icon = new PIXI.Text('💚', {
-      fontSize: 28,
-    });
-    icon.anchor.set(0.5);
-    icon.position.set(-w / 2 + 30, 0);
-    root.addChild(icon);
+    const idTex = getStorybookModalV2Tex('iconId');
+    if (idTex) {
+      const isp = new PIXI.Sprite(idTex);
+      isp.anchor.set(0.5);
+      const sc = 36 / Math.max(idTex.width, idTex.height);
+      isp.scale.set(sc);
+      isp.position.set(-w / 2 + 28, 0);
+      root.addChild(isp);
+    }
 
     const label = new PIXI.Text('使用微信昵称头像上榜', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 22,
-      fill: 0x8a5a2b,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      fill: 0x6b3a16,
       fontWeight: '900',
     });
     label.anchor.set(0, 0.5);
     label.resolution = 2;
-    label.position.set(-w / 2 + 56, 0);
+    label.position.set(-w / 2 + 54, 0);
     root.addChild(label);
 
-    const btnBg = new PIXI.Graphics();
-    const btnW = 110;
+    const btnW = 112;
     const btnH = 40;
-    btnBg.beginFill(0x07c160);
-    btnBg.lineStyle(2, 0x059149, 1);
-    btnBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 20);
-    btnBg.endFill();
     const btnCenterX = w / 2 - btnW / 2 - 12;
-    btnBg.position.set(btnCenterX, 0);
-    root.addChild(btnBg);
+    const greenTex = getStorybookModalV2Tex('ctaGreen');
+    if (greenTex) {
+      const bsp = new PIXI.Sprite(greenTex);
+      bsp.anchor.set(0.5);
+      bsp.width = btnW;
+      bsp.height = btnH;
+      bsp.position.set(btnCenterX, 0);
+      root.addChild(bsp);
+    } else {
+      const btnBg = new PIXI.Graphics();
+      btnBg.beginFill(0x48be2e);
+      btnBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 20);
+      btnBg.endFill();
+      btnBg.position.set(btnCenterX, 0);
+      root.addChild(btnBg);
+    }
 
     const btnLabel = new PIXI.Text('授权', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 22,
-      fill: 0xffffff,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      fill: 0xfffef8,
       fontWeight: '900',
-      stroke: 0x059149,
-      strokeThickness: 3,
+      stroke: 0x1e5c10,
+      strokeThickness: 4,
       lineJoin: 'round',
     });
     btnLabel.anchor.set(0.5);
     btnLabel.resolution = 2;
-    btnLabel.position.set(btnCenterX, 0);
+    btnLabel.position.set(btnCenterX, -1);
     root.addChild(btnLabel);
 
-    // 把"授权"按钮的局部坐标和尺寸挂在 root 上，等 root 加入 mineLayer 之后由
-    // applyWeChatProfileCtaRect 同步用 toGlobal 换算出物理矩形（避免 microtask 时序坑）。
     (root as any)._authBtnLocalX = btnCenterX;
     (root as any)._authBtnW = btnW;
     (root as any)._authBtnH = btnH;
@@ -1852,42 +1695,51 @@ export class LeaderboardScene implements Scene {
     }
   }
 
-  /** 状态卡片：用于 loading / 错误 / 空数据 / 好友榜占位 */
+  /** 状态卡片：手绘陶瓷卡片底（cardNormal）+ 立体果冻重试钮 */
   private drawState(text: string, retry = false): void {
     const W = Game.logicWidth;
-    const y = this.cardY + 320;
+    const y = this.cardY + 290;
     const card = new PIXI.Container();
     card.position.set(W / 2, y);
 
-    const w = this.cardW - 120;
-    const h = retry ? 200 : 168;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xffffff);
-    bg.lineStyle(3, COLOR_CARD_STROKE, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 24);
-    bg.endFill();
-    card.addChild(bg);
+    const w = this.cardW - 64;
+    const h = retry ? 210 : 172;
+    const cardTex = getStorybookModalV2Tex('cardNormal');
+    if (cardTex) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      card.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0xfffaf0);
+      bg.lineStyle(3, COLOR_CARD_STROKE, 1);
+      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 24);
+      bg.endFill();
+      card.addChild(bg);
+    }
 
     const label = new PIXI.Text(text, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 26,
-      fill: 0x8a5a2b,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 24,
+      fill: 0x7b4822,
       fontWeight: '900',
       align: 'center',
       wordWrap: true,
-      wordWrapWidth: w - 40,
-      lineHeight: 36,
+      wordWrapWidth: w - 48,
+      lineHeight: 34,
     });
     label.anchor.set(0.5);
     label.resolution = 2;
-    label.position.set(0, retry ? -24 : 0);
+    label.position.set(0, retry ? -28 : 0);
     card.addChild(label);
 
     if (retry) {
-      const btn = this.createPillButton('重新加载', () => {
+      const btn = createStorybookCtaPill('重新加载', 210, 56, 'orange', () => {
         AudioManager.playButtonSound();
         void this.loadWorldBoard(this.worldBoard);
-      }, COLOR_TAB_ACTIVE_BG, 0x5a3318);
+      }, { fontSize: 24 });
       btn.position.set(0, 44);
       card.addChild(btn);
     }
@@ -2042,65 +1894,73 @@ export class LeaderboardScene implements Scene {
     this.friendBoardOverlayActive = false;
   }
 
-  /** 好友榜占位：非微信小游戏环境（开发预览等）下，给出引导文案与分享入口 */
+  /** 好友榜占位：手绘陶瓷大卡 + 金色奖杯图（杜绝系统 Emoji）+ 立体芒果橙按钮 */
   private drawFriendPlaceholder(
     titleText = '好友榜即将开放',
     descText = '邀请微信好友一起来挑战吧\n好友越多，你的排名越精彩'
   ): void {
     const W = Game.logicWidth;
-    const y = this.cardY + 332;
+    const y = this.cardY + 318;
     const card = new PIXI.Container();
     card.position.set(W / 2, y);
 
-    const w = this.cardW - 120;
-    const h = 280;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xffffff);
-    bg.lineStyle(3, COLOR_CARD_STROKE, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 24);
-    bg.endFill();
-    card.addChild(bg);
+    const w = this.cardW - 56;
+    const h = 308;
+    const cardTex = getStorybookModalV2Tex('cardNormal');
+    if (cardTex) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      card.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0xfffaf0);
+      bg.lineStyle(3, COLOR_CARD_STROKE, 1);
+      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 24);
+      bg.endFill();
+      card.addChild(bg);
+    }
 
-    const icon = new PIXI.Text('🥥🍈🍋', {
-      fontSize: 56,
-    });
-    icon.anchor.set(0.5);
-    icon.resolution = 2;
-    icon.position.set(0, -h / 2 + 60);
-    card.addChild(icon);
+    const trophyTex = getStorybookModalV2Tex('trophy');
+    if (trophyTex) {
+      const tsp = new PIXI.Sprite(trophyTex);
+      tsp.anchor.set(0.5);
+      const sc = 88 / Math.max(trophyTex.width, trophyTex.height);
+      tsp.scale.set(sc);
+      tsp.position.set(0, -h / 2 + 66);
+      card.addChild(tsp);
+    }
 
     const title = new PIXI.Text(titleText, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 30,
-      fill: 0x5a3318,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 28,
+      fill: 0x5c2b10,
       fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 4,
-      lineJoin: 'round',
     });
     title.anchor.set(0.5);
     title.resolution = 2;
-    title.position.set(0, -h / 2 + 130);
+    title.position.set(0, -h / 2 + 138);
     card.addChild(title);
 
     const desc = new PIXI.Text(descText, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 22,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 21,
       fill: 0x8a5a2b,
       fontWeight: '700',
       align: 'center',
-      lineHeight: 32,
+      lineHeight: 30,
     });
     desc.anchor.set(0.5);
     desc.resolution = 2;
-    desc.position.set(0, -h / 2 + 188);
+    desc.position.set(0, -h / 2 + 194);
     card.addChild(desc);
 
-    const inviteBtn = this.createPillButton('邀请好友', () => {
+    const inviteBtn = createStorybookCtaPill('邀请好友', 220, 58, 'orange', () => {
       AudioManager.playButtonSound();
       this.shareToWechat();
-    }, COLOR_TAB_ACTIVE_BG, 0x5a3318);
-    inviteBtn.position.set(0, h / 2 - 50);
+    }, { fontSize: 24 });
+    inviteBtn.position.set(0, h / 2 - 48);
     card.addChild(inviteBtn);
 
     this.cardContent.addChild(card);
@@ -2121,38 +1981,6 @@ export class LeaderboardScene implements Scene {
     } catch (error) {
       console.warn('[LeaderboardScene] share failed', error);
     }
-  }
-
-  /** 通用药丸按钮（白文字 + 圆角橙底） */
-  private createPillButton(label: string, onTap: () => void, bgColor: number, textColor: number): PIXI.Container {
-    const root = new PIXI.Container();
-    const w = 200;
-    const h = 60;
-    root.eventMode = 'static';
-    root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
-
-    const bg = new PIXI.Graphics();
-    bg.beginFill(bgColor);
-    bg.lineStyle(3, 0xd99b1f, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 30);
-    bg.endFill();
-    root.addChild(bg);
-
-    const t = new PIXI.Text(label, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 26,
-      fill: textColor,
-      fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 3,
-      lineJoin: 'round',
-    });
-    t.anchor.set(0.5);
-    t.resolution = 2;
-    root.addChild(t);
-    root.on('pointertap', onTap);
-    return root;
   }
 
   private formatRecordValue(record: RankRecord): string {

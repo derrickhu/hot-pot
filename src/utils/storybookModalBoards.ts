@@ -10,6 +10,7 @@ import {
 import { TextureCache } from '@/utils/TextureCache';
 
 const MODAL_BOARDS_DIR = 'subpackages/gacha_assets/assets/images/daily_activity_v2';
+const GACHA_V2_DIR = 'subpackages/gacha_assets/assets/images/gacha_v2';
 
 export const STORYBOOK_MODAL_V2_ASSETS = {
   compactBoard: `${MODAL_BOARDS_DIR}/storybook_board_compact_v2.png`,
@@ -23,6 +24,22 @@ export const STORYBOOK_MODAL_V2_ASSETS = {
   tabInactive: `${MODAL_BOARDS_DIR}/daily_tab_inactive_v2.png`,
   ctaGreen: `${MODAL_BOARDS_DIR}/daily_cta_green_v2.png`,
   ctaOrange: `${MODAL_BOARDS_DIR}/daily_cta_orange_v2.png`,
+  ctaBlue: `${GACHA_V2_DIR}/ui_btn_blue_v4.png`,
+  ctaPurple: `${MODAL_BOARDS_DIR}/ui_btn_purple_v5.png`,
+  ctaStone: `${GACHA_V2_DIR}/ui_btn_stone_v4.png`,
+  woodShelfBar: `${MODAL_BOARDS_DIR}/ui_wood_shelf_bar_v5.png`,
+  toggleOn: `${MODAL_BOARDS_DIR}/ui_toggle_on_v5.png`,
+  toggleOff: `${MODAL_BOARDS_DIR}/ui_toggle_off_v5.png`,
+  iconMusic: `${MODAL_BOARDS_DIR}/ui_icon_music_v5.png`,
+  iconSfx: `${MODAL_BOARDS_DIR}/ui_icon_sfx_v5.png`,
+  iconVibrate: `${MODAL_BOARDS_DIR}/ui_icon_vibrate_v5.png`,
+  iconId: `${MODAL_BOARDS_DIR}/ui_icon_id_v5.png`,
+  badgeNew: `${GACHA_V2_DIR}/ui_badge_new_v4.png`,
+  starLit: `${GACHA_V2_DIR}/ui_star_lit_v4.png`,
+  starDim: `${GACHA_V2_DIR}/ui_star_dim_v4.png`,
+  tokenStrip: `${GACHA_V2_DIR}/ui_token_strip_v4.png`,
+  ribbonV3: `${GACHA_V2_DIR}/gacha_ribbon_v3.png`,
+  stageRaysGold: `${GACHA_V2_DIR}/vfx_stage_rays_gold.png`,
   sealCheck: `${MODAL_BOARDS_DIR}/daily_seal_check_v2.png`,
   questStrip: `${MODAL_BOARDS_DIR}/daily_quest_strip_v2.png`,
   trophy: `${MODAL_BOARDS_DIR}/modal_trophy_v2.png`,
@@ -171,19 +188,43 @@ export function createCompactStorybookBoardShell(
   return { root, stage, boardW, boardH };
 }
 
-/** 统一大号手绘果冻主行动钮（苹果绿 / 芒果橙 / 柔和暖奶次级胶囊） */
+/** 统一六色手绘果冻行动钮（苹果绿 / 芒果橙 / 天空蓝 / 浆果紫 / 暖石 / 暖奶次级） */
+export type StorybookCtaVariant = 'green' | 'orange' | 'blue' | 'purple' | 'stone' | 'cream';
+
 export function createStorybookCtaPill(
   label: string,
   w: number,
   h: number,
-  variant: 'green' | 'orange' | 'cream',
+  variant: StorybookCtaVariant,
   onTap: () => void,
   options?: { fontSize?: number; leftIcon?: PIXI.Container },
 ): PIXI.Container {
   const wrap = new PIXI.Container();
-  const key: StorybookModalV2Key =
-    variant === 'green' ? 'ctaGreen' : variant === 'orange' ? 'ctaOrange' : 'tabInactive';
-  const tex = getStorybookModalV2Tex(key);
+  const keyMap: Record<StorybookCtaVariant, StorybookModalV2Key> = {
+    green: 'ctaGreen',
+    orange: 'ctaOrange',
+    blue: 'ctaBlue',
+    purple: 'ctaPurple',
+    stone: 'ctaStone',
+    cream: 'tabInactive',
+  };
+  const fallbackFillMap: Record<StorybookCtaVariant, number> = {
+    green: 0x48be2e,
+    orange: 0xf78c20,
+    blue: 0x35a6f2,
+    purple: 0x8f45d8,
+    stone: 0xb6a288,
+    cream: 0xead5b2,
+  };
+  const strokeMap: Record<StorybookCtaVariant, number> = {
+    green: 0x1e5c10,
+    orange: 0x732d0a,
+    blue: 0x144f88,
+    purple: 0x46157a,
+    stone: 0x5c4734,
+    cream: 0xfff8e6,
+  };
+  const tex = getStorybookModalV2Tex(keyMap[variant]);
   if (tex) {
     const sp = new PIXI.Sprite(tex);
     sp.anchor.set(0.5);
@@ -192,7 +233,7 @@ export function createStorybookCtaPill(
     wrap.addChild(sp);
   } else {
     const g = new PIXI.Graphics();
-    g.beginFill(variant === 'green' ? 0x48be2e : variant === 'orange' ? 0xf78c20 : 0xead5b2, 1);
+    g.beginFill(fallbackFillMap[variant], 1);
     g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
     g.endFill();
     wrap.addChild(g);
@@ -204,8 +245,8 @@ export function createStorybookCtaPill(
     fontSize,
     fill: variant === 'cream' ? 0x6b3c1a : 0xfffef8,
     fontWeight: '900',
-    stroke: variant === 'green' ? 0x1e5c10 : variant === 'orange' ? 0x732d0a : 0xfff8e6,
-    strokeThickness: variant === 'cream' ? 0 : 6,
+    stroke: strokeMap[variant],
+    strokeThickness: variant === 'cream' ? 0 : Math.min(6, Math.max(4, Math.round(fontSize * 0.22))),
     lineJoin: 'round',
   });
   txt.anchor.set(0.5);
@@ -223,9 +264,9 @@ export function createStorybookCtaPill(
     txt.position.set(-totalW / 2 + iconW + gap, -3);
     wrap.addChild(ic, txt);
   } else {
-    const maxTxtW = w - 44;
+    const maxTxtW = w - 36;
     if (txt.width > maxTxtW) txt.scale.set(maxTxtW / txt.width);
-    txt.position.set(0, variant === 'cream' ? -1 : -3);
+    txt.position.set(0, variant === 'cream' ? -1 : -2);
     wrap.addChild(txt);
   }
 
@@ -237,5 +278,116 @@ export function createStorybookCtaPill(
     e.stopPropagation();
     onTap();
   });
+  return wrap;
+}
+
+/** 统一高款手绘鲜果木框看板壳（680×859 原画等比缩放，适用于排行榜、手账日历、藏品亭等中大型面板） */
+export function createTallStorybookBoardShell(
+  titleText: string,
+  onClose?: () => void,
+  showCloseBtn = true,
+  allowBackdropClose = true,
+): CompactBoardShellResult {
+  const W = Game.logicWidth;
+  const H = Game.logicHeight;
+  const root = new PIXI.Container();
+  root.eventMode = 'static';
+
+  const dim = createFullBleedDim(0.62, 0x241309, allowBackdropClose ? onClose : undefined);
+  root.addChild(dim);
+
+  const boardW = 720;
+  const boardH = 910;
+  const maxW = W - 14;
+  const maxH = H - Math.max(118, Game.safeTop + 68);
+  const fitScale = Math.min(1, maxW / boardW, maxH / boardH);
+
+  const stage = new PIXI.Container();
+  stage.position.set(Math.round(W / 2), Math.round(H * 0.51));
+  stage.scale.set(fitScale);
+  stage.eventMode = 'static';
+  stage.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
+  root.addChild(stage);
+
+  const tex = getStorybookModalV2Tex('dailyBoard');
+  if (tex) {
+    const sp = new PIXI.Sprite(tex);
+    sp.anchor.set(0.5);
+    sp.width = boardW;
+    sp.height = boardH;
+    stage.addChild(sp);
+  } else {
+    const fallback = new PIXI.Graphics();
+    fallback.beginFill(0xfff9ec, 1);
+    fallback.lineStyle(12, 0xb86d35, 1);
+    fallback.drawRoundedRect(-276, -340, 552, 700, 34);
+    fallback.endFill();
+    stage.addChild(fallback);
+  }
+
+  const title = new PIXI.Text(titleText, {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 36,
+    fill: 0xffe454,
+    fontWeight: '900',
+    stroke: 0x5c2b10,
+    strokeThickness: 7.5,
+    lineJoin: 'round',
+    dropShadow: true,
+    dropShadowColor: 0x4a200a,
+    dropShadowAlpha: 0.35,
+    dropShadowDistance: 3,
+    dropShadowBlur: 2,
+  });
+  title.anchor.set(0.5);
+  title.resolution = 2;
+  title.position.set(0, -378);
+  if (title.width > 248) title.scale.set(248 / title.width);
+  stage.addChild(title);
+
+  if (showCloseBtn && onClose) {
+    const closeBtn = createStorybookCloseButton(56, onClose);
+    closeBtn.position.set(272, -334);
+    stage.addChild(closeBtn);
+  }
+
+  return { root, stage, boardW, boardH };
+}
+
+/** 统一手绘珊瑚鎏金缎带小标签（替代程序画红框 / 玩法标签胶囊） */
+export function createStorybookRibbonBadge(
+  label: string,
+  width: number,
+  height: number,
+  fontSize = 14,
+): PIXI.Container {
+  const wrap = new PIXI.Container();
+  const tex = getStorybookModalV2Tex('badgeNew');
+  if (tex) {
+    const sp = new PIXI.Sprite(tex);
+    sp.anchor.set(0.5);
+    sp.width = width;
+    sp.height = height;
+    wrap.addChild(sp);
+  } else {
+    const g = new PIXI.Graphics();
+    g.beginFill(0xe84a36, 1);
+    g.drawRoundedRect(-width / 2, -height / 2, width, height, height / 2);
+    g.endFill();
+    wrap.addChild(g);
+  }
+  const txt = new PIXI.Text(label, {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize,
+    fill: 0xfff8d6,
+    fontWeight: '900',
+    stroke: 0x7a1a0e,
+    strokeThickness: Math.max(2.5, Math.round(fontSize * 0.22)),
+    lineJoin: 'round',
+  });
+  txt.anchor.set(0.5);
+  txt.resolution = 2;
+  if (txt.width > width * 0.66) txt.scale.set((width * 0.66) / txt.width);
+  wrap.addChild(txt);
   return wrap;
 }

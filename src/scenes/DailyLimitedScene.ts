@@ -53,6 +53,7 @@ import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import { DailyJournalCalendarOverlay } from '@/gameobjects/DailyJournalCalendarOverlay';
 import { DailyOrderPlateView, getCardSheenTexture, getSparkleTexture } from '@/gameobjects/DailyOrderPlateView';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import {
   loadBowlCoreSubpackage,
   loadBowlSubpackage,
@@ -72,7 +73,9 @@ import {
 } from '@/utils/storybookUiKit';
 import {
   createCompactStorybookBoardShell,
+  createFullBleedDim,
   createStorybookCtaPill,
+  createStorybookRibbonBadge,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
@@ -754,10 +757,10 @@ export class DailyLimitedScene implements Scene {
     this.progressLayer.addChild(this.calendarBtn, this.ruleHelpBtn);
     this.renderProgressBar();
 
-    // GM 测试按钮（仅微信开发者工具可见）
+    // GM 测试按钮（仅微信开发者工具可见，贴野餐布右上边缘，杜绝与手账/?按钮重叠）
     if (isWxDevtoolsSimulator()) {
-      const gmBtn = createStorybookButton('GM测试', 112, 42, 'orange', 18);
-      gmBtn.position.set(Game.logicWidth - 78, this.layout.hudY + 52);
+      const gmBtn = createStorybookButton('GM测试', 96, 36, 'orange', 16);
+      gmBtn.position.set(Game.logicWidth - 58, this.layout.picnicTop + 14);
       gmBtn.on('pointertap', () => {
         AudioManager.playButtonSound();
         this.showGmPanel();
@@ -2153,21 +2156,9 @@ export class DailyLimitedScene implements Scene {
     label.position.set(0, -11);
     root.addChild(label);
 
-    const playPill = new PIXI.Graphics();
-    playPill.beginFill(0xffb836, 1);
-    playPill.lineStyle(2, 0x522810, 1);
-    playPill.drawRoundedRect(-18, 4, 36, 20, 10);
-    playPill.endFill();
-    const video = new PIXI.Text('▶', {
-      fontFamily: FONT,
-      fontSize: 13,
-      fill: 0x522810,
-      fontWeight: '900',
-    });
-    video.anchor.set(0.5);
-    video.resolution = 2;
-    video.position.set(1, 14);
-    root.addChild(playPill, video);
+    const videoIc = createStorybookVideoIcon(0.76);
+    videoIc.position.set(0, 14);
+    root.addChild(videoIc);
     return root;
   }
 
@@ -3490,20 +3481,9 @@ export class DailyLimitedScene implements Scene {
       stage.addChild(sp);
     }
 
-    // 左侧：精简词条徽章 + 短说明（无嵌套外框）
-    const modBadge = new PIXI.Graphics();
-    modBadge.beginFill(this.currentModifier.accentColor, 1);
-    modBadge.drawRoundedRect(-stripW / 2 + 16, infoY - 28, 106, 26, 13);
-    modBadge.endFill();
-    const modBadgeTxt = new PIXI.Text(`✦ ${this.currentModifier.badge}`, {
-      fontFamily: FONT,
-      fontSize: 15,
-      fill: 0xfffef8,
-      fontWeight: '900',
-    });
-    modBadgeTxt.anchor.set(0.5);
-    modBadgeTxt.resolution = 2;
-    modBadgeTxt.position.set(-stripW / 2 + 69, infoY - 15);
+    // 左侧：手绘珊瑚鎏金缎带词条徽章 + 短说明（零程序红框）
+    const modBadge = createStorybookRibbonBadge(this.currentModifier.badge, 120, 32, 13);
+    modBadge.position.set(-stripW / 2 + 76, infoY - 15);
 
     const modShort = new PIXI.Text(this.currentModifier.shortDesc, {
       fontFamily: FONT,
@@ -3515,7 +3495,7 @@ export class DailyLimitedScene implements Scene {
     modShort.resolution = 2;
     if (modShort.width > 224) modShort.scale.set(224 / modShort.width);
     modShort.position.set(-stripW / 2 + 18, infoY + 17);
-    stage.addChild(modBadge, modBadgeTxt, modShort);
+    stage.addChild(modBadge, modShort);
 
     // 右侧：首通真实大图标奖励（金币 ×50 + 手绘秘制果茶瓶 ×1，图先于字！）
     const coinX = stripW / 2 - 126;
@@ -3685,13 +3665,7 @@ export class DailyLimitedScene implements Scene {
       }
     };
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x24140a, 0.58);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    dim.cursor = 'pointer';
-    dim.on('pointertap', closePanel);
+    const dim = createFullBleedDim(0.58, 0x24140a, closePanel);
     overlay.addChild(dim);
 
     const colW = Math.floor(sheet.width / 3);
@@ -3718,181 +3692,149 @@ export class DailyLimitedScene implements Scene {
     closeBtn.position.set(panelHalfW - 22, -panelHalfH + 54);
     panel.addChild(closeBtn);
 
-    // 优先展示万能道具券直用钮；无券时展示统一「看广告免费用 + 50 金币急用」
+    // 优先展示万能道具券直用钮；无券时展示统一「看广告免费用 + 50 金币急用」（100% 手绘果冻钮 + 矢量视频图标）
     const ownedTickets = getUniversalToolTicketCount();
     if (ownedTickets > 0) {
-      const ticketAction = createStorybookButton(`用万能道具券（余 ${ownedTickets}）`, 274, 66, 'green', 22);
+      const ticketAction = createStorybookCtaPill(
+        `用万能道具券（余 ${ownedTickets}）`,
+        296,
+        68,
+        'blue',
+        () => {
+          AudioManager.playButtonSound();
+          const used = this.useToolWithTicket(kind);
+          if (used) {
+            if (overlay.parent) {
+              this.overlayLayer.removeChild(overlay);
+            }
+            if (!overlay.destroyed) {
+              overlay.destroy({ children: true });
+            }
+          }
+        },
+        { fontSize: 22 },
+      );
       ticketAction.position.set(0, panelHalfH - 130);
-      ticketAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-        e.stopPropagation();
-        AudioManager.playButtonSound();
-        const used = this.useToolWithTicket(kind);
-        if (used) {
-          if (overlay.parent) {
-            this.overlayLayer.removeChild(overlay);
-          }
-          if (!overlay.destroyed) {
-            overlay.destroy({ children: true });
-          }
-        }
-      });
       panel.addChild(ticketAction);
     } else {
-      // 3D 暖橙金币急购胶囊按钮（统一 50 币应急价）
-      const coinAction = createStorybookButton(`    ${DAILY_LIMITED_TOOL_COIN_COST} 金币急用（余${getCoinBalance()}）`, 284, 62, 'orange', 21);
-      const coinMini = createCoinIcon(20);
-      coinMini.position.set(-108, -1);
-      coinAction.addChild(coinMini);
+      const coinAction = createStorybookCtaPill(
+        `${DAILY_LIMITED_TOOL_COIN_COST} 金币急用（余${getCoinBalance()}）`,
+        296,
+        64,
+        'orange',
+        () => {
+          AudioManager.playButtonSound();
+          const used = this.useToolWithCoins(kind);
+          if (used) {
+            if (overlay.parent) {
+              this.overlayLayer.removeChild(overlay);
+            }
+            if (!overlay.destroyed) {
+              overlay.destroy({ children: true });
+            }
+          }
+        },
+        { fontSize: 20, leftIcon: createCoinIcon(18) },
+      );
       coinAction.position.set(0, panelHalfH - 166);
-      coinAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-        e.stopPropagation();
-        AudioManager.playButtonSound();
-        const used = this.useToolWithCoins(kind);
-        if (used) {
+      panel.addChild(coinAction);
+
+      const adAction = createStorybookCtaPill(
+        '看广告免费用',
+        296,
+        64,
+        'green',
+        () => {
+          AudioManager.playButtonSound();
           if (overlay.parent) {
             this.overlayLayer.removeChild(overlay);
           }
           if (!overlay.destroyed) {
             overlay.destroy({ children: true });
           }
-        }
-      });
-      panel.addChild(coinAction);
-
-      // 3D 翠绿看广告获得胶囊按钮
-      const adAction = createStorybookButton('▶ 看广告免费用', 284, 62, 'green', 23);
+          void this.useToolWithRewardedAd(kind);
+        },
+        { fontSize: 22, leftIcon: createStorybookVideoIcon(0.95) },
+      );
       adAction.position.set(0, panelHalfH - 92);
-      adAction.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-        e.stopPropagation();
-        AudioManager.playButtonSound();
-        if (overlay.parent) {
-          this.overlayLayer.removeChild(overlay);
-        }
-        if (!overlay.destroyed) {
-          overlay.destroy({ children: true });
-        }
-        void this.useToolWithRewardedAd(kind);
-      });
       panel.addChild(adAction);
     }
 
     // 剩余次数暖奶白胶囊签
     const limit = this.level.toolCounts[kind];
     const remain = this.toolCounts[kind];
-    const usagePill = new PIXI.Graphics();
-    usagePill.beginFill(0xfff7e4, 0.96);
-    usagePill.lineStyle(3, 0x5c3318, 1);
-    usagePill.drawRoundedRect(-156, panelHalfH + 14, 312, 42, 21);
-    usagePill.endFill();
+    const usageStrip = getStorybookModalV2Tex('tabInactive');
+    if (usageStrip) {
+      const usp = new PIXI.Sprite(usageStrip);
+      usp.anchor.set(0.5);
+      usp.width = 316;
+      usp.height = 46;
+      usp.position.set(0, panelHalfH + 35);
+      panel.addChild(usp);
+    }
     const usageText = new PIXI.Text(`本局剩余可用：${remain} / ${limit} 次`, {
       fontFamily: FONT,
-      fontSize: 20,
+      fontSize: 19,
       fill: remain <= 0 ? 0xd94b33 : 0x5c3214,
       fontWeight: '900',
     });
     usageText.anchor.set(0.5);
     usageText.resolution = 2;
-    usageText.position.set(0, panelHalfH + 35);
-    panel.addChild(usagePill, usageText);
+    usageText.position.set(0, panelHalfH + 34);
+    panel.addChild(usageText);
 
     this.overlayLayer.addChild(overlay);
   }
 
   private showResultOverlay(success: boolean): void {
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
     destroyContainerChildren(this.overlayLayer);
-
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x24140a, 0.64);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    this.overlayLayer.addChild(dim);
 
     if (success) {
       if (this.lastClearRewardWasFirstToday) {
-        this.showDailyClearRewardOverlay(W, H);
+        this.showDailyClearRewardOverlay();
       } else {
-        this.showDailyRepeatClearOverlay(W, H);
+        this.showDailyRepeatClearOverlay();
       }
       return;
     }
 
-    // 挑战失败 / 复活弹窗（暖橡木手绘风）
-    const panelW = Math.min(600, W - 60);
-    const panelH = 446;
-    const modal = new PIXI.Container();
-    modal.position.set(Math.round(W / 2), Math.round(H / 2));
-    this.overlayLayer.addChild(modal);
+    // 挑战失败 / 复活弹窗（一体化绘本紧凑看板，与今日特调开局完全同风格）
+    const { root, stage } = createCompactStorybookBoardShell('暂存碟满啦', undefined, false, false);
+    this.overlayLayer.addChild(root);
 
-    const frame = createStorybookNineSlice(
-      'panelWoodFrame',
-      panelW,
-      panelH,
-      { left: 64, top: 64, right: 64, bottom: 64 },
-      { fill: 0xfff8ea, stroke: 0x522d18, radius: 34, strokeWidth: 6 },
-    );
-    modal.addChild(frame);
-
-    const plaque = createStorybookNineSlice(
-      'titlePlaque',
-      330,
-      82,
-      { left: 64, top: 24, right: 64, bottom: 24 },
-      { fill: 0xfff5db, stroke: 0x522d18, radius: 24, strokeWidth: 6 },
-    );
-    plaque.position.set(0, -panelH / 2 + 8);
-    modal.addChild(plaque);
-
-    const title = new PIXI.Text('暂存碟满啦', {
-      fontFamily: FONT,
-      fontSize: 32,
-      fill: 0xffe45c,
-      fontWeight: '900',
-      stroke: 0x592c14,
-      strokeThickness: 6.5,
-      lineJoin: 'round',
-    });
-    title.anchor.set(0.5);
-    title.resolution = 2;
-    title.position.set(0, -panelH / 2 + 7);
-    modal.addChild(title);
-
-    // 进度卡片
-    const infoW = panelW - 84;
-    const infoH = 152;
-    const infoY = -44;
-    const infoCard = createStorybookNineSlice(
-      'cardParchment',
-      infoW,
-      infoH,
-      { left: 28, top: 24, right: 28, bottom: 24 },
-      { fill: 0xfffcf4, stroke: 0x7a4a24, radius: 18 },
-    );
-    infoCard.position.set(0, infoY);
-    modal.addChild(infoCard);
+    const stripW = 468;
+    const stripH = 166;
+    const infoY = -64;
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = stripW;
+      sp.height = stripH;
+      sp.position.set(0, infoY);
+      stage.addChild(sp);
+    }
 
     const remainingTargets = Math.max(0, this.targetCount() - this.collected);
     const total = Math.max(1, this.targetCount());
-    const progressText = new PIXI.Text(`还差 ${remainingTargets} 个目标水果就能解锁「${this.level.drinkName}」！`, {
+    const progressText = new PIXI.Text(`差 ${remainingTargets} 颗目标果解锁「${this.level.drinkName}」`, {
       fontFamily: FONT,
-      fontSize: 21,
+      fontSize: 22,
       fill: 0x5c2e12,
       fontWeight: '900',
       align: 'center',
       wordWrap: true,
-      wordWrapWidth: infoW - 36,
+      wordWrapWidth: stripW - 44,
     });
     progressText.anchor.set(0.5);
     progressText.resolution = 2;
-    progressText.position.set(0, infoY - 30);
-    modal.addChild(progressText);
+    progressText.position.set(0, infoY - 38);
+    stage.addChild(progressText);
 
-    // 内嵌手绘进度条
-    const barW = infoW - 96;
-    const barH = 20;
-    const barY = infoY + 18;
+    // 内嵌暖木进度槽
+    const barW = stripW - 92;
+    const barH = 22;
+    const barY = infoY + 8;
     const ratio = Math.min(1, this.collected / total);
     const barG = new PIXI.Graphics();
     barG.beginFill(0xe8d7b8, 1);
@@ -3905,103 +3847,98 @@ export class DailyLimitedScene implements Scene {
       barG.drawRoundedRect(-barW / 2 + 2, barY - barH / 2 + 2, Math.max(barH, (barW - 4) * ratio), barH - 4, (barH - 4) / 2);
       barG.endFill();
     }
-    modal.addChild(barG);
+    stage.addChild(barG);
 
-    const reviveHint = new PIXI.Text('复活立刻将暂存水果全部上移并重新洗牌', {
+    const reviveHint = new PIXI.Text('复活将暂存水果全部上移并重新洗牌', {
       fontFamily: FONT,
-      fontSize: 18,
+      fontSize: 17,
       fill: 0xb85212,
       fontWeight: '800',
     });
     reviveHint.anchor.set(0.5);
     reviveHint.resolution = 2;
-    reviveHint.position.set(0, infoY + 52);
-    modal.addChild(reviveHint);
+    reviveHint.position.set(0, infoY + 46);
+    stage.addChild(reviveHint);
 
-    // 主按钮：看广告复活
-    const reviveBtn = createStorybookButton('▶ 看广告复活继续', 320, 66, 'orange', 24);
-    reviveBtn.position.set(0, 82);
-    reviveBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      void this.reviveFromFailByAd();
-    });
-    modal.addChild(reviveBtn);
+    // 主行动钮：手绘芒果橙 + 矢量播放图标（杜绝 Unicode ▶ Emoji）
+    const reviveBtn = createStorybookCtaPill(
+      '看广告复活继续',
+      336,
+      78,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        void this.reviveFromFailByAd();
+      },
+      { fontSize: 25, leftIcon: createStorybookVideoIcon(1.0) },
+    );
+    reviveBtn.position.set(0, 92);
+    stage.addChild(reviveBtn);
 
-    // 次按钮行：再来一局 + 返回首页
-    const retryBtn = createStorybookButton('再来一局', 196, 56, 'green', 21);
-    retryBtn.position.set(-108, 158);
-    retryBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      this.startRound();
-    });
-    modal.addChild(retryBtn);
+    // 次行动行：苹果绿「再来一局」+ 暖奶「返回首页」
+    const retryBtn = createStorybookCtaPill(
+      '再来一局',
+      210,
+      62,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.startRound();
+      },
+      { fontSize: 22 },
+    );
+    retryBtn.position.set(-114, 184);
+    stage.addChild(retryBtn);
 
-    const homeBtn = this.createCreamPillButton('返回首页', 196, 56);
-    homeBtn.position.set(108, 158);
-    homeBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      SceneManager.switchTo('home');
-    });
-    modal.addChild(homeBtn);
+    const homeBtn = createStorybookCtaPill(
+      '返回首页',
+      210,
+      62,
+      'cream',
+      () => {
+        AudioManager.playButtonSound();
+        SceneManager.switchTo('home');
+      },
+      { fontSize: 22 },
+    );
+    homeBtn.position.set(114, 184);
+    stage.addChild(homeBtn);
   }
 
-  private showDailyClearRewardOverlay(W: number, H: number): void {
-    const cx = Math.round(W / 2);
-    const bannerY = Math.round(H * 0.21);
-    const bannerTex = TextureCache.get(DAILY_CLEAR_BANNER_TEXTURE_KEY);
-    if (bannerTex) {
-      const banner = new PIXI.Sprite(bannerTex);
-      banner.anchor.set(0.5);
-      banner.scale.set(Math.min((W * 0.9) / bannerTex.width, 186 / bannerTex.height));
-      banner.position.set(cx, bannerY);
-      this.overlayLayer.addChild(banner);
-    }
+  private showDailyClearRewardOverlay(): void {
+    const { root, stage } = createCompactStorybookBoardShell('特调完成', undefined, false, false);
+    this.overlayLayer.addChild(root);
 
-    const panelW = Math.min(610, W - 56);
-    const panelH = 540;
-    const modal = new PIXI.Container();
-    modal.position.set(cx, Math.round(H * 0.56));
-    this.overlayLayer.addChild(modal);
-
-    const frame = createStorybookNineSlice(
-      'panelWoodFrame',
-      panelW,
-      panelH,
-      { left: 64, top: 64, right: 64, bottom: 64 },
-      { fill: 0xfff8ea, stroke: 0x522d18, radius: 34, strokeWidth: 6 },
-    );
-    modal.addChild(frame);
-
-    const sub = new PIXI.Text(`今日特调「${this.level.drinkName}」制作完成！`, {
+    const sub = new PIXI.Text(`「${this.level.drinkName}」制作完成！`, {
       fontFamily: FONT,
-      fontSize: 24,
+      fontSize: 25,
       fill: 0x5c2e12,
       fontWeight: '900',
     });
     sub.anchor.set(0.5);
     sub.resolution = 2;
-    sub.position.set(0, -panelH / 2 + 54);
-    modal.addChild(sub);
+    sub.position.set(0, -158);
+    stage.addChild(sub);
 
-    // 双奖励手账卡片：金币 + 秘制配方卡
+    // 双奖励手绘陶瓷卡：金币 + 秘制配方卡
     const coinCard = this.createStorybookRewardCard(
       '通关金币',
       `+${DAILY_LIMITED_CLEAR_REWARD_COINS}`,
-      createCoinIcon(52),
+      createCoinIcon(50),
       null,
     );
-    coinCard.position.set(-124, -46);
-    modal.addChild(coinCard);
+    coinCard.position.set(-118, -28);
+    stage.addChild(coinCard);
 
     const recipeIcon = new PIXI.Container();
     const tex = TextureCache.get(this.level.recipeCard.textureKey);
     if (tex) {
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);
-      sp.scale.set(112 / Math.max(tex.width, tex.height));
+      sp.scale.set(106 / Math.max(tex.width, tex.height));
       recipeIcon.addChild(sp);
     } else {
-      recipeIcon.addChild(this.createFruitIcon(this.level.targets[0]?.fruitId ?? 'pineapple', 72));
+      recipeIcon.addChild(this.createFruitIcon(this.level.targets[0]?.fruitId ?? 'pineapple', 68));
     }
     const recipeCard = this.createStorybookRewardCard(
       this.level.drinkName,
@@ -4009,76 +3946,69 @@ export class DailyLimitedScene implements Scene {
       recipeIcon,
       () => this.showRecipeCardPreview(),
     );
-    recipeCard.position.set(124, -46);
-    modal.addChild(recipeCard);
+    recipeCard.position.set(118, -28);
+    stage.addChild(recipeCard);
 
-    // 分享秘制配方主 CTA
-    const shareBtn = createStorybookButton('分享秘制配方给好友', 340, 64, 'orange', 23);
+    const shareBtn = createStorybookCtaPill(
+      '分享秘制配方给好友',
+      344,
+      74,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        const ok = shareGame({
+          title: this.level.recipeCard.shareTitle,
+          imageUrl: this.level.recipeCard.path,
+          query: `from=share&entry=daily_limited_recipe&theme=${this.level.themeId}`,
+        });
+        analytics.track('daily_limited_recipe_share', {
+          mode: 'daily_limited',
+          level_id: this.level.dayOfMonth,
+          theme_id: this.level.themeId,
+          drink_name: this.level.drinkName,
+          ok,
+        });
+        if (!ok) {
+          this.toast('请在微信小游戏中分享');
+        }
+      },
+      { fontSize: 23 },
+    );
     shareBtn.position.set(0, 126);
-    shareBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      const ok = shareGame({
-        title: this.level.recipeCard.shareTitle,
-        imageUrl: this.level.recipeCard.path,
-        query: `from=share&entry=daily_limited_recipe&theme=${this.level.themeId}`,
-      });
-      analytics.track('daily_limited_recipe_share', {
-        mode: 'daily_limited',
-        level_id: this.level.dayOfMonth,
-        theme_id: this.level.themeId,
-        drink_name: this.level.drinkName,
-        ok,
-      });
-      if (!ok) {
-        this.toast('请在微信小游戏中分享');
-      }
-    });
-    modal.addChild(shareBtn);
+    stage.addChild(shareBtn);
 
-    // 底部操作：再来一局 / 返回首页
-    const replayBtn = createStorybookButton('再来一局', 196, 56, 'green', 21);
-    replayBtn.position.set(-108, 204);
-    replayBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      this.startRound();
-    });
-    modal.addChild(replayBtn);
+    const replayBtn = createStorybookCtaPill(
+      '再来一局',
+      210,
+      62,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.startRound();
+      },
+      { fontSize: 22 },
+    );
+    replayBtn.position.set(-114, 206);
+    stage.addChild(replayBtn);
 
-    const homeBtn = this.createCreamPillButton('返回首页', 196, 56);
-    homeBtn.position.set(108, 204);
-    homeBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      SceneManager.switchTo('home');
-    });
-    modal.addChild(homeBtn);
+    const homeBtn = createStorybookCtaPill(
+      '返回首页',
+      210,
+      62,
+      'cream',
+      () => {
+        AudioManager.playButtonSound();
+        SceneManager.switchTo('home');
+      },
+      { fontSize: 22 },
+    );
+    homeBtn.position.set(114, 206);
+    stage.addChild(homeBtn);
   }
 
-  private showDailyRepeatClearOverlay(W: number, H: number): void {
-    const cx = Math.round(W / 2);
-    const bannerY = Math.round(H * 0.24);
-    const bannerTex = TextureCache.get(DAILY_CLEAR_BANNER_TEXTURE_KEY);
-    if (bannerTex) {
-      const banner = new PIXI.Sprite(bannerTex);
-      banner.anchor.set(0.5);
-      banner.scale.set(Math.min((W * 0.86) / bannerTex.width, 174 / bannerTex.height));
-      banner.position.set(cx, bannerY);
-      this.overlayLayer.addChild(banner);
-    }
-
-    const panelW = Math.min(560, W - 70);
-    const panelH = 440;
-    const modal = new PIXI.Container();
-    modal.position.set(cx, Math.round(H * 0.56));
-    this.overlayLayer.addChild(modal);
-
-    const frame = createStorybookNineSlice(
-      'panelWoodFrame',
-      panelW,
-      panelH,
-      { left: 64, top: 64, right: 64, bottom: 64 },
-      { fill: 0xfff8ea, stroke: 0x522d18, radius: 34, strokeWidth: 6 },
-    );
-    modal.addChild(frame);
+  private showDailyRepeatClearOverlay(): void {
+    const { root, stage } = createCompactStorybookBoardShell('重温通关', undefined, false, false);
+    this.overlayLayer.addChild(root);
 
     const coinCard = this.createStorybookRewardCard(
       '复刷奖励金币',
@@ -4087,37 +4017,49 @@ export class DailyLimitedScene implements Scene {
       null,
     );
     coinCard.position.set(0, -64);
-    modal.addChild(coinCard);
+    stage.addChild(coinCard);
 
     const msg = new PIXI.Text('今日秘制配方已收入图鉴，明日再来解锁新饮品！', {
       fontFamily: FONT,
-      fontSize: 20,
+      fontSize: 19,
       fill: 0x6b3a18,
       fontWeight: '800',
       align: 'center',
       wordWrap: true,
-      wordWrapWidth: panelW - 84,
+      wordWrapWidth: 420,
     });
     msg.anchor.set(0.5);
     msg.resolution = 2;
-    msg.position.set(0, 72);
-    modal.addChild(msg);
+    msg.position.set(0, 74);
+    stage.addChild(msg);
 
-    const replayBtn = createStorybookButton('再来一局', 196, 58, 'green', 21);
-    replayBtn.position.set(-108, 152);
-    replayBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      this.startRound();
-    });
-    modal.addChild(replayBtn);
+    const replayBtn = createStorybookCtaPill(
+      '再来一局',
+      210,
+      66,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.startRound();
+      },
+      { fontSize: 22 },
+    );
+    replayBtn.position.set(-114, 168);
+    stage.addChild(replayBtn);
 
-    const homeBtn = createStorybookButton('返回首页', 196, 58, 'orange', 21);
-    homeBtn.position.set(108, 152);
-    homeBtn.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      SceneManager.switchTo('home');
-    });
-    modal.addChild(homeBtn);
+    const homeBtn = createStorybookCtaPill(
+      '返回首页',
+      210,
+      66,
+      'cream',
+      () => {
+        AudioManager.playButtonSound();
+        SceneManager.switchTo('home');
+      },
+      { fontSize: 22 },
+    );
+    homeBtn.position.set(114, 168);
+    stage.addChild(homeBtn);
   }
 
   private createStorybookRewardCard(
@@ -4127,19 +4069,26 @@ export class DailyLimitedScene implements Scene {
     onTap: (() => void) | null,
   ): PIXI.Container {
     const root = new PIXI.Container();
-    const w = 224;
-    const h = 226;
+    const w = 216;
+    const h = 210;
 
-    const bg = createStorybookNineSlice(
-      'cardHighlight',
-      w,
-      h,
-      { left: 28, top: 28, right: 28, bottom: 28 },
-      { fill: 0xfff3c8, stroke: 0xc75d16, radius: 22 },
-    );
-    root.addChild(bg);
+    const cardTex = getStorybookModalV2Tex('cardActive');
+    if (cardTex) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      root.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0xfff3c8);
+      bg.lineStyle(3, 0xc75d16, 1);
+      bg.drawRoundedRect(-w / 2, -h / 2, w, h, 20);
+      bg.endFill();
+      root.addChild(bg);
+    }
 
-    const aura = createSoftWarmAuraSprite(146, 0xffe478, 0.65);
+    const aura = createSoftWarmAuraSprite(136, 0xffe478, 0.6);
     aura.position.set(0, -24);
     root.addChild(aura);
 
@@ -4148,24 +4097,25 @@ export class DailyLimitedScene implements Scene {
 
     const t = new PIXI.Text(title, {
       fontFamily: FONT,
-      fontSize: 22,
+      fontSize: 20,
       fill: 0x5c2e12,
       fontWeight: '900',
     });
     t.anchor.set(0.5);
     t.resolution = 2;
-    t.position.set(0, 56);
+    if (t.width > w - 24) t.scale.set((w - 24) / t.width);
+    t.position.set(0, 52);
     root.addChild(t);
 
     const s = new PIXI.Text(subtitle, {
       fontFamily: FONT,
-      fontSize: 19,
+      fontSize: 18,
       fill: 0xd45a10,
       fontWeight: '900',
     });
     s.anchor.set(0.5);
     s.resolution = 2;
-    s.position.set(0, 84);
+    s.position.set(0, 78);
     root.addChild(s);
 
     if (onTap) {
@@ -4193,11 +4143,7 @@ export class DailyLimitedScene implements Scene {
     preview.eventMode = 'static';
     preview.cursor = 'pointer';
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x160d07, 0.78);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    preview.addChild(dim);
+    preview.addChild(createFullBleedDim(0.78, 0x160d07));
 
     const sp = new PIXI.Sprite(tex);
     sp.anchor.set(0.5);
@@ -4236,12 +4182,7 @@ export class DailyLimitedScene implements Scene {
     const H = Game.logicHeight;
     destroyContainerChildren(this.overlayLayer);
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x1e120a, 0.58);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    dim.on('pointertap', () => destroyContainerChildren(this.overlayLayer));
+    const dim = createFullBleedDim(0.58, 0x1e120a, () => destroyContainerChildren(this.overlayLayer));
     this.overlayLayer.addChild(dim);
 
     const panelW = Math.min(600, W - 70);
@@ -4443,46 +4384,6 @@ export class DailyLimitedScene implements Scene {
       start: 0,
       capacity: target.requiredCount,
     }));
-  }
-
-  /** 与橙/绿 3D 胶囊按钮外形完全对称的暖奶白手绘次级胶囊钮 */
-  private createCreamPillButton(label: string, w: number, h: number): PIXI.Container {
-    const btn = new PIXI.Container();
-    btn.eventMode = 'static';
-    btn.cursor = 'pointer';
-    btn.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
-
-    const g = new PIXI.Graphics();
-    g.beginFill(0x4a2410, 0.2);
-    g.drawRoundedRect(-w / 2 + 1, -h / 2 + 4, w, h, h / 2);
-    g.endFill();
-    g.beginFill(0xd9be93, 1);
-    g.lineStyle(4, 0x522d18, 1);
-    g.drawRoundedRect(-w / 2, -h / 2 + 2, w, h - 2, h / 2);
-    g.endFill();
-    g.beginFill(0xfff5de, 1);
-    g.lineStyle(4, 0x522d18, 1);
-    g.drawRoundedRect(-w / 2, -h / 2, w, h - 5, h / 2);
-    g.endFill();
-    g.lineStyle(0);
-    g.beginFill(0xffffff, 0.65);
-    g.drawRoundedRect(-w / 2 + 18, -h / 2 + 5, w - 36, 9, 5);
-    g.endFill();
-    btn.addChild(g);
-
-    const txt = new PIXI.Text(label, {
-      fontFamily: FONT,
-      fontSize: 21,
-      fill: 0x5c2e12,
-      fontWeight: '900',
-    });
-    txt.anchor.set(0.5);
-    txt.resolution = 2;
-    txt.position.set(0, -2);
-    btn.addChild(txt);
-
-    attachStorybookPressScale(btn, 1);
-    return btn;
   }
 
   private toast(title: string): void {

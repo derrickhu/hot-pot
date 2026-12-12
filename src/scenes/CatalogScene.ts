@@ -46,6 +46,13 @@ import {
   loadCatalogAssetsSubpackage,
   loadDailyRecipesSubpackage,
 } from '@/utils/loadBowlSubpackage';
+import {
+  createFullBleedDim,
+  createStorybookRibbonBadge,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
 type PixiEventsHost = {
@@ -218,6 +225,13 @@ export class CatalogScene implements Scene {
     this.loadedTabs.delete('drink');
     this.coinBar.refresh();
     this.renderMilestoneBar();
+    void preloadStorybookModalBoardsV2().then(() => {
+      if (!this.active) return;
+      this.renderMilestoneBar();
+      if (this.activeTab === 'skin') {
+        this.buildSkinWardrobeGrid();
+      }
+    });
     void this.preloadAndBuild(this.activeTab);
   }
 
@@ -389,15 +403,21 @@ export class CatalogScene implements Scene {
     const summary = getCatalogMilestoneSummary();
     const canClaim = summary.claimableCount > 0;
 
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x5c3618, 0.14);
-    bg.drawRoundedRect(-barW / 2 + 2, -barH / 2 + 4, barW, barH, 18);
-    bg.endFill();
-    bg.lineStyle(3, canClaim ? 0xe69824 : 0xc9a06b, 0.95);
-    bg.beginFill(canClaim ? 0xfff5d4 : 0xfbf0dc, 0.96);
-    bg.drawRoundedRect(-barW / 2, -barH / 2, barW, barH, 18);
-    bg.endFill();
-    this.milestoneRoot.addChild(bg);
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = barW;
+      sp.height = barH + 4;
+      this.milestoneRoot.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.lineStyle(3, canClaim ? 0xe69824 : 0xc9a06b, 0.95);
+      bg.beginFill(canClaim ? 0xfff5d4 : 0xfbf0dc, 0.96);
+      bg.drawRoundedRect(-barW / 2, -barH / 2, barW, barH, 18);
+      bg.endFill();
+      this.milestoneRoot.addChild(bg);
+    }
 
     const progressInTier = canClaim
       ? CATALOG_MILESTONE_STEP
@@ -431,16 +451,25 @@ export class CatalogScene implements Scene {
     }
     this.milestoneRoot.addChild(track);
 
-    const btnW = 178;
-    const btnH = 44;
+    const btnW = 184;
+    const btnH = 46;
     const btn = new PIXI.Container();
     btn.position.set(barW / 2 - btnW / 2 - 12, 0);
-    const btnBg = new PIXI.Graphics();
-    btnBg.lineStyle(2.5, canClaim ? 0x9c4c10 : 0xb59b7c, 1);
-    btnBg.beginFill(canClaim ? 0xffb834 : 0xe9dcc6, 1);
-    btnBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
-    btnBg.endFill();
-    btn.addChild(btnBg);
+    const pillTex = getStorybookModalV2Tex(canClaim ? 'ctaOrange' : 'tabInactive');
+    if (pillTex) {
+      const psp = new PIXI.Sprite(pillTex);
+      psp.anchor.set(0.5);
+      psp.width = btnW;
+      psp.height = btnH;
+      btn.addChild(psp);
+    } else {
+      const btnBg = new PIXI.Graphics();
+      btnBg.lineStyle(2.5, canClaim ? 0x9c4c10 : 0xb59b7c, 1);
+      btnBg.beginFill(canClaim ? 0xffb834 : 0xe9dcc6, 1);
+      btnBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
+      btnBg.endFill();
+      btn.addChild(btnBg);
+    }
 
     if (canClaim) {
       btn.eventMode = 'static';
@@ -926,19 +955,10 @@ export class CatalogScene implements Scene {
       const iconCenterY = innerTop + iconAreaH / 2 + 4;
       const iconMaxSide = Math.min(innerW * 0.82, iconAreaH * 0.94);
 
-      // 左上角类别小标（新碗 / 汤底）
-      const typePill = new PIXI.Graphics();
-      typePill.beginFill(entry.kind === 'rim' ? 0x5ca4d6 : 0xeb9234, 0.92);
-      typePill.drawRoundedRect(-innerW / 2 + 2, innerTop + 2, 52, 22, 11);
-      typePill.endFill();
-      const typeText = new PIXI.Text(entry.kind === 'rim' ? '甜碗' : '汤底', {
-        fontSize: 13,
-        fill: 0xffffff,
-        fontWeight: '800',
-      });
-      typeText.anchor.set(0.5);
-      typeText.position.set(-innerW / 2 + 28, innerTop + 13);
-      cell.addChild(typePill, typeText);
+      // 左上角手绘缎带类别小标（甜碗 / 汤底，零程序胶囊）
+      const typeBadge = createStorybookRibbonBadge(entry.kind === 'rim' ? '甜碗' : '汤底', 64, 24, 12);
+      typeBadge.position.set(-innerW / 2 + 34, innerTop + 13);
+      cell.addChild(typeBadge);
 
       if (!entry.unlocked) {
         cell.alpha = 0.78;
@@ -968,19 +988,60 @@ export class CatalogScene implements Scene {
         lb.position.set(0, innerTop + innerH * 0.64);
         cell.addChild(lb);
 
-        const statusBg = new PIXI.Graphics();
-        statusBg.beginFill(entry.equipped ? 0x3db854 : 0xe9d8bc, 1);
-        statusBg.lineStyle(2, entry.equipped ? 0x1f7a32 : 0xc29e6d, 1);
-        statusBg.drawRoundedRect(-54, innerTop + innerH * 0.82, 108, 26, 13);
-        statusBg.endFill();
-        const statusLabel = new PIXI.Text(entry.equipped ? '✓ 已装备' : '点击换装', {
-          fontSize: 14,
-          fill: entry.equipped ? 0xffffff : 0x704824,
-          fontWeight: '800',
-        });
-        statusLabel.anchor.set(0.5);
-        statusLabel.position.set(0, innerTop + innerH * 0.82 + 13);
-        cell.addChild(statusBg, statusLabel);
+        const pillW = 114;
+        const pillH = 30;
+        const pillY = innerTop + innerH * 0.88;
+        const statusTex = getStorybookModalV2Tex(entry.equipped ? 'ctaGreen' : 'tabInactive');
+        if (statusTex) {
+          const ssp = new PIXI.Sprite(statusTex);
+          ssp.anchor.set(0.5);
+          ssp.width = pillW;
+          ssp.height = pillH;
+          ssp.position.set(0, pillY);
+          cell.addChild(ssp);
+        } else {
+          const statusBg = new PIXI.Graphics();
+          statusBg.beginFill(entry.equipped ? 0x3db854 : 0xe9d8bc, 1);
+          statusBg.lineStyle(2, entry.equipped ? 0x1f7a32 : 0xc29e6d, 1);
+          statusBg.drawRoundedRect(-pillW / 2, pillY - pillH / 2, pillW, pillH, pillH / 2);
+          statusBg.endFill();
+          cell.addChild(statusBg);
+        }
+        if (entry.equipped) {
+          const sealTex = getStorybookModalV2Tex('sealCheck');
+          if (sealTex) {
+            const seal = new PIXI.Sprite(sealTex);
+            seal.anchor.set(0.5);
+            const sc = 18 / Math.max(sealTex.width, sealTex.height);
+            seal.scale.set(sc);
+            seal.position.set(-30, pillY - 0.5);
+            cell.addChild(seal);
+          }
+          const statusLabel = new PIXI.Text('已装备', {
+            fontFamily: STORYBOOK_FONT_FAMILY,
+            fontSize: 14,
+            fill: 0xfffef8,
+            fontWeight: '900',
+            stroke: 0x1e5c10,
+            strokeThickness: 3,
+            lineJoin: 'round',
+          });
+          statusLabel.anchor.set(0.5);
+          statusLabel.resolution = 2;
+          statusLabel.position.set(sealTex ? 10 : 0, pillY - 1);
+          cell.addChild(statusLabel);
+        } else {
+          const statusLabel = new PIXI.Text('点击换装', {
+            fontFamily: STORYBOOK_FONT_FAMILY,
+            fontSize: 14,
+            fill: 0x704824,
+            fontWeight: '900',
+          });
+          statusLabel.anchor.set(0.5);
+          statusLabel.resolution = 2;
+          statusLabel.position.set(0, pillY - 1);
+          cell.addChild(statusLabel);
+        }
 
         cell.eventMode = 'static';
         cell.cursor = 'pointer';
@@ -1227,11 +1288,7 @@ export class CatalogScene implements Scene {
     this.recipePreview = preview;
     preview.eventMode = 'static';
     preview.cursor = 'pointer';
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x080808, 0.74);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    preview.addChild(dim);
+    preview.addChild(createFullBleedDim(0.76, 0x080808));
 
     const sp = new PIXI.Sprite(tex);
     sp.anchor.set(0.5);

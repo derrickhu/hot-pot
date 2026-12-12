@@ -13,6 +13,12 @@ import {
   isGameClubButtonSupported,
   type GameClubDailyPostStatus,
 } from '@/services/GameClubService';
+import {
+  createFullBleedDim,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
 export const GAME_CLUB_WELFARE_PANEL_TEXTURE_KEY = 'game_club_welfare_panel';
@@ -96,8 +102,10 @@ export class GameClubWelfareOverlay extends PIXI.Container {
   private readonly progressFill = new PIXI.Graphics();
   private readonly progressTrack = new PIXI.Graphics();
   private readonly rewardIconBg = new PIXI.Graphics();
+  private readonly rewardCardSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly claimBtnRoot = new PIXI.Container();
   private readonly claimBtnBg = new PIXI.Graphics();
+  private readonly claimBtnSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly claimBtnLabel = new PIXI.Text('');
   private panelSprite: PIXI.Sprite | null = null;
   private enterBtnSprite: PIXI.Sprite | null = null;
@@ -140,6 +148,7 @@ export class GameClubWelfareOverlay extends PIXI.Container {
       TextureCache.load(GAME_CLUB_WELFARE_PANEL_TEXTURE_KEY, GAME_CLUB_WELFARE_PANEL_TEXTURE_PATH),
       TextureCache.load(GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_KEY, GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
+      preloadStorybookModalBoardsV2(),
     ]).then(() => undefined);
   }
 
@@ -173,12 +182,7 @@ export class GameClubWelfareOverlay extends PIXI.Container {
   }
 
   private buildBase(): void {
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x1a2830, 0.45);
-    dim.drawRect(0, 0, this.screenWidth, this.screenHeight);
-    dim.endFill();
-    dim.eventMode = 'static';
-    dim.on('pointertap', () => {
+    const dim = createFullBleedDim(0.52, 0x1a2830, () => {
       AudioManager.playButtonSound();
       this.close();
     });
@@ -188,13 +192,19 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     this.contentRoot.on('pointertap', (event) => event.stopPropagation());
     this.addChild(this.contentRoot);
 
+    this.rewardCardSprite.anchor.set(0.5);
+    this.rewardCardSprite.visible = false;
+    this.claimBtnSprite.anchor.set(0.5);
+    this.claimBtnSprite.visible = false;
+
     this.taskLayer.addChild(
       this.rewardIconBg,
+      this.rewardCardSprite,
       this.progressTrack,
       this.progressFill,
       this.progressText,
     );
-    this.claimBtnRoot.addChild(this.claimBtnBg, this.claimBtnLabel);
+    this.claimBtnRoot.addChild(this.claimBtnBg, this.claimBtnSprite, this.claimBtnLabel);
     this.claimBtnRoot.on('pointertap', (event) => {
       event.stopPropagation();
       this.handleClaimTap();
@@ -240,6 +250,7 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     this.taskLayer.removeChildren();
     this.taskLayer.addChild(
       this.rewardIconBg,
+      this.rewardCardSprite,
       this.progressTrack,
       this.progressFill,
       this.progressText,
@@ -305,16 +316,26 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     const rewardCardX = rowLeft + rewardCardSize / 2;
     const rewardCardY = rowCy;
     this.rewardIconBg.clear();
-    this.rewardIconBg.beginFill(0xf3e8d1, 0.96);
-    this.rewardIconBg.lineStyle(2, 0xe2d1b2, 1);
-    this.rewardIconBg.drawRoundedRect(
-      rewardCardX - rewardCardSize / 2,
-      rewardCardY - rewardCardSize / 2,
-      rewardCardSize,
-      rewardCardSize,
-      Math.round(12 * panelScale),
-    );
-    this.rewardIconBg.endFill();
+    const rewardTileTex = getStorybookModalV2Tex('cardNormal');
+    if (rewardTileTex) {
+      this.rewardCardSprite.texture = rewardTileTex;
+      this.rewardCardSprite.width = rewardCardSize;
+      this.rewardCardSprite.height = rewardCardSize;
+      this.rewardCardSprite.position.set(rewardCardX, rewardCardY);
+      this.rewardCardSprite.visible = true;
+    } else {
+      this.rewardCardSprite.visible = false;
+      this.rewardIconBg.beginFill(0xf3e8d1, 0.96);
+      this.rewardIconBg.lineStyle(2, 0xe2d1b2, 1);
+      this.rewardIconBg.drawRoundedRect(
+        rewardCardX - rewardCardSize / 2,
+        rewardCardY - rewardCardSize / 2,
+        rewardCardSize,
+        rewardCardSize,
+        Math.round(12 * panelScale),
+      );
+      this.rewardIconBg.endFill();
+    }
 
     const coinTex = TextureCache.get(COIN_ICON_TEXTURE_KEY);
     if (coinTex) {
@@ -464,20 +485,32 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     const claimH = Math.round(PANEL_LAYOUT.taskRow.claimH * this.panelScale);
 
     this.claimBtnBg.clear();
-    this.claimBtnBg.beginFill(claimable ? 0xffd34d : 0xb9babd);
-    this.claimBtnBg.lineStyle(3, claimable ? 0xc47a10 : 0x777b80, 1);
-    this.claimBtnBg.drawRoundedRect(-claimW / 2, 0, claimW, claimH, claimH / 2);
-    this.claimBtnBg.endFill();
+    const btnTex = getStorybookModalV2Tex(claimable ? 'ctaOrange' : 'ctaStone');
+    if (btnTex) {
+      this.claimBtnSprite.texture = btnTex;
+      this.claimBtnSprite.width = claimW + 10;
+      this.claimBtnSprite.height = claimH + 6;
+      this.claimBtnSprite.position.set(0, claimH / 2);
+      this.claimBtnSprite.visible = true;
+    } else {
+      this.claimBtnSprite.visible = false;
+      this.claimBtnBg.beginFill(claimable ? 0xffa629 : 0xb5a187);
+      this.claimBtnBg.lineStyle(3, claimable ? 0x7a3408 : 0x5c4734, 1);
+      this.claimBtnBg.drawRoundedRect(-claimW / 2, 0, claimW, claimH, claimH / 2);
+      this.claimBtnBg.endFill();
+    }
     this.claimBtnLabel.text = claimed ? '已领取' : '领取';
     this.claimBtnLabel.style = {
-      fontSize: Math.round(28 * this.panelScale),
-      fill: claimable ? 0x8a4a12 : 0xffffff,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: Math.round(24 * this.panelScale),
+      fill: 0xfffef8,
       fontWeight: '900',
-      stroke: claimable ? 0xffffff : 0x676b70,
-      strokeThickness: 3,
+      stroke: claimable ? 0x7a3408 : 0x5c4734,
+      strokeThickness: 4,
+      lineJoin: 'round',
     };
     this.claimBtnLabel.anchor.set(0.5);
-    this.claimBtnLabel.position.set(0, claimH / 2);
+    this.claimBtnLabel.position.set(0, claimH / 2 - 1);
     this.claimBtnLabel.resolution = 2;
     this.claimBtnRoot.cursor = claimable ? 'pointer' : 'default';
     this.claimBtnRoot.eventMode = claimable ? 'static' : 'none';

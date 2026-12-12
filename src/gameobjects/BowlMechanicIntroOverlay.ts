@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import { Game } from '@/core/Game';
 
 /**
  * bowl_common_modal_panel.png 九宫格边距（约 1328×646），避免整图非等比拉伸导致圆角/边框/角标水果变形。
@@ -195,9 +196,10 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     const W = this.widthLogic;
     const H = this.heightLogic;
 
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
     this.dim.clear();
     this.dim.beginFill(0x1a1510, 0.62);
-    this.dim.drawRect(0, 0, W, H);
+    this.dim.drawRect(-bleedX, 0, W + bleedX * 2, H);
     this.dim.endFill();
 
     /** 主面板最大宽度（逻辑像素）；略放大以免说明贴边或被 nine slice 内侧装饰裁切 */

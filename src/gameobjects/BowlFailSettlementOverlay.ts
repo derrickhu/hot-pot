@@ -1,5 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
+import { createFullBleedDim } from '@/utils/storybookModalBoards';
 
 export interface BowlFailSettlementOptions {
   /** 如「第2关」 */
@@ -41,12 +42,7 @@ export class BowlFailSettlementOverlay extends PIXI.Container {
     this.visible = false;
     this.eventMode = 'static';
 
-    this.maskGfx = new PIXI.Graphics();
-    this.maskGfx.beginFill(0x1a0f0a, 0.68);
-    this.maskGfx.drawRect(0, 0, w, h);
-    this.maskGfx.endFill();
-    this.maskGfx.eventMode = 'static';
-    this.maskGfx.on('pointertap', () => {});
+    this.maskGfx = createFullBleedDim(0.68, 0x1a0f0a, () => {});
     this.addChild(this.maskGfx);
 
     const pw = Math.min(500, Math.floor(w * 0.9));

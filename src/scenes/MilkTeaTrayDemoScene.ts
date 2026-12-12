@@ -898,7 +898,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     );
 
     const roleTag = levelDef.role === 'fiesta'
-      ? `★ ${levelDef.themeTitle} · 狂欢双倍小费`
+      ? `✦ ${levelDef.themeTitle} · 狂欢双倍小费`
       : levelDef.role === 'peak'
         ? `✦ ${levelDef.themeTitle} · 高峰挑战`
         : `✦ ${levelDef.themeTitle}`;
@@ -964,8 +964,8 @@ export class MilkTeaTrayDemoScene implements Scene {
     coinRow.position.set(0, 44);
     const coinIc = createCoinIcon(26);
     const rewardLabel = bonusPct > 0
-      ? `过关 +${totalCoins} 币（${synergy.starLevel}★果坊+${bonusPct}%）`
-      : `过关奖励 +${totalCoins} 金币（${synergy.starLevel}★${synergy.starTitle}）`;
+      ? `过关 +${totalCoins} 币（${synergy.starLevel}星果坊+${bonusPct}%）`
+      : `过关奖励 +${totalCoins} 金币（${synergy.starLevel}星${synergy.starTitle}）`;
     const rTxt = new PIXI.Text(rewardLabel, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 21,
@@ -1090,7 +1090,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     const tagBg = new PIXI.Graphics();
     const tagCol = isFiesta ? 0xe06818 : isPeak ? 0xb83e26 : 0x6c4222;
     const tagTxt = new PIXI.Text(
-      isFiesta ? `★ ${levelDef.themeTitle}` : isPeak ? `✦ ${levelDef.themeTitle}` : levelDef.themeTitle,
+      isFiesta ? `✦ ${levelDef.themeTitle}` : isPeak ? `✦ ${levelDef.themeTitle}` : levelDef.themeTitle,
       {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: 17,
@@ -3192,7 +3192,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     root.addChild(bg);
 
     const caption = isFiesta
-      ? `★ ${levelDef.themeTitle} · 双倍小费 ★`
+      ? `✦ ${levelDef.themeTitle} · 双倍小费 ✦`
       : isPeak
         ? `✦ Lv.${levelDef.level} · ${levelDef.themeTitle} ✦`
         : `Lv.${levelDef.level} · ${levelDef.themeTitle}`;

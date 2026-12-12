@@ -526,8 +526,8 @@ export class HomeScene implements Scene {
     const star = getFruitShopStarSummary();
     const bonusPct = Math.round(star.shopBonusRate * 100);
     const synergySuffix = bonusPct > 0
-      ? [{ text: ` · ${star.starLevel}★分红+${bonusPct}%`, color: 0xd95818 }]
-      : [{ text: ` · ${star.starLevel}★ ${star.title}`, color: 0xb8661d }];
+      ? [{ text: ` · ${star.starLevel}星分红+${bonusPct}%`, color: 0xd95818 }]
+      : [{ text: ` · ${star.starLevel}星 ${star.title}`, color: 0xb8661d }];
     this.updateModeEntryTag(
       this.milkTeaDemoEntryTag,
       [
@@ -1258,7 +1258,8 @@ export class HomeScene implements Scene {
       targetW + hitPadX * 2,
       halfH * 2 + hitPadY * 2,
     );
-    this.positionModeEntryTag(this.milkTeaDemoEntryTag, targetW, halfH, -6);
+    this.positionModeEntryTag(this.milkTeaDemoEntryTag, targetW, halfH, 12);
+    this.milkTeaDemoEntryTag.y = Math.round(-halfH + 10);
   }
 
   private positionModeEntryTag(tag: PIXI.Container, targetW: number, halfH: number, xInset: number): void {

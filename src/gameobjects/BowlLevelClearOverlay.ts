@@ -5,6 +5,14 @@ import { FRUIT_MAP, type FruitId } from '@/config/fruits';
 import type { BowlSkinUnlock } from '@/config/bowlSkins';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { createCoinIcon } from '@/gameobjects/CoinBar';
+import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
+import {
+  createFullBleedDim,
+  createStorybookRibbonBadge,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
 export interface BowlMasterClearInfo {
@@ -147,13 +155,9 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     this.visible = false;
     this.eventMode = 'static';
 
-    this.maskGfx = new PIXI.Graphics();
-    this.maskGfx.beginFill(0x231812, 0.62);
-    this.maskGfx.drawRect(0, 0, w, h);
-    this.maskGfx.endFill();
-    this.maskGfx.eventMode = 'static';
-    this.maskGfx.on('pointertap', () => {});
+    this.maskGfx = createFullBleedDim(0.62, 0x231812, () => {});
     this.addChild(this.maskGfx);
+    void preloadStorybookModalBoardsV2();
 
     this.panelRoot = new PIXI.Container();
     this.addChild(this.panelRoot);
@@ -999,7 +1003,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     } else {
       const entries: Array<
         | { type: 'fruit'; id: FruitId; label: string; textureKey: string }
-        | { type: 'skin'; kind: BowlSkinUnlock['kind']; label: string; textureKey: string }
+        | { type: 'skin'; kind: BowlSkinUnlock['kind']; skinKey: string; label: string; textureKey: string }
       > = [
         ...ids.map((id) => ({
           type: 'fruit' as const,
@@ -1010,37 +1014,54 @@ export class BowlLevelClearOverlay extends PIXI.Container {
         ...skinUnlocks.map((unlock) => ({
           type: 'skin' as const,
           kind: unlock.kind,
+          skinKey: unlock.key,
           label: unlock.label,
           textureKey: unlock.textureKey,
         })),
       ];
 
+      const cardTileTex = getStorybookModalV2Tex('cardNormal');
       entries.forEach((entry, i) => {
         const row = Math.floor(i / COLS);
         const ci = i % COLS;
         const card = new PIXI.Container();
         card.position.set(ci * (cellW + gridGap), row * (cellH + 10));
 
-        const sh = new PIXI.Graphics();
-        sh.beginFill(0x6d4350, 0.18);
-        sh.drawRoundedRect(3, 4, cellW, iconBoxH + 4, 14);
-        sh.endFill();
-        card.addChild(sh);
-
-        const bg = new PIXI.Graphics();
-        bg.lineStyle(3, 0xffffff, 1);
-        bg.beginFill(0xffe8f0);
-        bg.drawRoundedRect(0, 0, cellW, iconBoxH, 12);
-        bg.endFill();
-        bg.lineStyle(2, 0xf5b8cc, 0.9);
-        bg.drawRoundedRect(4, 4, cellW - 8, iconBoxH - 8, 8);
-        card.addChild(bg);
+        if (cardTileTex) {
+          const tileSp = new PIXI.Sprite(cardTileTex);
+          tileSp.anchor.set(0.5);
+          tileSp.width = cellW;
+          tileSp.height = iconBoxH;
+          tileSp.position.set(cellW / 2, iconBoxH / 2);
+          card.addChild(tileSp);
+        } else {
+          const bg = new PIXI.Graphics();
+          bg.lineStyle(3, 0xdcb98a, 1);
+          bg.beginFill(0xfffaf0);
+          bg.drawRoundedRect(0, 0, cellW, iconBoxH, 14);
+          bg.endFill();
+          card.addChild(bg);
+        }
 
         const tex = TextureCache.get(entry.textureKey);
-        if (tex) {
+        if (entry.type === 'skin') {
+          const maxS = Math.min(cellW, iconBoxH) * 0.78;
+          const preview = createBowlSkinPreviewNode(
+            entry.kind === 'soup' ? 'soup' : 'rim',
+            tex,
+            maxS,
+            entry.skinKey,
+          );
+          preview.position.set(cellW / 2, iconBoxH / 2 + 2);
+          card.addChild(preview);
+
+          const tagBadge = createStorybookRibbonBadge(entry.kind === 'soup' ? '汤底' : '新碗', 64, 24, 12);
+          tagBadge.position.set(34, 14);
+          card.addChild(tagBadge);
+        } else if (tex) {
           const sp = new PIXI.Sprite(tex);
           sp.anchor.set(0.5);
-          const maxS = Math.min(cellW, iconBoxH) * (entry.type === 'skin' ? 0.82 : 0.68);
+          const maxS = Math.min(cellW, iconBoxH) * 0.68;
           if (tex.width >= tex.height) {
             sp.width = maxS;
             sp.height = (tex.height / tex.width) * maxS;
@@ -1052,28 +1073,18 @@ export class BowlLevelClearOverlay extends PIXI.Container {
           card.addChild(sp);
         }
 
-        if (entry.type === 'skin') {
-          const tag = new PIXI.Graphics();
-          tag.beginFill(entry.kind === 'soup' ? 0xf39a39 : 0x68a8d8, 0.95);
-          tag.drawRoundedRect(8, 8, 54, 22, 11);
-          tag.endFill();
-          const tagText = new PIXI.Text(entry.kind === 'soup' ? '汤底' : '新碗', {
-            fontSize: 14,
-            fill: 0xffffff,
-            fontWeight: '800',
-          });
-          tagText.anchor.set(0.5);
-          tagText.position.set(35, 19);
-          card.addChild(tag, tagText);
-        }
-
         const lab = new PIXI.Text(entry.label, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
           fontSize: 16,
           fill: 0x5a2e20,
-          fontWeight: '800',
+          fontWeight: '900',
         });
         lab.anchor.set(0.5, 0);
-        lab.position.set(cellW / 2, iconBoxH + 6);
+        lab.resolution = 2;
+        if (lab.width > cellW + 4) {
+          lab.scale.set((cellW + 4) / lab.width);
+        }
+        lab.position.set(cellW / 2, iconBoxH + 5);
         card.addChild(lab);
 
         this.gridRoot.addChild(card);
@@ -1090,17 +1101,24 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       return;
     }
     this.rewardRoot.visible = true;
-    const barW = 396;
-    const barH = 54;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x8c5618, 0.16);
-    bg.drawRoundedRect(-barW / 2 + 2, 4, barW, barH, 27);
-    bg.endFill();
-    bg.lineStyle(3, 0xe8a838, 0.95);
-    bg.beginFill(0xfff6dc, 0.98);
-    bg.drawRoundedRect(-barW / 2, 0, barW, barH, 27);
-    bg.endFill();
-    this.rewardRoot.addChild(bg);
+    const barW = 408;
+    const barH = 58;
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = barW;
+      sp.height = barH;
+      sp.position.set(0, barH / 2);
+      this.rewardRoot.addChild(sp);
+    } else {
+      const bg = new PIXI.Graphics();
+      bg.lineStyle(3, 0xe8a838, 0.95);
+      bg.beginFill(0xfff6dc, 0.98);
+      bg.drawRoundedRect(-barW / 2, 0, barW, barH, 27);
+      bg.endFill();
+      this.rewardRoot.addChild(bg);
+    }
 
     const tagLabel = affixBonusCoins > 0 ? `大师赏金` : coinReward.isFirstClear ? '首通赏金' : '通关奖励';
     const affixNote = affixBonusCoins > 0 ? ` · 词条+${affixBonusCoins}` : '';
@@ -1142,19 +1160,24 @@ export class BowlLevelClearOverlay extends PIXI.Container {
 
     this.passRateRoot.visible = true;
     this.passRateBg.clear();
-    this.passRateBg.beginFill(0x7b4a2a, 0.16);
-    this.passRateBg.drawRoundedRect(-196, 5, 392, 88, 20);
-    this.passRateBg.endFill();
-    this.passRateBg.lineStyle(3, 0xe5b86c, 0.9);
-    this.passRateBg.beginFill(0xfff1d5, 0.96);
-    this.passRateBg.drawRoundedRect(-198, 0, 396, 86, 20);
-    this.passRateBg.endFill();
-    this.passRateBg.lineStyle(2, 0xffffff, 0.82);
-    this.passRateBg.drawRoundedRect(-188, 8, 376, 70, 14);
-    this.passRateBg.lineStyle(0);
-    this.passRateBg.beginFill(0xf7d89a, 0.35);
-    this.passRateBg.drawRoundedRect(-122, 7, 244, 23, 12);
-    this.passRateBg.endFill();
+    const oldStrip = this.passRateRoot.getChildByName('passRateStripSprite');
+    if (oldStrip) this.passRateRoot.removeChild(oldStrip);
+
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.name = 'passRateStripSprite';
+      sp.anchor.set(0.5);
+      sp.width = 408;
+      sp.height = 90;
+      sp.position.set(0, 45);
+      this.passRateRoot.addChildAt(sp, 0);
+    } else {
+      this.passRateBg.lineStyle(3, 0xe5b86c, 0.9);
+      this.passRateBg.beginFill(0xfff1d5, 0.96);
+      this.passRateBg.drawRoundedRect(-198, 0, 396, 86, 20);
+      this.passRateBg.endFill();
+    }
 
     const isRareClear = passRate.clear_users < 10;
     if (isRareClear) {

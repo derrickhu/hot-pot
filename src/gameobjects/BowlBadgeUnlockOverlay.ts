@@ -3,6 +3,7 @@ import { AudioManager } from '@/core/AudioManager';
 import type { BowlBadgeDef } from '@/config/bowlBadges';
 import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
 import { toolLabel, type ToolKind } from '@/game/ToolInventory';
+import { createFullBleedDim } from '@/utils/storybookModalBoards';
 
 const BADGE_ICON_SIZE = 252;
 const BADGE_CENTER_X = 0;
@@ -64,11 +65,7 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     this.visible = false;
     this.eventMode = 'static';
 
-    this.maskGfx = new PIXI.Graphics();
-    this.maskGfx.beginFill(0x050505, 0.72);
-    this.maskGfx.drawRect(0, 0, w, h);
-    this.maskGfx.endFill();
-    this.maskGfx.eventMode = 'static';
+    this.maskGfx = createFullBleedDim(0.72, 0x050505);
     this.addChild(this.maskGfx);
 
     this.panelRoot = new PIXI.Container();

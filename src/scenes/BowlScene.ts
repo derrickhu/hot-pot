@@ -78,6 +78,12 @@ import {
   loadBowlBadgesSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import { TextureCache } from '@/utils/TextureCache';
+import {
+  createFullBleedDim,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { PublishHub } from '@/core/PublishHub';
 import { createBadgeShareCard } from '@/utils/badgeShareCard';
 import {
@@ -759,20 +765,22 @@ export class BowlScene implements Scene {
   private readonly toolHelpFreeBtn = new PIXI.Sprite();
   private readonly toolHelpCoinBtn = new PIXI.Container();
   private readonly toolHelpCoinText = new PIXI.Text('', {
-    fontSize: 28,
-    fill: 0x6b3510,
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 25,
+    fill: 0xfffef8,
     fontWeight: '900',
-    stroke: 0xfff8df,
-    strokeThickness: 4,
+    stroke: 0x7a3408,
+    strokeThickness: 5,
     lineJoin: 'round',
   });
   private readonly toolHelpInventoryBtn = new PIXI.Container();
   private readonly toolHelpInventoryText = new PIXI.Text('', {
-    fontSize: 36,
-    fill: 0x2e5262,
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 30,
+    fill: 0xfffef8,
     fontWeight: '900',
-    stroke: 0xeaf8ff,
-    strokeThickness: 4,
+    stroke: 0x154f85,
+    strokeThickness: 5.5,
     lineJoin: 'round',
   });
   /** 仅在 Shuffle 面板叠加的「冻果可解冻」补充说明（图片面板已烘焙文案，这里小字补丁） */
@@ -845,6 +853,7 @@ export class BowlScene implements Scene {
 
   onEnter(): void {
     warmupRewardedAd();
+    void preloadStorybookModalBoardsV2();
     this.syncGmButtonVisibility();
     if (!this.loaded) {
       this.ensureTexturesPreloaded()
@@ -2441,13 +2450,7 @@ export class BowlScene implements Scene {
   private buildToolHelpOverlay(): void {
     const W = Game.logicWidth;
     const H = Game.logicHeight;
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x1a1510, 0.58);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    dim.cursor = 'pointer';
-    dim.on('pointertap', () => {
+    const dim = createFullBleedDim(0.58, 0x1a1510, () => {
       AudioManager.playButtonSound();
       this.hideToolHelpPanel();
     });
@@ -2637,41 +2640,51 @@ export class BowlScene implements Scene {
 
   private redrawInventoryUseButtonBg(w: number, h: number): void {
     const bg = this.toolHelpInventoryBtn.getChildByName('inventoryUseButtonBg') as PIXI.Graphics | null;
-    if (!bg) {
+    const oldSp = this.toolHelpInventoryBtn.getChildByName('inventoryUseButtonSprite');
+    if (oldSp) this.toolHelpInventoryBtn.removeChild(oldSp);
+    if (bg) bg.clear();
+
+    const blueTex = getStorybookModalV2Tex('ctaBlue');
+    if (blueTex) {
+      const sp = new PIXI.Sprite(blueTex);
+      sp.name = 'inventoryUseButtonSprite';
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      this.toolHelpInventoryBtn.addChildAt(sp, 0);
+      this.toolHelpInventoryText.position.set(0, -3);
       return;
     }
+    if (!bg) return;
     const r = h / 2;
-    bg.clear();
-    bg.beginFill(0x5caed0, 0.28);
-    bg.drawRoundedRect(-w / 2 + 4, -h / 2 + 6, w, h, r);
-    bg.endFill();
-    bg.lineStyle(5, 0x2c5970, 1);
-    bg.beginFill(0xc9efff, 1);
+    bg.lineStyle(5, 0x154f85, 1);
+    bg.beginFill(0x36a4f0, 1);
     bg.drawRoundedRect(-w / 2, -h / 2, w, h, r);
-    bg.endFill();
-    bg.lineStyle(2, 0xffffff, 0.65);
-    bg.beginFill(0xeaf8ff, 0.75);
-    bg.drawRoundedRect(-w / 2 + 12, -h / 2 + 10, w - 24, h * 0.42, h * 0.21);
     bg.endFill();
   }
 
   private redrawCoinUseButtonBg(w: number, h: number): void {
     const bg = this.toolHelpCoinBtn.getChildByName('coinUseButtonBg') as PIXI.Graphics | null;
-    if (!bg) {
+    const oldSp = this.toolHelpCoinBtn.getChildByName('coinUseButtonSprite');
+    if (oldSp) this.toolHelpCoinBtn.removeChild(oldSp);
+    if (bg) bg.clear();
+
+    const orangeTex = getStorybookModalV2Tex('ctaOrange');
+    if (orangeTex) {
+      const sp = new PIXI.Sprite(orangeTex);
+      sp.name = 'coinUseButtonSprite';
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      this.toolHelpCoinBtn.addChildAt(sp, 0);
+      this.toolHelpCoinText.position.set(0, -2);
       return;
     }
+    if (!bg) return;
     const r = h / 2;
-    bg.clear();
-    bg.beginFill(0x7a4212, 0.28);
-    bg.drawRoundedRect(-w / 2 + 3, -h / 2 + 5, w, h, r);
-    bg.endFill();
-    bg.lineStyle(4, 0x9c5518, 1);
-    bg.beginFill(0xffcf5c, 1);
+    bg.lineStyle(4, 0x7a3408, 1);
+    bg.beginFill(0xf78c20, 1);
     bg.drawRoundedRect(-w / 2, -h / 2, w, h, r);
-    bg.endFill();
-    bg.lineStyle(2, 0xffffff, 0.62);
-    bg.beginFill(0xfff1b0, 0.68);
-    bg.drawRoundedRect(-w / 2 + 10, -h / 2 + 6, w - 20, h * 0.4, h * 0.2);
     bg.endFill();
   }
 

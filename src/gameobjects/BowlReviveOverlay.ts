@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import { createFullBleedDim } from '@/utils/storybookModalBoards';
 
 export const BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY = 'bowl_fail_revive_panel';
 export const BOWL_FAIL_REVIVE_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_fail_revive_panel.png`;
@@ -37,12 +38,7 @@ export class BowlReviveOverlay extends PIXI.Container {
     this.visible = false;
     this.eventMode = 'static';
 
-    this.maskGfx = new PIXI.Graphics();
-    this.maskGfx.beginFill(0x000000, 0.55);
-    this.maskGfx.drawRect(0, 0, w, h);
-    this.maskGfx.endFill();
-    this.maskGfx.eventMode = 'static';
-    this.maskGfx.on('pointertap', () => {});
+    this.maskGfx = createFullBleedDim(0.55, 0x000000, () => {});
     this.addChild(this.maskGfx);
 
     this.panelRoot = new PIXI.Container();
