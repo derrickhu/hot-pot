@@ -46,6 +46,7 @@ import { showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
 import { preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
 import { AccountDiagnosticOverlay } from '@/gameobjects/AccountDiagnosticOverlay';
+import { CrossPromoOverlay } from '@/gameobjects/CrossPromoOverlay';
 import { DailyActivityOverlay } from '@/gameobjects/DailyActivityOverlay';
 import { GameClubWelfareOverlay } from '@/gameobjects/GameClubWelfareOverlay';
 import { GmToolsOverlay } from '@/gameobjects/GmToolsOverlay';
@@ -53,6 +54,10 @@ import { SettingsPauseOverlay } from '@/gameobjects/SettingsPauseOverlay';
 import { PublishHub } from '@/core/PublishHub';
 import { setNextCatalogInitialTab } from '@/scenes/CatalogScene';
 import { openLeaderboard } from '@/scenes/LeaderboardScene';
+import {
+  MatrixCrossPromoService,
+  type MatrixCrossPromoRule,
+} from '@/services/MatrixCrossPromoService';
 import { RANK_BOARD_BOWL } from '@/services/RankService';
 import { warmupFriendRankContext } from '@/utils/friendRanking';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
@@ -138,6 +143,23 @@ function destroyContainerChildren(container: PIXI.Container): void {
   }
 }
 
+function drawFivePointStar(
+  g: PIXI.Graphics,
+  cx: number,
+  cy: number,
+  outerRadius: number,
+  innerRadius: number,
+): void {
+  const step = Math.PI / 5;
+  const pts: number[] = [];
+  for (let i = 0; i < 10; i += 1) {
+    const r = i % 2 === 0 ? outerRadius : innerRadius;
+    const angle = -Math.PI / 2 + i * step;
+    pts.push(cx + Math.cos(angle) * r, cy + Math.sin(angle) * r);
+  }
+  g.drawPolygon(pts);
+}
+
 /**
  * 方案 B 旗舰夏日果坊主城首页：
  * - L1 绝对视觉王者（黄金拇指区）：超大立体翡翠绿扫光呼吸主 CTA「开始闯关 · 第N关」；
@@ -155,6 +177,7 @@ export class HomeScene implements Scene {
   private readonly homeMilestoneGiftPanel: HomeMilestoneGiftPanel;
   private readonly milestoneGiftRewardOverlay: MilestoneGiftRewardOverlay;
   private readonly dailyActivityOverlay: DailyActivityOverlay;
+  private readonly crossPromoOverlay: CrossPromoOverlay;
 
   private readonly bgLayer = new PIXI.Container();
   private readonly ambientLayer = new PIXI.Container();
@@ -181,6 +204,13 @@ export class HomeScene implements Scene {
   private readonly dailyActivityGlow = new PIXI.Container();
   private readonly dailyActivityIconRoot = new PIXI.Container();
   private readonly dailyActivityBadgeDot = new PIXI.Container();
+
+  /** 工作室远端热更互推浮窗入口（仅当 GameOS 返回生效规则且满足关卡门槛时展示） */
+  private readonly crossPromoEntryRoot = new PIXI.Container();
+  private readonly crossPromoEntryContent = new PIXI.Container();
+  private activeCrossPromoRule: MatrixCrossPromoRule | null = null;
+  private lastCrossPromoEntrySignature = '';
+  private currentWingY = 558;
 
   /** 3 张精致立体副玩法手绘招牌卡（每日限定 / 果切挑战 / 果茶店） */
   private readonly dailyCard: SideModeCardRefs;
@@ -302,10 +332,12 @@ export class HomeScene implements Scene {
         }
       },
     });
+    this.crossPromoOverlay = new CrossPromoOverlay(Game.logicWidth, Game.logicHeight);
 
     this.heroStage = new HomeHeroStage({
       onOpenWardrobe: () => {
         this.gameClubWelfareOverlay.close();
+        this.crossPromoOverlay.close();
         setNextCatalogInitialTab('skin');
         SceneManager.switchTo('catalog');
       },
@@ -366,6 +398,12 @@ export class HomeScene implements Scene {
   onEnter(): void {
     this.refreshHomeProgressViews();
     this.syncGmHomeEntry();
+    MatrixCrossPromoService.refresh(() => {
+      if (!this.container.parent || this.container.destroyed) {
+        return;
+      }
+      this.refreshCrossPromoEntry();
+    });
     const migratedNotice = consumeLegacyTicketMigrationNotice();
     if (migratedNotice && typeof wx !== 'undefined') {
       wx.showToast?.({ title: migratedNotice, icon: 'none', duration: 2600 });
@@ -386,6 +424,7 @@ export class HomeScene implements Scene {
         shouldAutoPopupDailyActivityToday()
         && !this.homeMilestoneGiftPanel.root.visible
         && !this.settingsOverlay.visible
+        && !this.crossPromoOverlay.visible
       ) {
         markDailyActivityAutoPoppedToday();
         this.openDailyActivityModal();
@@ -403,10 +442,21 @@ export class HomeScene implements Scene {
     this.gameClubWelfareOverlay.close();
     this.diagnosticOverlay.close();
     this.gmToolsOverlay.close();
+    this.crossPromoOverlay.close();
     this.homeMilestoneGiftPanel.hide();
     this.milestoneGiftRewardOverlay.hide();
     this.dailyActivityOverlay.close();
     this.clearAllHomeTimers();
+  }
+
+  destroy(): void {
+    this.onExit();
+    if (!this.crossPromoOverlay.destroyed) {
+      this.crossPromoOverlay.destroy({ children: true });
+    }
+    if (!this.container.destroyed) {
+      this.container.destroy({ children: true });
+    }
   }
 
   /** 统一活态主循环：小熊呼吸 + 碗内鲜果水波 + 阳光浮尘 + 主 CTA 周期扫光与微呼吸 + 礼包跳动 */
@@ -492,6 +542,7 @@ export class HomeScene implements Scene {
     this.homeLogoRoot.zIndex = 7;
     this.levelMilestoneGiftRoot.zIndex = 8;
     this.dailyActivityRoot.zIndex = 8;
+    this.crossPromoEntryRoot.zIndex = 8;
 
     this.dailyCard.root.zIndex = 10;
     this.sliceCard.root.zIndex = 10;
@@ -515,6 +566,7 @@ export class HomeScene implements Scene {
     this.milestoneGiftRewardOverlay.root.zIndex = 20000;
     this.settingsOverlay.zIndex = 20050;
     this.gameClubWelfareOverlay.zIndex = 20050;
+    this.crossPromoOverlay.zIndex = 20080;
     this.diagnosticOverlay.zIndex = 20150;
     this.gmToolsOverlay.zIndex = 20160;
 
@@ -540,9 +592,10 @@ export class HomeScene implements Scene {
       void this.enterGachaWithLoading();
     });
 
-    // 左右双翼：免费礼包 & 签到任务
+    // 左右双翼：免费礼包 & 签到任务 & 远端互推浮窗
     this.buildLevelMilestoneGiftEntry();
     this.buildDailyActivityEntry();
+    this.buildCrossPromoEntry();
 
     // L1 黄金拇指区超大翡翠绿主行动 CTA
     this.buildHeroPlayCta();
@@ -560,6 +613,7 @@ export class HomeScene implements Scene {
       this.homeLogoRoot,
       this.levelMilestoneGiftRoot,
       this.dailyActivityRoot,
+      this.crossPromoEntryRoot,
       this.dailyCard.root,
       this.sliceCard.root,
       this.teaCard.root,
@@ -577,6 +631,7 @@ export class HomeScene implements Scene {
       this.milestoneGiftRewardOverlay.root,
       this.settingsOverlay,
       this.gameClubWelfareOverlay,
+      this.crossPromoOverlay,
       this.diagnosticOverlay,
       this.gmToolsOverlay,
     );
@@ -748,8 +803,10 @@ export class HomeScene implements Scene {
 
     // 4. 左右对称双翼挂件（内收至安全窗棂内侧，两侧均留足 >= 18px 呼吸边距）
     const wingY = Math.round(windowSillY - bearH * 0.62);
+    this.currentWingY = wingY;
     this.levelMilestoneGiftRoot.position.set(88, wingY);
     this.dailyActivityRoot.position.set(W - 88, wingY);
+    this.layoutCrossPromoEntry();
 
     // 5. 底部 5 格手绘导航底栏（先定底锚，再由底向上精密排布主 CTA 与 3 副玩法卡！）
     const footerH = isCompact ? 132 : 142;
@@ -1057,6 +1114,7 @@ export class HomeScene implements Scene {
     this.refreshLevelMilestoneGiftEntry();
     this.refreshDailyActivityEntry();
     this.refreshCatalogRedDot();
+    this.refreshCrossPromoEntry();
     this.heroStage.refreshVisuals();
   }
 
@@ -1136,6 +1194,10 @@ export class HomeScene implements Scene {
     return Math.max(1, getMaxUnlockedBowlLevelIndex() + 1, getMaxUnlockedBowlBadgeLevelNumber());
   }
 
+  private getClearedBowlStageCount(): number {
+    return Math.max(0, getMaxUnlockedBowlBadgeLevelNumber(), getMaxUnlockedBowlLevelIndex());
+  }
+
   private isDailyLimitedModeUnlocked(): boolean {
     if (this.highestReachedBowlLevel() >= UNLOCK_LEVEL_DAILY_LIMITED) return true;
     const reward = PersistService.readJSON<{ claimedRecipeDateByTheme?: Record<string, string> }>(
@@ -1213,6 +1275,7 @@ export class HomeScene implements Scene {
     if (!gift) {
       this.levelMilestoneGiftRoot.visible = false;
       this.giftPulseActive = false;
+      this.layoutCrossPromoEntry();
       return;
     }
     this.levelMilestoneGiftRoot.visible = true;
@@ -1223,6 +1286,7 @@ export class HomeScene implements Scene {
     this.levelMilestoneGiftGlow.addChild(
       createSoftWarmAuraSprite(claimable ? 148 : 126, 0xffe478, claimable ? 0.78 : 0.48),
     );
+    this.layoutCrossPromoEntry();
   }
 
   private buildDailyActivityEntry(): void {
@@ -1296,6 +1360,127 @@ export class HomeScene implements Scene {
     return c;
   }
 
+  // ==================== 工作室远端热更互推浮窗入口 ====================
+
+  private buildCrossPromoEntry(): void {
+    this.crossPromoEntryRoot.visible = false;
+    this.crossPromoEntryRoot.eventMode = 'none';
+    this.crossPromoEntryRoot.cursor = 'pointer';
+    this.crossPromoEntryRoot.hitArea = new PIXI.Rectangle(-48, -46, 96, 108);
+    this.crossPromoEntryRoot.addChild(this.crossPromoEntryContent);
+    attachStorybookPressScale(this.crossPromoEntryRoot, 1);
+    this.crossPromoEntryRoot.on('pointertap', (event) => {
+      event.stopPropagation();
+      const rule = this.activeCrossPromoRule;
+      if (!rule) return;
+      AudioManager.playButtonSound();
+      this.openCrossPromoModal(rule);
+    });
+  }
+
+  private layoutCrossPromoEntry(): void {
+    // 免费礼包隐藏时稳落左翼对称位；免费礼包可见时自动排在其上方 142px，远离顶栏/GM/Logo/胶囊/签到任务
+    const y = this.levelMilestoneGiftRoot.visible
+      ? Math.round(this.currentWingY - 142)
+      : this.currentWingY;
+    this.crossPromoEntryRoot.position.set(88, y);
+  }
+
+  private refreshCrossPromoEntry(): void {
+    const rule = MatrixCrossPromoService.pickActiveRule(this.getClearedBowlStageCount());
+    this.activeCrossPromoRule = rule;
+    if (!rule) {
+      this.crossPromoEntryRoot.visible = false;
+      this.crossPromoEntryRoot.eventMode = 'none';
+      this.lastCrossPromoEntrySignature = '';
+      if (this.crossPromoOverlay.visible) {
+        this.crossPromoOverlay.close();
+      }
+      return;
+    }
+
+    MatrixCrossPromoService.markExposed(rule);
+    const shortLabel = (rule.badge_text || '同厂新作').slice(0, 4);
+    const cornerText = rule.gift_code ? '礼' : '荐';
+    const signature = `${rule.rule_id}|${rule.target_game_key}|${shortLabel}|${cornerText}`;
+
+    if (signature !== this.lastCrossPromoEntrySignature) {
+      this.lastCrossPromoEntrySignature = signature;
+      destroyContainerChildren(this.crossPromoEntryContent);
+
+      const aura = createSoftWarmAuraSprite(118, 0xffe478, 0.58);
+      this.crossPromoEntryContent.addChild(aura);
+
+      const badge = new PIXI.Graphics();
+      badge.beginFill(0x4a230e, 0.24);
+      badge.drawRoundedRect(-34, -30, 68, 66, 20);
+      badge.endFill();
+      badge.beginFill(0xfff6df, 1);
+      badge.lineStyle(4, 0x522d18, 1);
+      badge.drawRoundedRect(-34, -34, 68, 66, 20);
+      badge.endFill();
+      badge.lineStyle(0);
+      badge.beginFill(0xff8e24, 1);
+      badge.drawRoundedRect(-28, -28, 56, 54, 15);
+      badge.endFill();
+      badge.beginFill(0xffcf70, 0.62);
+      badge.drawRoundedRect(-21, -24, 42, 12, 6);
+      badge.endFill();
+      badge.lineStyle(2.5, 0x7c3610, 1);
+      badge.beginFill(0xfff3b2, 1);
+      drawFivePointStar(badge, 0, -1, 17, 7.5);
+      badge.endFill();
+      this.crossPromoEntryContent.addChild(badge);
+
+      const cornerTag = new PIXI.Container();
+      cornerTag.position.set(27, -28);
+      const cornerBg = new PIXI.Graphics();
+      cornerBg.beginFill(0xeb4c3b, 1);
+      cornerBg.lineStyle(3, 0xfff8eb, 1);
+      cornerBg.drawCircle(0, 0, 13);
+      cornerBg.endFill();
+      const cornerLabel = new PIXI.Text(cornerText, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15,
+        fill: 0xffffff,
+        fontWeight: '900',
+      });
+      cornerLabel.anchor.set(0.5);
+      cornerLabel.resolution = 2;
+      cornerTag.addChild(cornerBg, cornerLabel);
+      this.crossPromoEntryContent.addChild(cornerTag);
+
+      const hint = new PIXI.Text(shortLabel, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 17,
+        fill: 0xfff8df,
+        fontWeight: '900',
+        stroke: 0x5c2912,
+        strokeThickness: 5,
+        lineJoin: 'round',
+      });
+      hint.anchor.set(0.5, 0);
+      hint.position.set(0, 36);
+      hint.resolution = 2;
+      if (hint.width > 92) {
+        hint.scale.set(92 / hint.width);
+      }
+      this.crossPromoEntryContent.addChild(hint);
+    }
+
+    this.crossPromoEntryRoot.visible = true;
+    this.crossPromoEntryRoot.eventMode = 'static';
+    this.layoutCrossPromoEntry();
+  }
+
+  private openCrossPromoModal(rule: MatrixCrossPromoRule): void {
+    this.gameClubWelfareOverlay.close();
+    this.dailyActivityOverlay.close();
+    this.homeMilestoneGiftPanel.hide();
+    this.settingsOverlay.visible = false;
+    this.crossPromoOverlay.open(rule);
+  }
+
   // ==================== 底部 5 格手绘底栏 ====================
 
   private buildFooterNavSlots(): void {
@@ -1328,6 +1513,7 @@ export class HomeScene implements Scene {
       AudioManager.playButtonSound();
       this.trackHomeFeatureOpen('leaderboard');
       this.gameClubWelfareOverlay.close();
+      this.crossPromoOverlay.close();
       openLeaderboard(RANK_BOARD_BOWL);
     });
 
@@ -1348,6 +1534,7 @@ export class HomeScene implements Scene {
     this.welfareEntryRoot.on('pointertap', () => {
       AudioManager.playButtonSound();
       this.trackHomeFeatureOpen('welfare');
+      this.crossPromoOverlay.close();
       this.gameClubWelfareOverlay.open();
     });
 
@@ -1359,6 +1546,7 @@ export class HomeScene implements Scene {
       AudioManager.playButtonSound();
       this.trackHomeFeatureOpen('settings');
       this.gameClubWelfareOverlay.close();
+      this.crossPromoOverlay.close();
       this.settingsOverlay.openHomeSettings();
     });
   }
@@ -1466,6 +1654,7 @@ export class HomeScene implements Scene {
         if (!PublishHub.isGmAllowed()) return;
         AudioManager.playButtonSound();
         this.gameClubWelfareOverlay.close();
+        this.crossPromoOverlay.close();
         this.gmToolsOverlay.open();
       });
     }
@@ -1481,6 +1670,7 @@ export class HomeScene implements Scene {
 
   private openDailyActivityModal(): void {
     this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     this.dailyActivityOverlay.open();
     void preloadGachaRewardIconTextures()
       .then(() => {
@@ -1497,6 +1687,8 @@ export class HomeScene implements Scene {
   }
 
   private openHomeMilestoneGiftPanel(gift: LevelMilestoneGiftDef): void {
+    this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     const { current, max } = getLevelMilestoneGiftAdProgress(gift);
     analytics.track('home_milestone_gift_open', {
       gift_id: gift.id,
@@ -1576,6 +1768,7 @@ export class HomeScene implements Scene {
     if (this.enteringBowl) return;
     this.enteringBowl = true;
     this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
     Game.stage.addChild(loadingOverlay.container);
     try {
@@ -1607,6 +1800,7 @@ export class HomeScene implements Scene {
     if (this.enteringFruitSlice) return;
     this.enteringFruitSlice = true;
     this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
     Game.stage.addChild(loadingOverlay.container);
     try {
@@ -1642,6 +1836,7 @@ export class HomeScene implements Scene {
     if (this.enteringDailyLimited) return;
     this.enteringDailyLimited = true;
     this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
     Game.stage.addChild(loadingOverlay.container);
     try {
@@ -1680,6 +1875,7 @@ export class HomeScene implements Scene {
     if (this.enteringMilkTeaDemo) return;
     this.enteringMilkTeaDemo = true;
     this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
     Game.stage.addChild(loadingOverlay.container);
     try {
@@ -1710,6 +1906,7 @@ export class HomeScene implements Scene {
     if (this.enteringGacha) return;
     this.enteringGacha = true;
     this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
     const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
     Game.stage.addChild(loadingOverlay.container);
     try {

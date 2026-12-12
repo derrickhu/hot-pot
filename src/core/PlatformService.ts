@@ -165,6 +165,73 @@ class PlatformServiceClass {
     }
   }
 
+  setClipboard(text: string): void {
+    if (!text) return;
+    try {
+      if (typeof this.api?.setClipboardData === 'function') {
+        this.api.setClipboardData({ data: text });
+        return;
+      }
+    } catch {
+      // Clipboard write is best-effort.
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(text);
+      }
+    } catch {
+      // Graceful no-op outside supported clipboard environments.
+    }
+  }
+
+  showToast(title: string, icon: 'none' | 'success' | 'error' = 'none', duration = 2000): void {
+    if (!title) return;
+    try {
+      if (typeof this.api?.showToast === 'function') {
+        this.api.showToast({ title, icon, duration });
+      }
+    } catch {
+      // Toast display is best-effort.
+    }
+  }
+
+  /**
+   * 跨小游戏直跳（必须在 pointertap 同步调用栈内直接调用，严禁前置 await）。
+   * 仅微信小游戏生效；非微信环境静默回调 onFail('unsupported_env')。
+   */
+  navigateToMiniProgram(opts: {
+    appId: string;
+    path?: string;
+    envVersion?: 'release' | 'trial' | 'develop';
+    onSuccess?: () => void;
+    onFail?: (errMsg: string) => void;
+  }): void {
+    const appId = String(opts.appId || '').trim();
+    if (!appId) {
+      opts.onFail?.('empty_appid');
+      return;
+    }
+    if (this.isWechat && typeof this.api?.navigateToMiniProgram === 'function') {
+      try {
+        this.api.navigateToMiniProgram({
+          appId,
+          path: opts.path || '',
+          envVersion: opts.envVersion || 'release',
+          success: () => opts.onSuccess?.(),
+          fail: (err: any) => {
+            const msg = String(err?.errMsg || err?.message || 'fail');
+            opts.onFail?.(msg);
+          },
+        });
+        return;
+      } catch (error: any) {
+        opts.onFail?.(String(error?.message || error || 'exception'));
+        return;
+      }
+    }
+    opts.onFail?.('unsupported_env');
+  }
+
   private requestViaMiniApi(
     url: string,
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',

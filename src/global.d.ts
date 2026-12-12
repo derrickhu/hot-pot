@@ -87,6 +87,22 @@ declare const wx: {
     complete?: (res: unknown) => void;
   }) => void;
   showToast?: (options: { title: string; icon?: string; duration?: number; mask?: boolean }) => void;
+  setClipboardData?: (options: {
+    data: string;
+    success?: () => void;
+    fail?: (err: unknown) => void;
+    complete?: () => void;
+  }) => void;
+  navigateToMiniProgram?: (options: {
+    appId: string;
+    path?: string;
+    extraData?: Record<string, unknown>;
+    envVersion?: 'release' | 'trial' | 'develop';
+    shortLink?: string;
+    success?: () => void;
+    fail?: (err: { errMsg?: string; message?: string }) => void;
+    complete?: () => void;
+  }) => void;
   vibrateShort?: (options?: { type?: 'light' | 'medium' | 'heavy'; success?: () => void; fail?: (err: unknown) => void; complete?: () => void }) => void;
   createRewardedVideoAd?: (options: { adUnitId: string; multiton?: boolean }) => {
     load: () => Promise<void>;
