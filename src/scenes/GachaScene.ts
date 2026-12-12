@@ -82,6 +82,7 @@ import {
   createStorybookCloseButton,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
+import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
 import { TextureCache } from '@/utils/TextureCache';
 import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
 
@@ -93,12 +94,6 @@ const GACHA_MACHINE_FRONT_V3_KEY = 'gacha_v3_machine_front';
 const GACHA_MACHINE_FRONT_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_machine_front_trim_v3.png`;
 const GACHA_LEVER_V2_KEY = 'gacha_v2_lever';
 const GACHA_LEVER_V2_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_lever_v2.png`;
-const GACHA_CARD_R_V3_KEY = 'gacha_v3_card_r';
-const GACHA_CARD_R_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/card_r_v3.png`;
-const GACHA_CARD_SR_V3_KEY = 'gacha_v3_card_sr';
-const GACHA_CARD_SR_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/card_sr_v3.png`;
-const GACHA_CARD_SSR_V3_KEY = 'gacha_v3_card_ssr';
-const GACHA_CARD_SSR_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/card_ssr_v3.png`;
 const GACHA_RIBBON_V3_KEY = 'gacha_v3_ribbon';
 const GACHA_RIBBON_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_ribbon_v3.png`;
 const GACHA_BACK_BTN_KEY = 'gacha_back_btn';
@@ -136,7 +131,6 @@ interface RarityTheme {
   readonly glow: number;
   readonly textColor: number;
   readonly strokeColor: number;
-  readonly cardKey: string;
   readonly capsuleKey: string;
 }
 
@@ -146,7 +140,6 @@ const RARITY_THEMES: Record<GachaRarity, RarityTheme> = {
     glow: 0x62e88a,
     textColor: 0x1e6b38,
     strokeColor: 0xfffef8,
-    cardKey: GACHA_CARD_R_V3_KEY,
     capsuleKey: GACHA_CAPSULE_R_ICON_KEY,
   },
   SR: {
@@ -154,7 +147,6 @@ const RARITY_THEMES: Record<GachaRarity, RarityTheme> = {
     glow: 0xc280ff,
     textColor: 0x5b21a8,
     strokeColor: 0xfff8ff,
-    cardKey: GACHA_CARD_SR_V3_KEY,
     capsuleKey: GACHA_CAPSULE_SR_ICON_KEY,
   },
   SSR: {
@@ -162,7 +154,6 @@ const RARITY_THEMES: Record<GachaRarity, RarityTheme> = {
     glow: 0xffd84a,
     textColor: 0x8a3a08,
     strokeColor: 0xfff8d8,
-    cardKey: GACHA_CARD_SSR_V3_KEY,
     capsuleKey: GACHA_CAPSULE_SSR_ICON_KEY,
   },
 };
@@ -260,9 +251,6 @@ export class GachaScene implements Scene {
       TextureCache.load(GACHA_MACHINE_V2_KEY, GACHA_MACHINE_V2_PATH),
       TextureCache.load(GACHA_MACHINE_FRONT_V3_KEY, GACHA_MACHINE_FRONT_V3_PATH),
       TextureCache.load(GACHA_LEVER_V2_KEY, GACHA_LEVER_V2_PATH),
-      TextureCache.load(GACHA_CARD_R_V3_KEY, GACHA_CARD_R_V3_PATH),
-      TextureCache.load(GACHA_CARD_SR_V3_KEY, GACHA_CARD_SR_V3_PATH),
-      TextureCache.load(GACHA_CARD_SSR_V3_KEY, GACHA_CARD_SSR_V3_PATH),
       TextureCache.load(GACHA_RIBBON_V3_KEY, GACHA_RIBBON_V3_PATH),
       TextureCache.load(GACHA_BACK_BTN_KEY, GACHA_BACK_BTN_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
@@ -1551,10 +1539,10 @@ export class GachaScene implements Scene {
     tallyBar.position.set(W / 2, ribbonY + (isCompact ? 78 : 88));
     this.ceremonyLayer.addChild(tallyBar);
 
-    // 4. 手绘雕花品阶卡阵列（3D 水平翻牌 + 爆星粒子！）
+    // 4. 零卡片底牌 · 纯光晕悬浮赏品阵列（直接炸裂浮现超大实体物品！）
     const positions = this.computeStageCardPositions(isTenPull);
-    const cardW = isTenPull ? 136 : 300;
-    const cardH = isTenPull ? (isCompact ? 196 : 216) : 420;
+    const cardW = isTenPull ? 136 : 320;
+    const cardH = isTenPull ? (isCompact ? 196 : 216) : 380;
     const flipEntries: Array<{ card: PIXI.Container; drop: GachaResolvedDrop; x: number; y: number; delay: number; burstDone: boolean }> = [];
 
     drops.slice(0, isTenPull ? 10 : 1).forEach((drop, idx) => {
@@ -1562,7 +1550,7 @@ export class GachaScene implements Scene {
       const card = this.createIllustratedDropCard(drop, cardW, cardH, isTenPull);
       card.position.set(pos.x, pos.y);
       if (!instantFlip) {
-        card.scale.set(0.02, 0.86);
+        card.scale.set(0.12);
         card.alpha = 0;
       }
       this.ceremonyLayer.addChild(card);
@@ -1658,11 +1646,10 @@ export class GachaScene implements Scene {
           if (ft < dur) {
             const p = ft / dur;
             const ease = 1 - Math.pow(1 - p, 3);
-            // 3D 水平翻牌过冲弹出！
-            const sx = p < 0.7 ? ease * 1.12 : 1.12 - ((p - 0.7) / 0.3) * 0.12;
-            const sy = 0.86 + 0.14 * ease;
+            // 彩蛋炸开后的弹跳绽放过冲弹出！
+            const sc = p < 0.7 ? 0.12 + ease * 1.04 : 1.16 - ((p - 0.7) / 0.3) * 0.16;
             entry.card.alpha = Math.min(1, p * 3.5);
-            entry.card.scale.set(sx, sy);
+            entry.card.scale.set(sc);
           } else {
             entry.card.alpha = 1;
             const breathe = entry.drop.rarity === 'SSR' ? 1.03 + Math.sin(elapsed * 4.2) * 0.025 : 1;
@@ -1748,8 +1735,9 @@ export class GachaScene implements Scene {
   }
 
   /**
-   * 100% 手绘雕花品阶卡（card_r_v3 / card_sr_v3 / card_ssr_v3）：
-   * - 零代码白框、零冗余文字，只放超大赏品图 + 极简雕刻数字/角标 + 附赠微图标！
+   * 零卡片底牌 · 纯光晕悬浮赏品单元：
+   * - 直接在深邃星幕上呈现超大实体物品 + 柔和品阶光晕（R 翡翠微光 / SR 星紫光环 / SSR 鎏金星芒），
+   * - 零矩形卡片框、零冗余文字，视觉一眼聚焦奖品本身！
    */
   private createIllustratedDropCard(
     drop: GachaResolvedDrop,
@@ -1760,43 +1748,51 @@ export class GachaScene implements Scene {
     const theme = RARITY_THEMES[drop.rarity];
     const root = new PIXI.Container();
 
-    // 高品阶背后暖光晕
+    const iconY = compact ? -16 : -28;
+    const iconSize = compact ? (drop.rarity === 'SSR' ? 102 : drop.rarity === 'SR' ? 98 : 92) : 228;
+
+    // 1. 纯净柔光品阶光晕（替代一切卡片底牌，高品阶自带耀眼光环与星芒！）
+    const auraRadius = Math.round(iconSize * (drop.rarity === 'SSR' ? 1.85 : drop.rarity === 'SR' ? 1.68 : 1.45));
+    const outerAura = createSoftWarmAuraSprite(
+      auraRadius,
+      theme.glow,
+      drop.rarity === 'SSR' ? 0.86 : drop.rarity === 'SR' ? 0.68 : 0.42,
+    );
+    outerAura.blendMode = PIXI.BLEND_MODES.ADD;
+    outerAura.position.set(0, iconY);
+    root.addChild(outerAura);
+
     if (drop.rarity !== 'R') {
-      const aura = createSoftWarmAuraSprite(
-        Math.round(Math.max(w, h) * 1.18),
-        theme.glow,
-        drop.rarity === 'SSR' ? 0.78 : 0.56,
-      );
-      aura.blendMode = PIXI.BLEND_MODES.ADD;
-      root.addChild(aura);
+      const ring = new PIXI.Graphics();
+      const ringR = iconSize * 0.56;
+      ring.lineStyle(compact ? 2.5 : 4, theme.glow, drop.rarity === 'SSR' ? 0.72 : 0.55);
+      ring.drawCircle(0, iconY, ringR);
+      ring.lineStyle(0);
+      // 环周小星光点缀
+      const starOffsets = [
+        { a: -Math.PI * 0.78, s: compact ? 5 : 10 },
+        { a: -Math.PI * 0.18, s: compact ? 4 : 8 },
+        { a: Math.PI * 0.84, s: compact ? 4 : 8 },
+      ];
+      for (const st of starOffsets) {
+        const sx = Math.cos(st.a) * (ringR + (compact ? 5 : 12));
+        const sy = iconY + Math.sin(st.a) * (ringR + (compact ? 5 : 12));
+        ring.beginFill(drop.rarity === 'SSR' ? 0xfff3a8 : 0xf0d6ff, 0.92);
+        ring.moveTo(sx, sy - st.s);
+        ring.lineTo(sx + st.s * 0.3, sy - st.s * 0.3);
+        ring.lineTo(sx + st.s, sy);
+        ring.lineTo(sx + st.s * 0.3, sy + st.s * 0.3);
+        ring.lineTo(sx, sy + st.s);
+        ring.lineTo(sx - st.s * 0.3, sy + st.s * 0.3);
+        ring.lineTo(sx - st.s, sy);
+        ring.lineTo(sx - st.s * 0.3, sy - st.s * 0.3);
+        ring.closePath();
+        ring.endFill();
+      }
+      root.addChild(ring);
     }
 
-    // 1. 手绘雕花品阶卡底图（零 drawRoundedRect 丑框！）
-    const cardTex = TextureCache.get(theme.cardKey);
-    let actualCardW = w;
-    if (cardTex && cardTex.width > 2) {
-      const sp = new PIXI.Sprite(cardTex);
-      sp.anchor.set(0.5);
-      // SSR 卡顶饰有皇家金冠，略微放大高度使卡体与 R/SR 齐宽；SR 卡略放宽使三阶卡行高齐整！
-      const wMul = drop.rarity === 'SR' ? 1.09 : 1.04;
-      const hMul = drop.rarity === 'SSR' ? 1.12 : 1.04;
-      const sc = Math.min((w * wMul) / cardTex.width, (h * hMul) / cardTex.height);
-      sp.scale.set(sc);
-      if (drop.rarity === 'SSR') sp.position.set(0, compact ? -5 : -10);
-      actualCardW = cardTex.width * sc;
-      root.addChild(sp);
-    }
-    const innerSafeW = actualCardW * 0.72;
-
-    // 2. 卡内超大赏品图标（视觉绝对主角！）
-    const iconY = drop.rarity === 'SSR'
-      ? (compact ? -10 : -18)
-      : (compact ? -18 : -32);
-    const iconSize = compact ? (drop.rarity === 'SSR' ? 72 : 78) : 174;
-    const innerAura = createSoftWarmAuraSprite(Math.round(iconSize * 1.25), theme.glow, drop.rarity === 'SSR' ? 0.52 : 0.34);
-    innerAura.position.set(0, iconY);
-    root.addChild(innerAura);
-
+    // 2. 直接悬浮展示超大实体物品原图（视觉绝对主角！）
     if (drop.cosmetic) {
       const th = this.createCosmeticThumbNode(drop.cosmetic, iconSize);
       th.position.set(0, iconY);
@@ -1821,8 +1817,8 @@ export class GachaScene implements Scene {
       }
     }
 
-    // 3. 极简雕刻核心标签（仅品名或 ×N，干净落于手绘内窗中下部，零压底框！）
-    const labelY = compact ? h * 0.175 : h * 0.195;
+    // 3. 物品正下方清晰立体雕刻文字（品名或 ×N，直接悬浮于星幕之上）
+    const labelY = compact ? iconY + iconSize * 0.56 + 14 : iconY + iconSize * 0.56 + 24;
     const primaryStr = drop.cosmetic
       ? drop.cosmetic.name
       : drop.isSuperBundle
@@ -1830,40 +1826,41 @@ export class GachaScene implements Scene {
         : `×${drop.ticketsGranted}`;
     const primaryTxt = new PIXI.Text(primaryStr, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: drop.cosmetic ? (compact ? 15 : 30) : (compact ? 24 : 44),
-      fill: drop.rarity === 'SSR' ? 0xffe44d : 0xffffff,
+      fontSize: drop.cosmetic ? (compact ? 18 : 34) : (compact ? 26 : 44),
+      fill: drop.rarity === 'SSR' ? 0xffe44d : drop.rarity === 'SR' ? 0xf3d4ff : 0xffffff,
       fontWeight: '900',
-      stroke: drop.rarity === 'SSR' ? 0x6b2606 : drop.rarity === 'SR' ? 0x4b1b85 : 0x1d5c32,
-      strokeThickness: compact ? 4.5 : 7,
+      stroke: drop.rarity === 'SSR' ? 0x5c2004 : drop.rarity === 'SR' ? 0x3b126e : 0x164a28,
+      strokeThickness: compact ? 5 : 7,
       lineJoin: 'round',
     });
     primaryTxt.anchor.set(0.5);
     primaryTxt.resolution = 2;
-    if (primaryTxt.width > innerSafeW) primaryTxt.scale.set(innerSafeW / primaryTxt.width);
+    const maxLblW = compact ? w * 0.96 : w * 0.95;
+    if (primaryTxt.width > maxLblW) primaryTxt.scale.set(maxLblW / primaryTxt.width);
     primaryTxt.position.set(0, labelY);
     root.addChild(primaryTxt);
 
-    // 4. 副奖励纯图标微胶囊（仅当有额外星光果徽 / 附赠券 / 升星 / NEW 时才展示，严格缩进内窗下沿上方！）
-    const subY = compact ? h * 0.295 : h * 0.31;
+    // 4. 副奖励纯图标微胶囊 + 新藏品 NEW! 角标
+    const subY = labelY + (compact ? 26 : 42);
     if (drop.cosmetic && drop.cosmeticGrant?.isNew) {
       const newBadge = new PIXI.Container();
       const nb = new PIXI.Graphics();
       const nw = compact ? 54 : 92;
-      const nh = compact ? 20 : 32;
+      const nh = compact ? 22 : 34;
       nb.beginFill(0xe83b2c, 1);
       nb.lineStyle(2, 0xffe885, 1);
       nb.drawRoundedRect(-nw / 2, -nh / 2, nw, nh, nh / 2);
       nb.endFill();
       const nt = new PIXI.Text('NEW!', {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: compact ? 12 : 19,
+        fontSize: compact ? 13 : 20,
         fill: 0xfff8cc,
         fontWeight: '900',
       });
       nt.anchor.set(0.5);
       nt.resolution = 2;
       newBadge.addChild(nb, nt);
-      newBadge.position.set(actualCardW * 0.32, -h * (drop.rarity === 'SSR' ? 0.27 : 0.36));
+      newBadge.position.set(iconSize * 0.42, iconY - iconSize * 0.44);
       root.addChild(newBadge);
     }
 
@@ -1873,15 +1870,15 @@ export class GachaScene implements Scene {
       const stTex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);
       const bTxt = new PIXI.Text(`+${drop.starTokensGranted}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: compact ? 15 : 24,
-        fill: 0x6b28a8,
+        fontSize: compact ? 16 : 24,
+        fill: 0xe8b8ff,
         fontWeight: '900',
-        stroke: 0xffffff,
-        strokeThickness: compact ? 3.5 : 5,
+        stroke: 0x2b0e4a,
+        strokeThickness: compact ? 4 : 5,
       });
       bTxt.anchor.set(0, 0.5);
       bTxt.resolution = 2;
-      const icSz = compact ? 20 : 32;
+      const icSz = compact ? 21 : 32;
       const total = icSz + 4 + bTxt.width;
       if (stTex) {
         const sp = new PIXI.Sprite(stTex);
@@ -1899,15 +1896,15 @@ export class GachaScene implements Scene {
       const tTex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY);
       const bTxt = new PIXI.Text(`+${drop.ticketsGranted}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: compact ? 15 : 24,
-        fill: 0x1c6ea4,
+        fontSize: compact ? 16 : 24,
+        fill: 0x8be2ff,
         fontWeight: '900',
-        stroke: 0xffffff,
-        strokeThickness: compact ? 3.5 : 5,
+        stroke: 0x0f3b5c,
+        strokeThickness: compact ? 4 : 5,
       });
       bTxt.anchor.set(0, 0.5);
       bTxt.resolution = 2;
-      const icSz = compact ? 22 : 34;
+      const icSz = compact ? 23 : 34;
       const total = icSz + 4 + bTxt.width;
       if (tTex) {
         const sp = new PIXI.Sprite(tTex);
@@ -1921,7 +1918,7 @@ export class GachaScene implements Scene {
       root.addChild(bonusRow);
     }
 
-    // 藏品卡支持点击直接弹全屏聚光 / 穿戴！
+    // 藏品支持点击快捷穿戴 / 卸下
     if (drop.cosmetic) {
       const cos = drop.cosmetic;
       root.eventMode = 'static';
@@ -1942,7 +1939,7 @@ export class GachaScene implements Scene {
     return root;
   }
 
-  /** Act IV: 新解锁跨玩法藏品全屏聚光大特写（手绘飘带 + 丝滑光晕 + 一键穿戴！） */
+  /** Act IV: 新解锁跨玩法藏品全屏聚光大特写（零卡片底牌 · 纯光晕直接悬浮超大物品 + 清晰换装指引！） */
   private showCosmeticSpotlight(drop: GachaResolvedDrop, onContinue: () => void): void {
     this.clearCeremony();
     this.gmButtonRoot.visible = false;
@@ -1964,18 +1961,19 @@ export class GachaScene implements Scene {
     for (let i = 0; i < 18; i += 1) {
       const a0 = (i / 18) * Math.PI * 2;
       const a1 = a0 + 0.085;
-      rg.beginFill(theme.glow, 0.13);
+      rg.beginFill(theme.glow, 0.14);
       rg.moveTo(0, 0);
-      rg.lineTo(Math.cos(a0) * 480, Math.sin(a0) * 480);
-      rg.lineTo(Math.cos(a1) * 480, Math.sin(a1) * 480);
+      rg.lineTo(Math.cos(a0) * 520, Math.sin(a0) * 520);
+      rg.lineTo(Math.cos(a1) * 520, Math.sin(a1) * 520);
       rg.closePath();
       rg.endFill();
     }
     rays.addChild(rg);
     stage.addChild(rays);
 
-    const aura = createSoftWarmAuraSprite(440, theme.glow, 0.82);
+    const aura = createSoftWarmAuraSprite(460, theme.glow, 0.88);
     aura.blendMode = PIXI.BLEND_MODES.ADD;
+    aura.position.set(0, -34);
     stage.addChild(aura);
 
     // 顶部手绘节庆飘带
@@ -2001,23 +1999,37 @@ export class GachaScene implements Scene {
     banner.position.set(0, -264);
     stage.addChild(banner);
 
-    // 手绘卡托底 + 超大藏品主图
-    const cardTex = TextureCache.get(theme.cardKey);
-    if (cardTex && cardTex.width > 2) {
-      const csp = new PIXI.Sprite(cardTex);
-      csp.anchor.set(0.5);
-      csp.scale.set(310 / cardTex.height);
-      csp.position.set(0, -34);
-      stage.addChild(csp);
-    }
+    // 零卡片底牌：直接悬浮展示超大完整实体藏品 + 环周柔和星芒光环！
+    const haloRing = new PIXI.Graphics();
+    haloRing.lineStyle(3.5, theme.glow, 0.62);
+    haloRing.drawCircle(0, -34, 146);
+    haloRing.lineStyle(0);
+    const glintAngles = [-Math.PI * 0.76, -Math.PI * 0.22, Math.PI * 0.18, Math.PI * 0.84];
+    glintAngles.forEach((a, i) => {
+      const gx = Math.cos(a) * 164;
+      const gy = -34 + Math.sin(a) * 164;
+      const sr = i % 2 === 0 ? 11 : 7;
+      haloRing.beginFill(0xfff6c2, 0.92);
+      haloRing.moveTo(gx, gy - sr);
+      haloRing.lineTo(gx + sr * 0.3, gy - sr * 0.3);
+      haloRing.lineTo(gx + sr, gy);
+      haloRing.lineTo(gx + sr * 0.3, gy + sr * 0.3);
+      haloRing.lineTo(gx, gy + sr);
+      haloRing.lineTo(gx - sr * 0.3, gy + sr * 0.3);
+      haloRing.lineTo(gx - sr, gy);
+      haloRing.lineTo(gx - sr * 0.3, gy - sr * 0.3);
+      haloRing.closePath();
+      haloRing.endFill();
+    });
+    stage.addChild(haloRing);
 
-    const thumb = this.createCosmeticThumbNode(cos, 196);
-    thumb.position.set(0, -44);
+    const thumb = this.createCosmeticThumbNode(cos, 238);
+    thumb.position.set(0, -34);
     stage.addChild(thumb);
 
     const nameTxt = new PIXI.Text(cos.name, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 36,
+      fontSize: 38,
       fill: 0xffffff,
       fontWeight: '900',
       stroke: 0x451e08,
@@ -2025,12 +2037,18 @@ export class GachaScene implements Scene {
     });
     nameTxt.anchor.set(0.5);
     nameTxt.resolution = 2;
-    nameTxt.position.set(0, 146);
+    nameTxt.position.set(0, 140);
     stage.addChild(nameTxt);
 
-    const modeBadge = new PIXI.Text(`【${cos.modeLabel} 专属装扮】`, {
+    const swapTip =
+      cos.category === 'bowlRim' || cos.category === 'bowlSoup'
+        ? '捞水果闯关生效 · 图鉴「碗汤换装」/ 藏品亭随时切换'
+        : cos.category === 'fruitBlade'
+          ? '果切无尽切果生效 · 藏品亭随时切换'
+          : '果茶店小熊佩戴生效 · 藏品亭随时切换';
+    const modeBadge = new PIXI.Text(swapTip, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 22,
+      fontSize: 20,
       fill: 0xffe885,
       fontWeight: '900',
       stroke: 0x451e08,
@@ -2038,7 +2056,8 @@ export class GachaScene implements Scene {
     });
     modeBadge.anchor.set(0.5);
     modeBadge.resolution = 2;
-    modeBadge.position.set(0, 190);
+    if (modeBadge.width > W - 80) modeBadge.scale.set((W - 80) / modeBadge.width);
+    modeBadge.position.set(0, 188);
     stage.addChild(modeBadge);
 
     let equippedNow = this.isCosmeticEquipped(cos);
@@ -2284,62 +2303,53 @@ export class GachaScene implements Scene {
     const owned = isCosmeticOwned(cos.id);
     const star = getCosmeticStar(cos.id);
     const equipped = owned && this.isCosmeticEquipped(cos);
-    const theme = RARITY_THEMES[cos.rarity];
 
     const root = new PIXI.Container();
-    // 使用手绘 SR/SSR 雕花卡片资源替代平淡代码白框！
-    const cardTex = TextureCache.get(theme.cardKey);
-    let actualCardW = w;
-    if (cardTex && cardTex.width > 2) {
-      const sp = new PIXI.Sprite(cardTex);
-      sp.anchor.set(0.5);
-      const hMul = cos.rarity === 'SSR' ? 1.07 : 1.02;
-      const sc = Math.min((w * 1.02) / cardTex.width, (h * hMul) / cardTex.height);
-      sp.scale.set(sc);
-      if (cos.rarity === 'SSR') sp.position.set(0, -4);
-      sp.alpha = owned ? 1 : 0.82;
-      actualCardW = cardTex.width * sc;
-      root.addChild(sp);
-    }
-    const innerSafeW = actualCardW * 0.72;
+    // 零笨重卡牌框：在温润米白底板上用柔和圆形光盘托显实体藏品（SR 淡紫 / SSR 暖金）
+    const discR = large ? 62 : 44;
+    const discY = large ? -24 : -18;
+    const disc = new PIXI.Graphics();
+    disc.beginFill(cos.rarity === 'SSR' ? 0xffe9a6 : 0xeadbff, owned ? 0.62 : 0.34);
+    disc.lineStyle(2.5, cos.rarity === 'SSR' ? 0xe5a428 : 0xa56de8, owned ? 0.72 : 0.38);
+    disc.drawCircle(0, discY, discR);
+    disc.endFill();
+    root.addChild(disc);
 
-    // 顶星级 / 玩法标（避开 SSR 顶部金冠与雕花外框，干净落于内窗顶部！）
-    const topTag = new PIXI.Text(owned ? '★'.repeat(star) + '☆'.repeat(3 - star) : cos.modeLabel, {
+    // 顶星级 / 玩法标
+    const topTag = new PIXI.Text(owned ? '★'.repeat(star) + '☆'.repeat(3 - star) : `${cos.rarity} · ${cos.modeLabel}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: large ? 15 : 12,
-      fill: owned ? 0xffe44d : 0x7c4a20,
+      fontSize: large ? 15 : 13,
+      fill: owned ? 0xffe44d : cos.rarity === 'SSR' ? 0xb8620c : 0x6b32a8,
       fontWeight: '900',
       stroke: owned ? 0x5c2606 : 0xffffff,
       strokeThickness: 3,
     });
     topTag.anchor.set(0.5);
     topTag.resolution = 2;
-    topTag.position.set(0, cos.rarity === 'SSR' ? -h * 0.24 : -h * 0.31);
+    topTag.position.set(0, -h * 0.42);
     root.addChild(topTag);
 
-    const thumbSize = large ? 96 : (cos.rarity === 'SSR' ? 60 : 66);
+    const thumbSize = large ? 114 : 80;
     const thumb = this.createCosmeticThumbNode(cos, thumbSize);
-    thumb.position.set(0, cos.rarity === 'SSR' ? (large ? -14 : -9) : (large ? -22 : -15));
-    thumb.alpha = owned ? 1 : 0.76;
+    thumb.position.set(0, discY);
+    thumb.alpha = owned ? 1 : 0.78;
     root.addChild(thumb);
 
     const nameTxt = new PIXI.Text(cos.name, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: large ? 19 : 14,
+      fontSize: large ? 20 : 16,
       fill: 0x542a0e,
       fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 3,
     });
     nameTxt.anchor.set(0.5);
     nameTxt.resolution = 2;
-    if (nameTxt.width > innerSafeW) nameTxt.scale.set(innerSafeW / nameTxt.width);
-    nameTxt.position.set(0, large ? 46 : 29);
+    if (nameTxt.width > w * 0.9) nameTxt.scale.set((w * 0.9) / nameTxt.width);
+    nameTxt.position.set(0, large ? 54 : 36);
     root.addChild(nameTxt);
 
-    const bw = Math.round(innerSafeW * 0.96);
-    const bh = large ? 38 : 28;
-    const btnY = h * 0.32;
+    const bw = Math.round(w * 0.78);
+    const bh = large ? 40 : 32;
+    const btnY = h * 0.35;
     const canBuy = !owned && getStarTokenBalance() >= cos.exchangeCost;
     const btnLabel = equipped
       ? '已穿戴 ✓'
@@ -2392,6 +2402,15 @@ export class GachaScene implements Scene {
   }
 
   private createCosmeticThumbNode(cos: CosmeticDef, size: number): PIXI.Container {
+    if (cos.category === 'bowlRim' || cos.category === 'bowlSoup') {
+      const tex = cos.textureKey ? TextureCache.get(cos.textureKey) : undefined;
+      return createBowlSkinPreviewNode(
+        cos.category === 'bowlRim' ? 'rim' : 'soup',
+        tex,
+        size,
+        cos.targetKey,
+      );
+    }
     const root = new PIXI.Container();
     if (cos.textureKey) {
       const tex = TextureCache.get(cos.textureKey);

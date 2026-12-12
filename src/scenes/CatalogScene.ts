@@ -32,6 +32,7 @@ import {
   getCatalogMilestoneSummary,
 } from '@/game/CatalogRewardState';
 import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
+import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
 import {
   CoinBar,
   COIN_ICON_TEXTURE_KEY,
@@ -959,14 +960,9 @@ export class CatalogScene implements Scene {
         cell.addChild(lb);
       } else {
         const skinTex = TextureCache.get(entry.textureKey);
-        if (skinTex) {
-          const sp = new PIXI.Sprite(skinTex);
-          sp.anchor.set(0.5);
-          const s = iconMaxSide / Math.max(skinTex.width, skinTex.height);
-          sp.scale.set(s);
-          sp.position.set(0, iconCenterY);
-          cell.addChild(sp);
-        }
+        const bowlNode = createBowlSkinPreviewNode(entry.kind, skinTex, iconMaxSide, entry.key);
+        bowlNode.position.set(0, iconCenterY);
+        cell.addChild(bowlNode);
 
         const lb = this.createCellLabel(entry.label, true, 16);
         lb.position.set(0, innerTop + innerH * 0.64);
