@@ -1,11 +1,17 @@
 import * as PIXI from 'pixi.js';
 import { Game } from '@/core/Game';
 import {
+  createCompactStorybookBoardShell,
+  createFullBleedDim,
+  createStorybookCtaPill,
+  getStorybookModalV2Tex,
+} from '@/utils/storybookModalBoards';
+import {
   attachStorybookPressScale,
+  createSoftWarmAuraSprite,
   createStorybookButton,
   createStorybookCloseButton,
   createStorybookNineSlice,
-  getStorybookTexture,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
 
@@ -16,7 +22,7 @@ export interface ModalFrameResult {
   panelH: number;
 }
 
-/** 构造统一暖木绘本 9-Slice 弹窗基底（深暖遮罩 + 暖木框 + 顶部丝带铭牌 + 可选陶瓷关闭钮） */
+/** 构造统一暖木绘本弹窗基底（兼容果切道具帮助等轻量弹窗，自带 9:16 暗罩出血） */
 export function createStorybookModalShell(
   titleText: string,
   panelW: number,
@@ -28,17 +34,8 @@ export function createStorybookModalShell(
   const H = Game.logicHeight;
   const root = new PIXI.Container();
   root.eventMode = 'static';
-  root.hitArea = new PIXI.Rectangle(0, 0, W, H);
 
-  const dim = new PIXI.Graphics();
-  dim.beginFill(0x1b1109, 0.62);
-  dim.drawRect(0, 0, W, H);
-  dim.endFill();
-  dim.eventMode = 'static';
-  if (onBackdropOrClose) {
-    dim.cursor = 'pointer';
-    dim.on('pointertap', onBackdropOrClose);
-  }
+  const dim = createFullBleedDim(0.6, 0x1e1108, onBackdropOrClose);
   root.addChild(dim);
 
   const panel = new PIXI.Container();
@@ -47,14 +44,38 @@ export function createStorybookModalShell(
   panel.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
   root.addChild(panel);
 
-  // 落地阴影
-  const shadow = new PIXI.Graphics();
-  shadow.beginFill(0x160b04, 0.34);
-  shadow.drawRoundedRect(-panelW / 2 + 4, -panelH / 2 + 10, panelW, panelH, 32);
-  shadow.endFill();
-  panel.addChild(shadow);
+  const compactTex = getStorybookModalV2Tex('compactBoard');
+  if (compactTex) {
+    const sp = new PIXI.Sprite(compactTex);
+    sp.anchor.set(0.5);
+    const scale = Math.max(panelW / 516, panelH / 468);
+    sp.width = 660 * scale;
+    sp.height = 674 * scale;
+    panel.addChild(sp);
 
-  // 9-Slice 暖木主框
+    const title = new PIXI.Text(titleText, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 32,
+      fill: 0xffe454,
+      fontWeight: '900',
+      stroke: 0x5c2b10,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+    });
+    title.anchor.set(0.5);
+    title.position.set(0, -264 * scale);
+    title.resolution = 2;
+    if (title.width > 230 * scale) title.scale.set((230 * scale) / title.width);
+    panel.addChild(title);
+
+    if (showCloseBtn && onBackdropOrClose) {
+      const closeBtn = createStorybookCloseButton(54, onBackdropOrClose);
+      closeBtn.position.set(270 * scale, -226 * scale);
+      panel.addChild(closeBtn);
+    }
+    return { root, panel, panelW, panelH };
+  }
+
   const frame = createStorybookNineSlice(
     'panelWoodFrame',
     panelW,
@@ -64,7 +85,6 @@ export function createStorybookModalShell(
   );
   panel.addChild(frame);
 
-  // 顶部标题铭牌
   const plaqueW = Math.min(panelW - 76, 336);
   const plaqueH = 62;
   const plaque = createStorybookNineSlice(
@@ -89,9 +109,7 @@ export function createStorybookModalShell(
   title.anchor.set(0.5);
   title.position.set(0, -panelH / 2 + 4);
   title.resolution = 2;
-  if (title.width > plaqueW - 44) {
-    title.scale.set((plaqueW - 44) / title.width);
-  }
+  if (title.width > plaqueW - 44) title.scale.set((plaqueW - 44) / title.width);
   panel.addChild(title);
 
   if (showCloseBtn && onBackdropOrClose) {
@@ -99,7 +117,6 @@ export function createStorybookModalShell(
     closeBtn.position.set(panelW / 2 - 14, -panelH / 2 + 12);
     panel.addChild(closeBtn);
   }
-
   return { root, panel, panelW, panelH };
 }
 
@@ -141,12 +158,19 @@ export function createActionBtn(
   options?: { showAdIcon?: boolean; fontSize?: number; disabled?: boolean },
 ): PIXI.Container {
   const showAdIcon = options?.showAdIcon ?? false;
-  const fontSize = options?.fontSize ?? 23;
+  const fontSize = options?.fontSize ?? 24;
+  if (getStorybookModalV2Tex(variant === 'green' ? 'ctaGreen' : 'ctaOrange')) {
+    const pill = createStorybookCtaPill(label, w, h, variant, onTap, {
+      fontSize,
+      leftIcon: showAdIcon ? createStorybookVideoIcon(0.84) : undefined,
+    });
+    if (options?.disabled) pill.alpha = 0.65;
+    return pill;
+  }
+
   if (!showAdIcon) {
     const btn = createStorybookButton(label, w, h, variant, fontSize);
-    if (options?.disabled) {
-      btn.alpha = 0.65;
-    }
+    if (options?.disabled) btn.alpha = 0.65;
     btn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
       e.stopPropagation();
       onTap();
@@ -165,12 +189,7 @@ export function createActionBtn(
     w,
     h,
     { left: 46, top: 20, right: 46, bottom: 20 },
-    {
-      fill: isOrange ? 0xff9b24 : 0x5ec23c,
-      stroke: 0x522d18,
-      radius: h / 2,
-      strokeWidth: 4.5,
-    },
+    { fill: isOrange ? 0xff9b24 : 0x5ec23c, stroke: 0x522d18, radius: h / 2, strokeWidth: 4.5 },
   );
   btn.addChild(bg);
 
@@ -187,16 +206,12 @@ export function createActionBtn(
   txt.anchor.set(0, 0.5);
   txt.resolution = 2;
   const maxTextW = w - 74;
-  if (txt.width > maxTextW) {
-    txt.scale.set(maxTextW / txt.width);
-  }
+  if (txt.width > maxTextW) txt.scale.set(maxTextW / txt.width);
   const totalW = 30 + 10 + txt.width;
   icon.position.set(-totalW / 2 + 15, -1);
   txt.position.set(-totalW / 2 + 40, -2);
   btn.addChild(icon, txt);
-  if (options?.disabled) {
-    btn.alpha = 0.65;
-  }
+  if (options?.disabled) btn.alpha = 0.65;
   attachStorybookPressScale(btn, 1);
   btn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
     e.stopPropagation();
@@ -205,14 +220,22 @@ export function createActionBtn(
   return btn;
 }
 
-/** 构造羊皮纸内嵌信息卡（用于结算成绩/档位提示） */
+/** 轻量无重框暖奶横带（替代旧版厚重棕边框） */
 export function createParchmentCard(w: number, h: number): PIXI.DisplayObject {
+  const stripTex = getStorybookModalV2Tex('questStrip');
+  if (stripTex) {
+    const sp = new PIXI.Sprite(stripTex);
+    sp.anchor.set(0.5);
+    sp.width = w;
+    sp.height = h;
+    return sp;
+  }
   return createStorybookNineSlice(
     'cardParchment',
     w,
     h,
     { left: 26, top: 26, right: 26, bottom: 26 },
-    { fill: 0xfef4d8, stroke: 0xb98548, radius: 18, strokeWidth: 3 },
+    { fill: 0xfef4d8, stroke: 0xc9a474, radius: 18, strokeWidth: 2 },
   );
 }
 
@@ -225,69 +248,76 @@ export interface StartChoiceModalOpts {
   onBackHome: () => void;
 }
 
+/**
+ * 果切无尽 · 选择起点（一体化绘本看板 v2）：
+ * - 零程序嵌套框，中央直出「手绘金奖杯 + 超大最高分 + 阶段徽标」视觉焦点；
+ * - 主次按钮清晰分层：大号芒果橙视频主钮「从 XXXX 分起跑」 + 柔和暖奶次级胶囊「从 0 分开局」。
+ */
 export function buildStartChoiceModal(opts: StartChoiceModalOpts): PIXI.Container {
-  const { root, panel } = createStorybookModalShell('果切无尽 · 选择起点', 520, 488, opts.onBackHome, true);
+  const { root, stage } = createCompactStorybookBoardShell('选择起点', opts.onBackHome, true, true);
 
-  const card = createParchmentCard(430, 146);
-  card.position.set(0, -104);
-  panel.addChild(card);
+  // 1. 中央焦点成绩展台（无框暖光晕 + 手绘金奖杯 + 大号最高分，一眼抓取成就感！）
+  const aura = createSoftWarmAuraSprite(256, 0xffd75e, 0.54);
+  aura.position.set(-84, -76);
+  stage.addChild(aura);
 
-  const bestRow = new PIXI.Text(`历史最高 ${opts.bestScore} 分 · ${opts.stageLabel}`, {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 22,
-    fill: 0x6b3b1a,
-    fontWeight: '900',
-  });
-  bestRow.anchor.set(0.5);
-  bestRow.position.set(0, -134);
-  bestRow.resolution = 2;
-  panel.addChild(bestRow);
+  const trophyTex = getStorybookModalV2Tex('trophy');
+  if (trophyTex) {
+    const trophy = new PIXI.Sprite(trophyTex);
+    trophy.anchor.set(0.5);
+    const s = 126 / Math.max(trophyTex.width, trophyTex.height);
+    trophy.scale.set(s);
+    trophy.position.set(-92, -78);
+    stage.addChild(trophy);
+  }
 
-  const cpText = new PIXI.Text(`可直接从 ${opts.checkpoint} 分起跑冲榜！`, {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 26,
-    fill: 0xd9561c,
-    fontWeight: '900',
-    stroke: 0xfff8e4,
-    strokeThickness: 4,
-    lineJoin: 'round',
-  });
-  cpText.anchor.set(0.5);
-  cpText.position.set(0, -78);
-  cpText.resolution = 2;
-  panel.addChild(cpText);
-
-  const btnFresh = createActionBtn('从 0 分开局', 360, 62, 'green', opts.onStartFresh, { fontSize: 24 });
-  btnFresh.position.set(0, 26);
-  panel.addChild(btnFresh);
-
-  const btnCp = createActionBtn(`从 ${opts.checkpoint} 分继续`, 360, 62, 'orange', opts.onStartCheckpoint, {
-    showAdIcon: true,
-    fontSize: 24,
-  });
-  btnCp.position.set(0, 102);
-  panel.addChild(btnCp);
-
-  const backTxt = new PIXI.Text('返回首页', {
+  const bestTag = new PIXI.Text(`最高纪录 · ${opts.stageLabel}`, {
     fontFamily: STORYBOOK_FONT_FAMILY,
     fontSize: 21,
-    fill: 0x8c5630,
-    fontWeight: '800',
+    fill: 0x8f5526,
+    fontWeight: '900',
   });
-  backTxt.anchor.set(0.5);
-  backTxt.resolution = 2;
-  const backHit = new PIXI.Container();
-  backHit.position.set(0, 178);
-  backHit.eventMode = 'static';
-  backHit.cursor = 'pointer';
-  backHit.hitArea = new PIXI.Rectangle(-90, -24, 180, 48);
-  backHit.addChild(backTxt);
-  attachStorybookPressScale(backHit, 1);
-  backHit.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-    e.stopPropagation();
-    opts.onBackHome();
+  bestTag.anchor.set(0, 0.5);
+  bestTag.resolution = 2;
+  bestTag.position.set(-14, -112);
+  stage.addChild(bestTag);
+
+  const bestVal = new PIXI.Text(`${opts.bestScore}`, {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 62,
+    fill: 0xe86114,
+    fontWeight: '900',
+    stroke: 0xfff8e4,
+    strokeThickness: 7.5,
+    lineJoin: 'round',
   });
-  panel.addChild(backHit);
+  bestVal.anchor.set(0, 0.5);
+  bestVal.resolution = 2;
+  bestVal.position.set(-16, -54);
+  stage.addChild(bestVal);
+
+  // 2. 清晰主次双行动钮（主焦点：大号橙金高光起跑钮；次操作：安静柔和暖奶胶囊）
+  const btnCp = createStorybookCtaPill(
+    `从 ${opts.checkpoint} 分起跑`,
+    376,
+    86,
+    'orange',
+    opts.onStartCheckpoint,
+    { fontSize: 27, leftIcon: createStorybookVideoIcon(0.92) },
+  );
+  btnCp.position.set(0, 74);
+  stage.addChild(btnCp);
+
+  const btnFresh = createStorybookCtaPill(
+    '从 0 分开局',
+    308,
+    66,
+    'cream',
+    opts.onStartFresh,
+    { fontSize: 23 },
+  );
+  btnFresh.position.set(0, 174);
+  stage.addChild(btnFresh);
 
   return root;
 }
@@ -300,78 +330,61 @@ export interface ReviveModalOpts {
 }
 
 export function buildReviveModal(opts: ReviveModalOpts): PIXI.Container {
-  const { root, panel } = createStorybookModalShell('切果筒已满 · 续命冲分', 512, 430, undefined, false);
+  const { root, stage } = createCompactStorybookBoardShell('续命冲分', undefined, false, false);
 
-  const card = createParchmentCard(426, 148);
-  card.position.set(0, -76);
-  panel.addChild(card);
+  const aura = createSoftWarmAuraSprite(220, 0xffd75e, 0.48);
+  aura.position.set(0, -104);
+  stage.addChild(aura);
 
-  const scoreLbl = new PIXI.Text(`本局得分  ${opts.score}`, {
+  const cap = new PIXI.Text('本局得分', {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 34,
-    fill: 0xd94f14,
+    fontSize: 21,
+    fill: 0x8f5526,
+    fontWeight: '900',
+  });
+  cap.anchor.set(0.5);
+  cap.position.set(0, -142);
+  cap.resolution = 2;
+
+  const scoreLbl = new PIXI.Text(`${opts.score}`, {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 60,
+    fill: 0xe65a14,
     fontWeight: '900',
     stroke: 0xfff8e2,
-    strokeThickness: 5,
+    strokeThickness: 7,
     lineJoin: 'round',
   });
   scoreLbl.anchor.set(0.5);
-  scoreLbl.position.set(0, -106);
+  scoreLbl.position.set(0, -86);
   scoreLbl.resolution = 2;
-  panel.addChild(scoreLbl);
 
-  const hint = new PIXI.Text(opts.coinProgressHint, {
+  const hint = new PIXI.Text(opts.coinProgressHint || '清空切果槽，继续冲刺高分!', {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 21,
+    fontSize: 20,
     fill: 0x70411c,
     fontWeight: '800',
     align: 'center',
     wordWrap: true,
-    wordWrapWidth: 380,
+    wordWrapWidth: 420,
   });
   hint.anchor.set(0.5);
-  hint.position.set(0, -48);
+  hint.position.set(0, -16);
   hint.resolution = 2;
-  panel.addChild(hint);
+  stage.addChild(cap, scoreLbl, hint);
 
-  const desc = new PIXI.Text('看视频清空切果筒 & 警戒果，马上接着切！', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 19,
-    fill: 0x5c361a,
-    fontWeight: '800',
+  const reviveBtn = createStorybookCtaPill('免费复活清槽', 368, 84, 'green', opts.onRevive, {
+    fontSize: 27,
+    leftIcon: createStorybookVideoIcon(0.92),
   });
-  desc.anchor.set(0.5);
-  desc.position.set(0, 22);
-  desc.resolution = 2;
-  panel.addChild(desc);
+  reviveBtn.position.set(0, 82);
+  stage.addChild(reviveBtn);
 
-  const reviveBtn = createActionBtn('免费复活清槽', 356, 66, 'green', opts.onRevive, {
-    showAdIcon: true,
-    fontSize: 25,
+  const abandonBtn = createStorybookCtaPill('直接结算', 260, 60, 'cream', opts.onAbandon, {
+    fontSize: 22,
   });
-  reviveBtn.position.set(0, 86);
-  panel.addChild(reviveBtn);
-
-  const abandonBtn = new PIXI.Container();
-  abandonBtn.position.set(0, 158);
-  abandonBtn.eventMode = 'static';
-  abandonBtn.cursor = 'pointer';
-  abandonBtn.hitArea = new PIXI.Rectangle(-110, -24, 220, 48);
-  const abandonTxt = new PIXI.Text('暂不复活，直接结算', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 20,
-    fill: 0x8f5b34,
-    fontWeight: '800',
-  });
-  abandonTxt.anchor.set(0.5);
-  abandonTxt.resolution = 2;
-  abandonBtn.addChild(abandonTxt);
-  attachStorybookPressScale(abandonBtn, 1);
-  abandonBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-    e.stopPropagation();
-    opts.onAbandon();
-  });
-  panel.addChild(abandonBtn);
+  abandonBtn.position.set(0, 180);
+  stage.addChild(abandonBtn);
 
   return root;
 }
@@ -389,97 +402,64 @@ export interface SettlementModalOpts {
 }
 
 export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container {
-  const title = opts.isNewBest ? '新纪录诞生!' : '本局切果战绩';
-  const panelH = opts.isNewBest ? 506 : 474;
-  const { root, panel } = createStorybookModalShell(title, 520, panelH, undefined, false);
+  const title = opts.isNewBest ? '刷新纪录!' : '切果战绩';
+  const { root, stage } = createCompactStorybookBoardShell(title, undefined, false, false);
 
-  const card = createParchmentCard(434, 184);
-  card.position.set(0, -panelH / 2 + 162);
-  panel.addChild(card);
-
-  const scoreCaption = new PIXI.Text(opts.isNewBest ? '★ 刷新历史最佳 ★' : '本局切果得分', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 18,
-    fill: opts.isNewBest ? 0xd96b14 : 0x8a562d,
-    fontWeight: '900',
-  });
-  scoreCaption.anchor.set(0.5);
-  scoreCaption.position.set(0, -panelH / 2 + 100);
-  scoreCaption.resolution = 2;
-  panel.addChild(scoreCaption);
+  const aura = createSoftWarmAuraSprite(240, 0xffd75e, opts.isNewBest ? 0.65 : 0.42);
+  aura.position.set(0, -104);
+  stage.addChild(aura);
 
   const scoreVal = new PIXI.Text(`${opts.score}`, {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 56,
-    fill: opts.isNewBest ? 0xff7b14 : 0xd94f14,
+    fontSize: 64,
+    fill: opts.isNewBest ? 0xff7612 : 0xd94f14,
     fontWeight: '900',
     stroke: 0xfff8e2,
-    strokeThickness: 7,
+    strokeThickness: 7.5,
     lineJoin: 'round',
   });
   scoreVal.anchor.set(0.5);
-  scoreVal.position.set(0, -panelH / 2 + 152);
+  scoreVal.position.set(0, -112);
   scoreVal.resolution = 2;
-  panel.addChild(scoreVal);
+  stage.addChild(scoreVal);
+
+  // 一行紧凑数据条（无厚重套娃框）
+  const statStrip = createParchmentCard(446, 56);
+  statStrip.position.set(0, -34);
+  stage.addChild(statStrip);
 
   const subStats = new PIXI.Text(
-    `历史最高 ${Math.max(opts.bestScore, opts.score)}   ·   连切 x${Math.max(1, opts.maxCombo)}   ·   切开 ${opts.matchCount} 对`,
+    `最高 ${Math.max(opts.bestScore, opts.score)}   ·   连切 ×${Math.max(1, opts.maxCombo)}   ·   切消 ${opts.matchCount}`,
     {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 19,
+      fontSize: 20,
       fill: 0x6b3d1e,
       fontWeight: '900',
     },
   );
   subStats.anchor.set(0.5);
-  subStats.position.set(0, -panelH / 2 + 214);
+  subStats.position.set(0, -34);
   subStats.resolution = 2;
-  panel.addChild(subStats);
+  stage.addChild(subStats);
 
   if (opts.isNewBest && opts.onShare) {
-    const shareBtn = createActionBtn('炫耀新纪录', 364, 58, 'orange', opts.onShare, { fontSize: 23 });
+    const shareBtn = createStorybookCtaPill('炫耀新纪录', 340, 70, 'orange', opts.onShare, { fontSize: 24 });
     shareBtn.position.set(0, 44);
-    panel.addChild(shareBtn);
+    stage.addChild(shareBtn);
   }
 
-  const rowY = opts.isNewBest ? 118 : 64;
-  const retryBtn = createActionBtn('再来一局', 206, 62, 'green', opts.onRetry, { fontSize: 23 });
-  retryBtn.position.set(110, rowY);
-  panel.addChild(retryBtn);
+  const rowY = opts.isNewBest ? 128 : 72;
+  const retryBtn = createStorybookCtaPill('再来一局', 220, 74, 'green', opts.onRetry, { fontSize: 25 });
+  retryBtn.position.set(112, rowY);
+  stage.addChild(retryBtn);
 
-  const homeBtn = createActionBtn('回首页', 184, 62, 'orange', opts.onHome, { fontSize: 23 });
-  homeBtn.position.set(-108, rowY);
-  panel.addChild(homeBtn);
+  const homeBtn = createStorybookCtaPill('回首页', 194, 70, 'cream', opts.onHome, { fontSize: 23 });
+  homeBtn.position.set(-112, rowY);
+  stage.addChild(homeBtn);
 
-  // 排行榜改用柔和浅羊皮纸暖木次级胶囊，让绿色「再来一局」与橙色「炫耀」主次清晰
-  const rankBtn = new PIXI.Container();
-  rankBtn.position.set(0, rowY + 70);
-  rankBtn.eventMode = 'static';
-  rankBtn.cursor = 'pointer';
-  rankBtn.hitArea = new PIXI.Rectangle(-116, -24, 232, 48);
-  const rankBg = new PIXI.Graphics();
-  rankBg.beginFill(0xfaecd0, 1);
-  rankBg.lineStyle(3, 0x8f5626, 1);
-  rankBg.drawRoundedRect(-114, -22, 228, 44, 22);
-  rankBg.endFill();
-  const rankTxt = new PIXI.Text('查看果切排行榜', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 19,
-    fill: 0x703b14,
-    fontWeight: '900',
-  });
-  rankTxt.anchor.set(0.5);
-  rankTxt.resolution = 2;
-  rankBtn.addChild(rankBg, rankTxt);
-  attachStorybookPressScale(rankBtn, 1);
-  rankBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-    e.stopPropagation();
-    opts.onLeaderboard();
-  });
-  if (!getStorybookTexture('btnOrange')) {
-    rankBtn.alpha = 0.94;
-  }
-  panel.addChild(rankBtn);
+  const rankBtn = createStorybookCtaPill('查看排行榜', 250, 56, 'cream', opts.onLeaderboard, { fontSize: 20 });
+  rankBtn.position.set(0, rowY + 78);
+  stage.addChild(rankBtn);
 
   return root;
 }

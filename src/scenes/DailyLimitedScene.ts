@@ -65,6 +65,12 @@ import {
   preloadStorybookUiKit,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
+import {
+  createCompactStorybookBoardShell,
+  createStorybookCtaPill,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
 import { TextureCache } from '@/utils/TextureCache';
 import { shareGame } from '@/utils/wechatShare';
 import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
@@ -597,6 +603,7 @@ export class DailyLimitedScene implements Scene {
       loadDailyLimitedSubpackage(),
       loadDailyRecipesSubpackage(),
       preloadStorybookUiKit(),
+      preloadStorybookModalBoardsV2(),
     ]);
     await Promise.all([
       this.loadSceneTexture(DAILY_MEADOW_BG_TEXTURE_KEY, DAILY_MEADOW_BG_PATH),
@@ -3408,109 +3415,58 @@ export class DailyLimitedScene implements Scene {
   }
 
   private showDailyRuleIntroPanel(fromHelpButton: boolean): void {
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
     destroyContainerChildren(this.overlayLayer);
-
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x24140a, 0.58);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    if (fromHelpButton) {
-      dim.on('pointertap', () => {
-        AudioManager.playButtonSound();
-        destroyContainerChildren(this.overlayLayer);
-      });
-    }
-    this.overlayLayer.addChild(dim);
-
-    const panelW = Math.min(620, W - 56);
-    const panelH = 656;
-    const modal = new PIXI.Container();
-    modal.position.set(Math.round(W / 2), Math.round(H / 2 + 8));
-    modal.eventMode = 'static';
-    modal.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
-    this.overlayLayer.addChild(modal);
-
-    const frame = createStorybookNineSlice(
-      'panelWoodFrame',
-      panelW,
-      panelH,
-      { left: 64, top: 64, right: 64, bottom: 64 },
-      { fill: 0xfff8ea, stroke: 0x522d18, radius: 34, strokeWidth: 6 },
-    );
-    modal.addChild(frame);
-
-    // 顶部暖木招牌匾额
-    const plaqueW = Math.min(410, panelW - 96);
-    const plaqueH = 82;
-    const plaqueY = -panelH / 2 + 8;
-    const plaque = createStorybookNineSlice(
-      'titlePlaque',
-      plaqueW,
-      plaqueH,
-      { left: 64, top: 24, right: 64, bottom: 24 },
-      { fill: 0xfff5db, stroke: 0x522d18, radius: 24, strokeWidth: 6 },
-    );
-    plaque.position.set(0, plaqueY);
-    modal.addChild(plaque);
-
-    const title = new PIXI.Text('今日限定特调', {
-      fontFamily: FONT,
-      fontSize: 32,
-      fill: 0xffe45c,
-      fontWeight: '900',
-      stroke: 0x592c14,
-      strokeThickness: 6.5,
-      lineJoin: 'round',
-    });
-    title.anchor.set(0.5);
-    title.resolution = 2;
-    title.position.set(0, plaqueY - 1);
-    modal.addChild(title);
 
     const closeModal = () => {
       AudioManager.playButtonSound();
       this.markDailyRuleIntroSeenToday();
       destroyContainerChildren(this.overlayLayer);
     };
-    const closeBtn = createStorybookCloseButton(58, closeModal);
-    closeBtn.position.set(panelW / 2 - 14, -panelH / 2 + 12);
-    modal.addChild(closeBtn);
 
-    // 饮品主题副标题
-    const drinkBanner = new PIXI.Text(`收集目标水果，特调「${this.level.drinkName}」`, {
+    // 一体化绘本紧凑看板（彻底告别多层程序框与三段式长文案墙！）
+    const { root, stage } = createCompactStorybookBoardShell(
+      '今日特调',
+      closeModal,
+      true,
+      fromHelpButton,
+    );
+    this.overlayLayer.addChild(root);
+
+    // 1. 饮品主标（精简直接点出今日特调名）
+    const drinkBanner = new PIXI.Text(`「${this.level.drinkName}」`, {
       fontFamily: FONT,
-      fontSize: 23,
-      fill: 0x6b3818,
+      fontSize: 28,
+      fill: 0x5c2c10,
       fontWeight: '900',
     });
     drinkBanner.anchor.set(0.5);
     drinkBanner.resolution = 2;
-    drinkBanner.position.set(0, -panelH / 2 + 90);
-    modal.addChild(drinkBanner);
+    drinkBanner.position.set(0, -152);
+    stage.addChild(drinkBanner);
 
-    // 目标水果展示手账卡片行
-    const targetRow = this.createRuleTargetFruitRow(panelW - 88);
-    targetRow.position.set(0, -panelH / 2 + 196);
-    modal.addChild(targetRow);
+    // 2. 目标鲜果核心主视觉（使用手绘发光瓷卡，大果 + 粗体 ×N，彻底解决小字压边框！）
+    const targetRow = this.createRuleTargetFruitRow(464);
+    targetRow.position.set(0, -48);
+    stage.addChild(targetRow);
 
-    // 今日特调词条高亮条
-    const modBoxW = panelW - 84;
-    const modBoxH = 54;
-    const modY = 6;
-    const modBg = new PIXI.Graphics();
-    modBg.beginFill(0xfff1cf, 1);
-    modBg.lineStyle(2.5, this.currentModifier.accentColor, 0.92);
-    modBg.drawRoundedRect(-modBoxW / 2, modY - modBoxH / 2, modBoxW, modBoxH, 16);
-    modBg.endFill();
-    modal.addChild(modBg);
+    // 3. 轻量一体化暖奶信息带：左显今日爽局词条、右直出「首通 50 金币 + 秘制果茶瓶」真实大图标！
+    const infoY = 78;
+    const stripW = 468;
+    const stripH = 92;
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = stripW;
+      sp.height = stripH;
+      sp.position.set(0, infoY);
+      stage.addChild(sp);
+    }
 
+    // 左侧：精简词条徽章 + 短说明（无嵌套外框）
     const modBadge = new PIXI.Graphics();
     modBadge.beginFill(this.currentModifier.accentColor, 1);
-    modBadge.lineStyle(2, 0x522d18, 1);
-    modBadge.drawRoundedRect(-modBoxW / 2 + 12, modY - 15, 108, 30, 15);
+    modBadge.drawRoundedRect(-stripW / 2 + 16, infoY - 28, 106, 26, 13);
     modBadge.endFill();
     const modBadgeTxt = new PIXI.Text(`✦ ${this.currentModifier.badge}`, {
       fontFamily: FONT,
@@ -3520,117 +3476,154 @@ export class DailyLimitedScene implements Scene {
     });
     modBadgeTxt.anchor.set(0.5);
     modBadgeTxt.resolution = 2;
-    modBadgeTxt.position.set(-modBoxW / 2 + 66, modY);
+    modBadgeTxt.position.set(-stripW / 2 + 69, infoY - 15);
 
-    const modDescTxt = new PIXI.Text(this.currentModifier.shortDesc, {
+    const modShort = new PIXI.Text(this.currentModifier.shortDesc, {
       fontFamily: FONT,
-      fontSize: 17,
-      fill: 0x5c3014,
+      fontSize: 16,
+      fill: 0x73421c,
       fontWeight: '900',
     });
-    modDescTxt.anchor.set(0, 0.5);
-    modDescTxt.resolution = 2;
-    const maxDescW = modBoxW - 144;
-    if (modDescTxt.width > maxDescW) {
-      modDescTxt.scale.set(maxDescW / modDescTxt.width);
-    }
-    modDescTxt.position.set(-modBoxW / 2 + 130, modY);
-    modal.addChild(modBadge, modBadgeTxt, modDescTxt);
+    modShort.anchor.set(0, 0.5);
+    modShort.resolution = 2;
+    if (modShort.width > 224) modShort.scale.set(224 / modShort.width);
+    modShort.position.set(-stripW / 2 + 18, infoY + 17);
+    stage.addChild(modBadge, modBadgeTxt, modShort);
 
-    // 简明手账规则框
-    const tipBoxW = panelW - 84;
-    const tipBoxH = 140;
-    const tipBoxY = 118;
-    const tipCard = createStorybookNineSlice(
-      'cardParchment',
-      tipBoxW,
-      tipBoxH,
-      { left: 28, top: 24, right: 28, bottom: 24 },
-      { fill: 0xfffcf4, stroke: 0x7a4a24, radius: 18 },
-    );
-    tipCard.position.set(0, tipBoxY);
-    modal.addChild(tipCard);
-
-    const tipText = new PIXI.Text(
-      '★ 点击带金星的目标水果，直飞下方白瓷订单盘\n✦ 其余水果点入木托盘，凑满 3 个相同自动消除\n◆ 每日首通必得 50 金币 + 秘制配方，手账可补挑往日',
-      {
-        fontFamily: FONT,
-        fontSize: 18,
-        fill: 0x5c3416,
-        fontWeight: '800',
-        lineHeight: 34,
-      },
-    );
-    tipText.anchor.set(0.5);
-    tipText.resolution = 2;
-    tipText.position.set(0, tipBoxY);
-    modal.addChild(tipText);
-
-    const startBtn = createStorybookButton(fromHelpButton ? '继续挑战' : '开始挑战', 252, 68, 'green', 26);
-    startBtn.position.set(0, panelH / 2 - 66);
-    startBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      closeModal();
+    // 右侧：首通真实大图标奖励（金币 ×50 + 手绘秘制果茶瓶 ×1，图先于字！）
+    const coinX = stripW / 2 - 126;
+    const coinIc = createCoinIcon(23);
+    coinIc.position.set(coinX, infoY - 13);
+    const coinQty = new PIXI.Text('×50', {
+      fontFamily: FONT,
+      fontSize: 18,
+      fill: 0xffe85c,
+      fontWeight: '900',
+      stroke: 0x6e310a,
+      strokeThickness: 4.5,
+      lineJoin: 'round',
     });
-    modal.addChild(startBtn);
+    coinQty.anchor.set(0.5);
+    coinQty.resolution = 2;
+    coinQty.position.set(coinX, infoY + 21);
+    stage.addChild(coinIc, coinQty);
+
+    const jarX = stripW / 2 - 52;
+    const jarTex = getStorybookModalV2Tex('recipeJar');
+    if (jarTex) {
+      const jar = new PIXI.Sprite(jarTex);
+      jar.anchor.set(0.5);
+      jar.scale.set(48 / Math.max(jarTex.width, jarTex.height));
+      jar.position.set(jarX, infoY - 11);
+      stage.addChild(jar);
+    }
+    const jarTag = new PIXI.Text('配方', {
+      fontFamily: FONT,
+      fontSize: 15,
+      fill: 0xb84814,
+      fontWeight: '900',
+    });
+    jarTag.anchor.set(0.5);
+    jarTag.resolution = 2;
+    jarTag.position.set(jarX, infoY + 22);
+    stage.addChild(jarTag);
+
+    // 一句极简玩法轻提示（替代旧版 3 大段说明文字！）
+    const whisper = new PIXI.Text('点金星果装盘 · 其余三同果消除', {
+      fontFamily: FONT,
+      fontSize: 17,
+      fill: 0x996940,
+      fontWeight: '800',
+    });
+    whisper.anchor.set(0.5);
+    whisper.resolution = 2;
+    whisper.position.set(0, 144);
+    stage.addChild(whisper);
+
+    // 4. 底部超大高光苹果绿主行动钮
+    const startBtn = createStorybookCtaPill(
+      fromHelpButton ? '继续挑战' : '开始挑战',
+      316,
+      82,
+      'green',
+      closeModal,
+      { fontSize: 30 },
+    );
+    startBtn.position.set(0, 214);
+    stage.addChild(startBtn);
   }
 
   private createRuleTargetFruitRow(maxWidth: number): PIXI.Container {
     const root = new PIXI.Container();
     const n = this.level.targets.length;
-    const gap = 18;
-    const cardW = Math.min(200, Math.max(138, Math.floor((maxWidth - (n - 1) * gap) / n)));
-    const cardH = 148;
+    const gap = 16;
+    const cardW = n === 1 ? 176 : n === 2 ? 158 : Math.min(144, Math.floor((maxWidth - (n - 1) * gap) / n));
+    const cardH = 154;
     const totalW = n * cardW + (n - 1) * gap;
     const startX = -totalW / 2;
+    const cardTex = getStorybookModalV2Tex('cardActive');
 
     this.level.targets.forEach((target, index) => {
       const fruit = FRUIT_MAP[target.fruitId];
       const card = new PIXI.Container();
       card.position.set(startX + index * (cardW + gap) + cardW / 2, 0);
 
-      const bg = createStorybookNineSlice(
-        'cardHighlight',
-        cardW,
-        cardH,
-        { left: 28, top: 28, right: 28, bottom: 28 },
-        { fill: 0xfff2c7, stroke: 0xc75d16, radius: 18 },
-      );
-      card.addChild(bg);
+      const aura = createSoftWarmAuraSprite(cardW * 1.12, 0xffd24a, 0.45);
+      card.addChild(aura);
 
-      const dish = new PIXI.Graphics();
-      dish.beginFill(0xfffef5, 0.92);
-      dish.lineStyle(2, 0xe8a43e, 0.72);
-      dish.drawCircle(0, -18, 34);
-      dish.endFill();
-      card.addChild(dish);
+      if (cardTex) {
+        const sp = new PIXI.Sprite(cardTex);
+        sp.anchor.set(0.5);
+        sp.width = cardW;
+        sp.height = cardH;
+        card.addChild(sp);
+      } else {
+        const bg = createStorybookNineSlice(
+          'cardHighlight',
+          cardW,
+          cardH,
+          { left: 28, top: 28, right: 28, bottom: 28 },
+          { fill: 0xfff2c7, stroke: 0xc75d16, radius: 18 },
+        );
+        card.addChild(bg);
+      }
 
-      const icon = this.createFruitIcon(target.fruitId, 60);
-      icon.position.set(0, -18);
+      // 顶带清晰标出水果名（绝不挤压底部边框！）
+      const nameTop = new PIXI.Text(fruit.label, {
+        fontFamily: FONT,
+        fontSize: 19,
+        fill: 0xfffef6,
+        fontWeight: '900',
+        stroke: 0x7a2e08,
+        strokeThickness: 3.5,
+        lineJoin: 'round',
+      });
+      nameTop.anchor.set(0.5);
+      nameTop.resolution = 2;
+      nameTop.position.set(0, -cardH / 2 + 20);
+      card.addChild(nameTop);
+
+      // 中央大号饱满目标鲜果（无多余圆框！）
+      const icon = this.createFruitIcon(target.fruitId, 68);
+      icon.position.set(0, 2);
       card.addChild(icon);
 
-      const label = new PIXI.Text(`${fruit.label} ×${target.requiredCount}`, {
-        fontFamily: FONT,
-        fontSize: 20,
-        fill: 0x5c2d10,
-        fontWeight: '900',
-      });
-      label.anchor.set(0.5);
-      label.resolution = 2;
-      label.position.set(0, 38);
-      card.addChild(label);
-
+      // 底部粗体数量焦点（进行中则展示 进度/目标）
       const collected = this.collectedByFruit[target.fruitId] ?? 0;
-      const sub = new PIXI.Text(collected > 0 ? `已收集 ${collected}/${target.requiredCount}` : '今日必备主料', {
+      const qtyStr = collected > 0 ? `${collected}/${target.requiredCount}` : `×${target.requiredCount}`;
+      const qty = new PIXI.Text(qtyStr, {
         fontFamily: FONT,
-        fontSize: 15,
-        fill: collected >= target.requiredCount ? 0x3b8c3b : 0xb35518,
-        fontWeight: '800',
+        fontSize: 26,
+        fill: collected >= target.requiredCount ? 0x3b8c3b : 0xfffef6,
+        fontWeight: '900',
+        stroke: collected >= target.requiredCount ? 0xfffef6 : 0x6b2f0b,
+        strokeThickness: 5.5,
+        lineJoin: 'round',
       });
-      sub.anchor.set(0.5);
-      sub.resolution = 2;
-      sub.position.set(0, 58);
-      card.addChild(sub);
+      qty.anchor.set(0.5);
+      qty.resolution = 2;
+      qty.position.set(0, cardH / 2 - 26);
+      card.addChild(qty);
 
       root.addChild(card);
     });

@@ -83,6 +83,7 @@ import {
   preloadStorybookUiKit,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
+import { preloadStorybookModalBoardsV2 } from '@/utils/storybookModalBoards';
 import { TextureCache } from '@/utils/TextureCache';
 import { FRUIT_SLICE_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { isFruitSliceTutorialDone, markFruitSliceTutorialDone } from '@/utils/tutorialState';
@@ -582,6 +583,7 @@ export class FruitSliceEndlessScene implements Scene {
         loadDailyLimitedSubpackage(),
         loadFruitSliceSubpackage(),
         preloadStorybookUiKit(),
+        preloadStorybookModalBoardsV2(),
       ]);
       const sliceIds = FRUIT_CONFIGS.filter((fruit) => FRUIT_SLICE_ID_SET.has(fruit.id));
       await Promise.all([

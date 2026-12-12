@@ -1,22 +1,25 @@
 import * as PIXI from 'pixi.js';
-import {
-  HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_KEY,
-  HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_PATH,
-  HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_KEY,
-  HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_PATH,
-  HOME_MILESTONE_GIFT_PANEL_COMPOSITE,
-  HOME_MILESTONE_GIFT_PANEL_DISPLAY,
-  HOME_MILESTONE_GIFT_PANEL_LAYOUT,
-  HOME_MILESTONE_GIFT_PANEL_NINE_SLICE,
-  HOME_MILESTONE_GIFT_PANEL_TEXTURE_KEY,
-  HOME_MILESTONE_GIFT_PANEL_TEXTURE_PATH,
-} from '@/config/homeMilestoneGiftAssets';
 import type { LevelMilestoneGiftDef } from '@/config/levelMilestoneGifts';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { createCoinIcon } from '@/gameobjects/CoinBar';
-import { createRewardIconNode } from '@/utils/gachaRewardIcons';
-import { TextureCache } from '@/utils/TextureCache';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
+import {
+  createRewardIconNode,
+  getRewardItemShortLabel,
+  preloadGachaRewardIconTextures,
+} from '@/utils/gachaRewardIcons';
+import {
+  createFullBleedDim,
+  createStorybookCtaPill,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import {
+  createSoftWarmAuraSprite,
+  createStorybookCloseButton,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 
 export interface HomeMilestoneGiftPanelHandlers {
   readonly onWatchAd: () => void | Promise<void>;
@@ -24,22 +27,17 @@ export interface HomeMilestoneGiftPanelHandlers {
   readonly onClose?: () => void;
 }
 
-interface PanelMetrics {
-  panelW: number;
-  panelH: number;
-  usesArt: boolean;
-  composite: boolean;
-}
-
-/** 首页大礼包：v5 整图含文案道具，程序仅叠广告计数/领取。 */
+/**
+ * 首页超值礼包 v6（100% 统一夏日果店绘本水彩风格）：
+ * - 淘汰与整游画风冲突的赌场灯泡红框整图，升级为暖木珊瑚缎带果店礼包看板（分包承载，零主包增量）；
+ * - 零烤死促销废字，直接以「2×3 居中发光大图标 + 粗体 ×N」清透呈现全部 6 项好礼，底部单一强焦点大按钮。
+ */
 export class HomeMilestoneGiftPanel {
   readonly root = new PIXI.Container();
 
   private readonly panelRoot = new PIXI.Container();
-  private readonly contentRoot = new PIXI.Container();
   private readonly actionButtonRoot = new PIXI.Container();
-  private actionButtonLabel: PIXI.Text | null = null;
-  private panelMetrics: PanelMetrics = { panelW: 520, panelH: 640, usesArt: false, composite: false };
+  private readonly progressRoot = new PIXI.Container();
   private gift: LevelMilestoneGiftDef | null = null;
   private handlers: HomeMilestoneGiftPanelHandlers | null = null;
   private currentAdViews = 0;
@@ -52,9 +50,8 @@ export class HomeMilestoneGiftPanel {
 
   static async preload(): Promise<void> {
     await Promise.all([
-      TextureCache.load(HOME_MILESTONE_GIFT_PANEL_TEXTURE_KEY, HOME_MILESTONE_GIFT_PANEL_TEXTURE_PATH),
-      TextureCache.load(HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_KEY, HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_PATH),
-      TextureCache.load(HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_KEY, HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_PATH),
+      preloadStorybookModalBoardsV2(),
+      preloadGachaRewardIconTextures(),
     ]);
   }
 
@@ -66,267 +63,256 @@ export class HomeMilestoneGiftPanel {
     this.hide();
     this.gift = gift;
     this.handlers = handlers;
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-    const centerX = W / 2;
+    this.currentAdViews = adViews;
     this.root.visible = true;
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x06121b, 0.78);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    dim.on('pointertap', () => this.close());
-    this.root.addChild(dim);
-
-    const panelY = H * 0.46;
-    this.panelRoot.position.set(centerX, panelY);
-    this.panelRoot.eventMode = 'static';
-    this.panelRoot.on('pointertap', (event) => {
-      event.stopPropagation();
+    this.renderPanel();
+    void HomeMilestoneGiftPanel.preload().then(() => {
+      if (this.root.visible && this.gift) {
+        this.renderPanel();
+      }
     });
-    this.root.addChild(this.panelRoot);
-
-    this.panelMetrics = this.mountPanelBackground(W);
-    const { panelW, panelH } = this.panelMetrics;
-    const halfH = panelH / 2;
-    const layout = HOME_MILESTONE_GIFT_PANEL_LAYOUT;
-
-    if (!this.panelMetrics.composite) {
-      this.contentRoot.removeChildren();
-      this.panelRoot.addChild(this.contentRoot);
-
-      const title = new PIXI.Text(gift.previewTitle, {
-        fontSize: layout.titleFontSize,
-        fill: 0xfff06a,
-        fontWeight: '900',
-        stroke: 0xe83324,
-        strokeThickness: 7,
-        lineJoin: 'round',
-        dropShadow: true,
-        dropShadowBlur: 4,
-        dropShadowDistance: 2,
-        dropShadowColor: 0x6d2a10,
-      });
-      title.anchor.set(0.5);
-      title.position.set(0, -halfH + panelH * layout.titleYRatio);
-      title.resolution = 2;
-      this.contentRoot.addChild(title);
-
-      const subtitle = new PIXI.Text(`观看 ${gift.requiredAdViews} 次广告即可免费领取`, {
-        fontSize: layout.subtitleFontSize,
-        fill: 0xff6a3d,
-        fontWeight: '800',
-        stroke: 0x5a3218,
-        strokeThickness: 4,
-        lineJoin: 'round',
-      });
-      subtitle.anchor.set(0.5);
-      subtitle.position.set(0, -halfH + panelH * layout.subtitleYRatio);
-      subtitle.resolution = 2;
-      this.contentRoot.addChild(subtitle);
-
-      const rewardGrid = this.createRewardGrid(gift, W);
-      rewardGrid.position.set(0, -halfH + panelH * layout.rewardsYRatio);
-      this.contentRoot.addChild(rewardGrid);
-    }
-
-    this.actionButtonRoot.position.set(0, -halfH + panelH * layout.actionButtonYRatio);
-    this.panelRoot.addChild(this.actionButtonRoot);
-    this.actionButtonRoot.eventMode = 'static';
-    this.actionButtonRoot.cursor = 'pointer';
-    this.actionButtonRoot.on('pointertap', (event) => {
-      event.stopPropagation();
-      void this.onActionTap();
-    });
-
-    const closeHint = new PIXI.Text('点击空白处关闭', {
-      fontSize: 20,
-      fill: 0xfdf1d4,
-      fontWeight: '800',
-      stroke: 0x3b2316,
-      strokeThickness: 3,
-    });
-    closeHint.anchor.set(0.5);
-    closeHint.position.set(centerX, H * 0.84);
-    closeHint.resolution = 2;
-    closeHint.eventMode = 'none';
-    this.root.addChild(closeHint);
-
-    this.refreshActionButton(adViews, gift.requiredAdViews);
   }
 
   refreshActionButton(adViews: number, requiredAds: number): void {
-    if (!this.gift) {
-      return;
-    }
+    if (!this.gift) return;
     const max = Math.max(1, requiredAds);
     const current = Math.min(Math.max(0, adViews), max);
     this.currentAdViews = current;
     const ready = current >= max;
-    const { panelW } = this.panelMetrics;
 
+    destroyContainerChildren(this.progressRoot);
     destroyContainerChildren(this.actionButtonRoot);
-    const layout = HOME_MILESTONE_GIFT_PANEL_LAYOUT;
-    const btnW = Math.min(layout.actionButtonMaxWidth, panelW * layout.actionButtonWidthRatio);
-    const btnH = this.panelMetrics.composite ? 68 : 54;
 
-    if (!this.panelMetrics.composite) {
-      const btnTex = TextureCache.get(
-        ready ? HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_KEY : HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_KEY,
-      );
-      if (btnTex && btnTex !== PIXI.Texture.EMPTY && btnTex.width > 4) {
-        const sp = new PIXI.Sprite(btnTex);
-        sp.anchor.set(0.5);
-        const scale = btnW / btnTex.width;
-        sp.scale.set(scale);
-        this.actionButtonRoot.addChild(sp);
-        const scaledBtnH = btnTex.height * scale;
-        this.actionButtonRoot.hitArea = new PIXI.Rectangle(
-          -btnW / 2,
-          -scaledBtnH / 2,
-          btnW,
-          scaledBtnH,
-        );
-      } else {
-        const bg = new PIXI.Graphics();
-        if (ready) {
-          bg.beginFill(0x6ee04a);
-          bg.lineStyle(3, 0xffffff, 1);
-          bg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
-          bg.endFill();
-        } else {
-          bg.beginFill(0xffa726);
-          bg.lineStyle(3, 0xffffff, 1);
-          bg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
-          bg.endFill();
-        }
-        this.actionButtonRoot.addChild(bg);
-        this.actionButtonRoot.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
-      }
-    } else {
-      this.actionButtonRoot.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
+    // 1. 极简视觉进度珠（2 枚大号圆珠一目了然）
+    const pipW = 54;
+    const pipH = 12;
+    const gap = 12;
+    const totalW = max * pipW + (max - 1) * gap;
+    const pipsG = new PIXI.Graphics();
+    for (let i = 0; i < max; i += 1) {
+      const px = -totalW / 2 + i * (pipW + gap);
+      const done = i < current;
+      pipsG.beginFill(done ? 0x52c23e : 0xe4cda4, 1);
+      pipsG.lineStyle(2, 0x7a4820, 0.55);
+      pipsG.drawRoundedRect(px, -pipH / 2, pipW, pipH, pipH / 2);
+      pipsG.endFill();
     }
+    this.progressRoot.addChild(pipsG);
 
-    const label = formatMilestoneGiftActionLabel(current, max, ready);
-    this.actionButtonLabel = new PIXI.Text(label, {
-      fontSize: ready ? layout.actionButtonFontSizeReady : layout.actionButtonFontSizePending,
-      fill: 0xffffff,
-      fontWeight: '900',
-      stroke: ready ? 0x2a6d1f : 0x8a4217,
-      strokeThickness: 5,
-      lineJoin: 'round',
-    });
-    this.actionButtonLabel.anchor.set(0.5);
-    this.actionButtonLabel.position.set(0, layout.actionButtonLabelOffsetY);
-    this.actionButtonLabel.resolution = 2;
-    this.actionButtonRoot.addChild(this.actionButtonLabel);
+    const remaining = Math.max(0, max - current);
+    const statusHint = new PIXI.Text(
+      ready
+        ? '已集满，立即拆开！'
+        : remaining === 1
+          ? '再看 1 次视频即可全拿'
+          : `看 ${max} 次视频免费全拿`,
+      {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 18,
+        fill: ready ? 0x3b8c2a : 0x8a5428,
+        fontWeight: '900',
+      },
+    );
+    statusHint.anchor.set(0.5);
+    statusHint.resolution = 2;
+    statusHint.position.set(0, -24);
+    this.progressRoot.addChild(statusHint);
+
+    // 2. 底部单一超大主行动钮（待看视频：高光芒果橙+视频标；已满：高光苹果绿「立即领取」）
+    const label = ready ? '立即领取' : `免费领取 (${current}/${max})`;
+    const cta = createStorybookCtaPill(
+      label,
+      348,
+      86,
+      ready ? 'green' : 'orange',
+      () => {
+        void this.onActionTap();
+      },
+      {
+        fontSize: ready ? 30 : 26,
+        leftIcon: ready ? undefined : createStorybookVideoIcon(0.92),
+      },
+    );
+    this.actionButtonRoot.addChild(cta);
   }
 
   hide(): void {
     this.gift = null;
     this.handlers = null;
-    this.actionButtonLabel = null;
-    this.panelMetrics = { panelW: 520, panelH: 640, usesArt: false, composite: false };
     this.panelRoot.removeAllListeners();
-    this.actionButtonRoot.removeAllListeners();
     this.root.removeAllListeners();
-    this.clearEphemeralOverlayChildren();
-    this.clearPanelDynamicChildren();
+    destroyContainerChildren(this.progressRoot);
+    destroyContainerChildren(this.actionButtonRoot);
+    for (const child of [...this.panelRoot.children]) {
+      if (child === this.progressRoot || child === this.actionButtonRoot) continue;
+      this.panelRoot.removeChild(child);
+      child.destroy({ children: true });
+    }
+    for (const child of [...this.root.children]) {
+      if (child === this.panelRoot) continue;
+      this.root.removeChild(child);
+      child.destroy({ children: true });
+    }
     if (this.panelRoot.parent) {
       this.panelRoot.parent.removeChild(this.panelRoot);
     }
     this.root.visible = false;
   }
 
-  /** 只销毁蒙层、关闭提示等临时节点，保留 panelRoot / contentRoot / actionButtonRoot。 */
-  private clearEphemeralOverlayChildren(): void {
+  private renderPanel(): void {
+    if (!this.gift) return;
+    const gift = this.gift;
+    const W = Game.logicWidth;
+    const H = Game.logicHeight;
+
     for (const child of [...this.root.children]) {
-      if (child === this.panelRoot) {
-        continue;
-      }
+      if (child === this.panelRoot) continue;
       this.root.removeChild(child);
       child.destroy({ children: true });
     }
-  }
-
-  /** 清掉九宫格面板等动态子节点，不 destroy 持久容器本身。 */
-  private clearPanelDynamicChildren(): void {
     for (const child of [...this.panelRoot.children]) {
-      if (child === this.contentRoot || child === this.actionButtonRoot) {
-        continue;
-      }
+      if (child === this.progressRoot || child === this.actionButtonRoot) continue;
       this.panelRoot.removeChild(child);
       child.destroy({ children: true });
     }
-    this.contentRoot.removeChildren();
-    this.actionButtonRoot.removeChildren();
-  }
 
-  private mountPanelBackground(screenW: number): PanelMetrics {
-    const tex = TextureCache.get(HOME_MILESTONE_GIFT_PANEL_TEXTURE_KEY);
-    const composite = HOME_MILESTONE_GIFT_PANEL_COMPOSITE;
-    const display = HOME_MILESTONE_GIFT_PANEL_DISPLAY;
-    const maxPanelH = Math.min(
-      composite ? display.maxHeight : 580,
-      Game.logicHeight * (composite ? display.heightRatio : 0.62),
-    );
-    const targetW = Math.min(
-      composite ? display.maxWidth : 560,
-      screenW * display.widthRatio,
-      screenW - display.screenPaddingX * 2,
-    );
-    if (!tex || tex === PIXI.Texture.EMPTY || tex.width <= 4) {
-      const targetH = maxPanelH;
-      const panelBg = new PIXI.Graphics();
-      panelBg.beginFill(0xf5e6c8, 0.98);
-      panelBg.lineStyle(4, 0x5a3218, 1);
-      panelBg.drawRoundedRect(-targetW / 2, -targetH / 2, targetW, targetH, 28);
-      panelBg.endFill();
-      this.panelRoot.addChild(panelBg);
-      return { panelW: targetW, panelH: targetH, usesArt: false, composite };
+    const dim = createFullBleedDim(0.6, 0x241309, () => this.close());
+    this.root.addChildAt(dim, 0);
+
+    const boardW = 680;
+    const boardH = 826;
+    const maxW = W - 20;
+    const maxH = H - Math.max(132, Game.safeTop + 80);
+    const fitScale = Math.min(1, maxW / boardW, maxH / boardH);
+
+    this.panelRoot.position.set(Math.round(W / 2), Math.round(H / 2 + 12));
+    this.panelRoot.scale.set(fitScale);
+    this.panelRoot.eventMode = 'static';
+    this.panelRoot.removeAllListeners();
+    this.panelRoot.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
+    if (!this.panelRoot.parent) {
+      this.root.addChild(this.panelRoot);
+    } else {
+      this.root.setChildIndex(this.panelRoot, this.root.children.length - 1);
     }
 
-    if (composite) {
-      const scale = Math.min(targetW / tex.width, maxPanelH / tex.height);
-      const panel = new PIXI.Sprite(tex);
-      panel.anchor.set(0.5);
-      panel.scale.set(scale);
-      this.panelRoot.addChild(panel);
-      return {
-        panelW: tex.width * scale,
-        panelH: tex.height * scale,
-        usesArt: true,
-        composite: true,
-      };
+    // 1. 统一夏日果店珊瑚缎带木质大看板（680×826，内区 476×556，顶匾中心 y=-304）
+    const boardTex = getStorybookModalV2Tex('giftBoard');
+    if (boardTex) {
+      const sp = new PIXI.Sprite(boardTex);
+      sp.anchor.set(0.5);
+      sp.width = boardW;
+      sp.height = boardH;
+      this.panelRoot.addChild(sp);
+    } else {
+      const fb = new PIXI.Graphics();
+      fb.beginFill(0xfff9ec, 1);
+      fb.lineStyle(12, 0xb86d35, 1);
+      fb.drawRoundedRect(-260, -320, 520, 660, 32);
+      fb.endFill();
+      this.panelRoot.addChild(fb);
     }
 
-    const targetH = maxPanelH;
-    const slice = HOME_MILESTONE_GIFT_PANEL_NINE_SLICE;
-    const panel = new PIXI.NineSlicePlane(
-      tex,
-      slice.left,
-      slice.top,
-      slice.right,
-      slice.bottom,
-    );
-    panel.width = targetW;
-    panel.height = targetH;
-    panel.pivot.set(targetW / 2, targetH / 2);
-    panel.position.set(0, 0);
-    this.panelRoot.addChild(panel);
-    return {
-      panelW: targetW,
-      panelH: targetH,
-      usesArt: true,
-      composite: false,
-    };
+    // 2. 顶部手绘暖木招牌主标题（居中嵌在珊瑚蝴蝶结下方的拱形牌匾正中）
+    const title = new PIXI.Text(gift.previewTitle || '超值礼包', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 38,
+      fill: 0xffe454,
+      fontWeight: '900',
+      stroke: 0x5c2b10,
+      strokeThickness: 7.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x4a200a,
+      dropShadowAlpha: 0.35,
+      dropShadowDistance: 3,
+      dropShadowBlur: 2,
+    });
+    title.anchor.set(0.5);
+    title.resolution = 2;
+    title.position.set(0, -286);
+    this.panelRoot.addChild(title);
+
+    // 3. 右上角统一珊瑚红陶瓷关闭钮
+    const closeBtn = createStorybookCloseButton(56, () => this.close());
+    closeBtn.position.set(256, -244);
+    this.panelRoot.addChild(closeBtn);
+
+    // 4. 2×3 对称发光大图标好礼陈列（零内框、零促销杂字，纯暖光晕 + 大图标 + 粗体 ×N！）
+    const allRewards: Array<
+      | { kind: 'bowlTool'; tool: 'addDish' | 'remove' | 'shuffle'; count: number; shortName: string }
+      | { kind: 'fruitSliceTool'; tool: 'eliminate' | 'shuffle'; count: number; shortName: string }
+      | { kind: 'coins'; count: number; shortName: string }
+    > = [
+      ...gift.toolRewards.map((item) => ({
+        ...item,
+        shortName:
+          item.kind === 'fruitSliceTool'
+            ? item.tool === 'eliminate'
+              ? '切消'
+              : '果切打乱'
+            : getRewardItemShortLabel(item),
+      })),
+      { kind: 'coins' as const, count: gift.coins, shortName: '金币' },
+    ];
+
+    const cols = 3;
+    const colSpacing = 148;
+    const rowY = [-134, 34];
+    allRewards.slice(0, 6).forEach((item, idx) => {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      const cx = (c - 1) * colSpacing;
+      const cy = rowY[r] ?? 34;
+      const isCoins = item.kind === 'coins';
+
+      // 柔和日光暖晕托底（无硬框，与手账水彩纸自然融为一体）
+      const aura = createSoftWarmAuraSprite(isCoins ? 138 : 128, isCoins ? 0xffd242 : 0xffe49e, isCoins ? 0.68 : 0.56);
+      aura.position.set(cx, cy - 10);
+      this.panelRoot.addChild(aura);
+
+      const iconSize = isCoins ? 80 : 104;
+      const ic = createRewardIconNode(item, iconSize, () => createCoinIcon(Math.round(iconSize * 0.48)));
+      ic.position.set(cx, cy - 10);
+      this.panelRoot.addChild(ic);
+
+      const qty = new PIXI.Text(`×${item.count}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: isCoins ? 26 : 24,
+        fill: isCoins ? 0xffe85c : 0xfffef6,
+        fontWeight: '900',
+        stroke: isCoins ? 0x732d08 : 0x522a12,
+        strokeThickness: 5.5,
+        lineJoin: 'round',
+      });
+      qty.anchor.set(0.5);
+      qty.resolution = 2;
+      qty.position.set(cx, cy + 42);
+      this.panelRoot.addChild(qty);
+
+      const name = new PIXI.Text(item.shortName, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 16,
+        fill: 0x8c562c,
+        fontWeight: '800',
+      });
+      name.anchor.set(0.5);
+      name.resolution = 2;
+      name.position.set(cx, cy + 68);
+      this.panelRoot.addChild(name);
+    });
+
+    // 5. 进度珠 & 底部大行动钮
+    this.progressRoot.position.set(0, 174);
+    this.actionButtonRoot.position.set(0, 250);
+    this.panelRoot.addChild(this.progressRoot, this.actionButtonRoot);
+
+    this.refreshActionButton(this.currentAdViews, gift.requiredAdViews);
   }
 
   private async onActionTap(): Promise<void> {
-    if (!this.gift || !this.handlers) {
-      return;
-    }
+    if (!this.gift || !this.handlers) return;
     AudioManager.playButtonSound();
     const ready = this.currentAdViews >= this.gift.requiredAdViews;
     if (ready) {
@@ -341,76 +327,6 @@ export class HomeMilestoneGiftPanel {
     this.handlers?.onClose?.();
     this.hide();
   }
-
-  private createRewardGrid(gift: LevelMilestoneGiftDef, screenW: number): PIXI.Container {
-    const root = new PIXI.Container();
-    const layout = HOME_MILESTONE_GIFT_PANEL_LAYOUT;
-    const iconSize = screenW < 360 ? layout.rewardIconSizeNarrow : layout.rewardIconSize;
-    const gap = screenW < 360 ? 8 : 12;
-    const rowStep = iconSize + layout.rewardRowGap;
-    const tools = gift.toolRewards;
-    const toolRow1 = this.layoutRewardRow(tools.slice(0, 3), iconSize, gap, screenW);
-    const toolRow2 = this.layoutRewardRow(tools.slice(3), iconSize, gap, screenW);
-    const coinRow = this.layoutRewardRow(
-      [{ kind: 'coins' as const, count: gift.coins }],
-      iconSize,
-      gap,
-      screenW,
-    );
-
-    toolRow1.position.set(0, -rowStep);
-    toolRow2.position.set(0, 0);
-    coinRow.position.set(0, rowStep);
-    root.addChild(toolRow1);
-    root.addChild(toolRow2);
-    root.addChild(coinRow);
-    return root;
-  }
-
-  private layoutRewardRow(
-    slots: Array<
-      | { kind: 'bowlTool'; tool: 'addDish' | 'remove' | 'shuffle'; count: number }
-      | { kind: 'fruitSliceTool'; tool: 'eliminate' | 'shuffle'; count: number }
-      | { kind: 'coins'; count: number }
-    >,
-    iconSize: number,
-    gap: number,
-    screenW: number,
-  ): PIXI.Container {
-    const row = new PIXI.Container();
-    const totalW = slots.length * iconSize + (slots.length - 1) * gap;
-    let x = -totalW / 2 + iconSize / 2;
-    for (const slot of slots) {
-      const cell = new PIXI.Container();
-      cell.position.set(x, 0);
-      cell.addChild(
-        createRewardIconNode(slot, iconSize, () => createCoinIcon(iconSize * 0.92)),
-      );
-      const countLabel = new PIXI.Text(`x${slot.count}`, {
-        fontSize: screenW < 360 ? 15 : 17,
-        fill: 0xfff4c2,
-        fontWeight: '900',
-        stroke: 0x6d2a10,
-        strokeThickness: 4,
-        lineJoin: 'round',
-      });
-      countLabel.anchor.set(1, 1);
-      countLabel.position.set(iconSize * 0.42, iconSize * 0.42);
-      countLabel.resolution = 2;
-      cell.addChild(countLabel);
-      row.addChild(cell);
-      x += iconSize + gap;
-    }
-    return row;
-  }
-}
-
-function formatMilestoneGiftActionLabel(current: number, max: number, ready: boolean): string {
-  if (ready) {
-    return '领取';
-  }
-  const adCountWord = max === 2 ? '两' : String(max);
-  return `看${adCountWord}个广告获得 ${current}/${max}`;
 }
 
 function destroyContainerChildren(container: PIXI.Container): void {

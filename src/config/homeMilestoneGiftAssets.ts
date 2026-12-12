@@ -1,17 +1,20 @@
 /** 首页大礼包激励视频广告位（独立于闯关道具广告）。 */
 export const HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID = 'adunit-6471a691220f784f';
 
-/** v5 整图已含标题/道具/文案，仅底部按钮由程序叠广告进度。 */
-export const HOME_MILESTONE_GIFT_PANEL_COMPOSITE = true;
+/** v6 统一绘本水彩果店缎带礼包看板（落入 gacha_assets 分包，释放主包 ~217 KB）。 */
+export const HOME_MILESTONE_GIFT_PANEL_COMPOSITE = false;
 
-export const HOME_MILESTONE_GIFT_PANEL_TEXTURE_KEY = 'home_milestone_gift_panel';
-export const HOME_MILESTONE_GIFT_PANEL_TEXTURE_PATH = 'assets/images/home_milestone_gift_panel_v5.png';
+export const HOME_MILESTONE_GIFT_PANEL_TEXTURE_KEY = 'sb_modal_v2_giftBoard';
+export const HOME_MILESTONE_GIFT_PANEL_TEXTURE_PATH =
+  'subpackages/gacha_assets/assets/images/daily_activity_v2/home_gift_board_v6.png';
 
-export const HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_KEY = 'home_milestone_gift_btn_orange';
-export const HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_PATH = 'assets/images/home_milestone_gift_btn_orange_v2.png';
+export const HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_KEY = 'sb_modal_v2_ctaOrange';
+export const HOME_MILESTONE_GIFT_BTN_ORANGE_TEXTURE_PATH =
+  'subpackages/gacha_assets/assets/images/daily_activity_v2/daily_cta_orange_v2.png';
 
-export const HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_KEY = 'home_milestone_gift_btn_green';
-export const HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_PATH = 'assets/images/home_milestone_gift_btn_green_v2.png';
+export const HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_KEY = 'sb_modal_v2_ctaGreen';
+export const HOME_MILESTONE_GIFT_BTN_GREEN_TEXTURE_PATH =
+  'subpackages/gacha_assets/assets/images/daily_activity_v2/daily_cta_green_v2.png';
 
 /** 非 composite 时九宫格；v5 整图不用。 */
 export const HOME_MILESTONE_GIFT_PANEL_NINE_SLICE = {
