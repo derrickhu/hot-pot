@@ -87,6 +87,7 @@ export interface HomeHeroStageCallbacks {
 export class HomeHeroStage extends PIXI.Container {
   private readonly callbacks: HomeHeroStageCallbacks;
   private readonly bearWrap = new PIXI.Container();
+  private readonly bearShadow = new PIXI.Graphics();
   private readonly bearSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly bearHatLayer = new PIXI.Container();
   private readonly speechBubble = new PIXI.Container();
@@ -123,9 +124,9 @@ export class HomeHeroStage extends PIXI.Container {
     super();
     this.callbacks = callbacks;
 
-    // 1. 主厨小熊（锚定底部中心，确保双爪稳稳搭在窗台边沿不悬空）
+    // 1. 前台萌宠店长（锚定底部中心，稳稳坐落木窗台齐平零悬空）
     this.bearSprite.anchor.set(0.5, 1);
-    this.bearWrap.addChild(this.bearSprite, this.bearHatLayer);
+    this.bearWrap.addChild(this.bearShadow, this.bearSprite, this.bearHatLayer);
     this.bearWrap.eventMode = 'static';
     this.bearWrap.cursor = 'pointer';
     this.bearWrap.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
@@ -320,6 +321,10 @@ export class HomeHeroStage extends PIXI.Container {
       this.bearSprite.visible = false;
     }
     this.bearWrap.hitArea = new PIXI.Rectangle(-w * 0.5, -h, w, h);
+    this.bearShadow.clear();
+    this.bearShadow.beginFill(0x5c3012, 0.20);
+    this.bearShadow.drawEllipse(0, -6, w * 0.42, 11);
+    this.bearShadow.endFill();
 
     // 实时头饰挂载（支持侧脸卡皮巴拉、右偏头鹈鹕、两眼间呆呆蛙、歪脖长颈鹿、大方脸藏狐的精准贴合！）
     this.clearContainer(this.bearHatLayer);
@@ -520,7 +525,7 @@ export class HomeHeroStage extends PIXI.Container {
 
   private triggerBearTap(): void {
     AudioManager.playButtonSound();
-    this.bearJumpVel = -210;
+    this.bearJumpVel = -148;
     this.spawnSparkles(0, -this.bearDisplayH * 0.65, 8);
     const mascotDef = getShopkeeperMascotDef(getEquippedShopkeeperId());
     const hasHat = Boolean(getEquippedBearHatId());

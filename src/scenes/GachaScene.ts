@@ -77,6 +77,7 @@ import { loadBowlSubpackage, loadGachaAssetsSubpackage } from '@/utils/loadBowlS
 import {
   createFullBleedDim,
   createStorybookCtaPill,
+  createStorybookRibbonBadge,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
@@ -91,14 +92,14 @@ import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
 import { TextureCache } from '@/utils/TextureCache';
 import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
 
-const GACHA_BG_V3_KEY = 'gacha_v3_sky_blossom_bg';
-const GACHA_BG_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_bg_sky_blossom_v3.jpg`;
-const GACHA_MACHINE_V3_KEY = 'gacha_v3_machine_capybara';
-const GACHA_MACHINE_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_machine_capybara_v3.png`;
-const GACHA_KNOB_V3_KEY = 'gacha_v3_knob_dial';
-const GACHA_KNOB_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_knob_dial_v3.png`;
-const GACHA_PRIZE_TRAY_V3_KEY = 'gacha_v3_prize_tray';
-const GACHA_PRIZE_TRAY_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_prize_tray_v3.png`;
+const GACHA_BG_V4_KEY = 'gacha_v4_fruit_garden_bg';
+const GACHA_BG_V4_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_bg_fruit_garden_v4.jpg`;
+const GACHA_MACHINE_V4_KEY = 'gacha_v4_machine_fruit';
+const GACHA_MACHINE_V4_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_machine_fruit_v4.png`;
+const GACHA_KNOB_V4_KEY = 'gacha_v4_knob_orange';
+const GACHA_KNOB_V4_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_knob_orange_v4.png`;
+const GACHA_PRIZE_TRAY_V4_KEY = 'gacha_v4_prize_tray';
+const GACHA_PRIZE_TRAY_V4_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_prize_tray_v4.png`;
 const GACHA_RIBBON_V3_KEY = 'gacha_v3_ribbon';
 const GACHA_RIBBON_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_ribbon_v3.png`;
 const GACHA_VFX_HALO_R_KEY = 'gacha_v4_vfx_halo_r';
@@ -128,17 +129,17 @@ const GACHA_UI_TOKEN_STRIP_PATH = `${GACHA_V2_IMAGES_ROOT}/ui_token_strip_v4.png
 const GACHA_BACK_BTN_KEY = 'gacha_back_btn';
 const GACHA_BACK_BTN_PATH = 'assets/images/gameplay_back_button.png';
 
-/** 粉色底座右侧圆形旋转扭柄相对机身中心的精确归一化坐标（实测校准自 gacha_machine_capybara_v3.png） */
-const MACHINE_KNOB_DX = 0.1589;
-const MACHINE_KNOB_DY = 0.3273;
-const MACHINE_KNOB_DIAMETER_RATIO = 0.268;
-/** 左侧梅红拱形出蛋口相对机身中心的归一化偏移 */
-const MACHINE_CHUTE_DX = -0.228;
+/** 薄荷奶油底座右侧柑橘星光旋钮相对机身中心的精确归一化坐标（实测校准自 gacha_machine_fruit_v4.png） */
+const MACHINE_KNOB_DX = 0.165;
+const MACHINE_KNOB_DY = 0.306;
+const MACHINE_KNOB_DIAMETER_RATIO = 0.252;
+/** 左侧珊瑚花边梅红出蛋口相对机身中心的归一化偏移 */
+const MACHINE_CHUTE_DX = -0.220;
 const MACHINE_CHUTE_DY = 0.345;
-/** 卡皮巴拉肚皮透明玻璃球舱相对机身中心的归一化中心与半轴（严格避开卡皮巴拉萌舌与下巴！） */
-const DOME_CENTER_DY = 0.044;
-const DOME_RX_RATIO = 0.392;
-const DOME_RY_RATIO = 0.142;
+/** 透明玻璃圆肚球舱相对机身中心的归一化中心与半轴（严格位于上下金边箍环之间） */
+const DOME_CENTER_DY = -0.025;
+const DOME_RX_RATIO = 0.422;
+const DOME_RY_RATIO = 0.155;
 const DOME_BALL_COUNT = 22;
 
 const GM_ADD_COINS_AMOUNT = 500;
@@ -275,10 +276,10 @@ export class GachaScene implements Scene {
       preloadStorybookModalBoardsV2(),
     ]);
     const jobs: Array<Promise<unknown>> = [
-      TextureCache.load(GACHA_BG_V3_KEY, GACHA_BG_V3_PATH),
-      TextureCache.load(GACHA_MACHINE_V3_KEY, GACHA_MACHINE_V3_PATH),
-      TextureCache.load(GACHA_KNOB_V3_KEY, GACHA_KNOB_V3_PATH),
-      TextureCache.load(GACHA_PRIZE_TRAY_V3_KEY, GACHA_PRIZE_TRAY_V3_PATH),
+      TextureCache.load(GACHA_BG_V4_KEY, GACHA_BG_V4_PATH),
+      TextureCache.load(GACHA_MACHINE_V4_KEY, GACHA_MACHINE_V4_PATH),
+      TextureCache.load(GACHA_KNOB_V4_KEY, GACHA_KNOB_V4_PATH),
+      TextureCache.load(GACHA_PRIZE_TRAY_V4_KEY, GACHA_PRIZE_TRAY_V4_PATH),
       TextureCache.load(GACHA_RIBBON_V3_KEY, GACHA_RIBBON_V3_PATH),
       TextureCache.load(GACHA_VFX_HALO_R_KEY, GACHA_VFX_HALO_R_PATH),
       TextureCache.load(GACHA_VFX_HALO_SR_KEY, GACHA_VFX_HALO_SR_PATH),
@@ -436,15 +437,22 @@ export class GachaScene implements Scene {
   private buildAmbientMotes(W: number, H: number): void {
     for (let i = 0; i < 14; i += 1) {
       const mote = new PIXI.Graphics();
-      const isPetal = i % 2 === 0;
-      if (isPetal) {
-        mote.beginFill(i % 4 === 0 ? 0xffc2d9 : 0xffd9e8, 0.85);
-        mote.drawEllipse(0, 0, 7, 4.5);
+      const kind = i % 3;
+      if (kind === 0) {
+        // 飘落的清新薄荷小叶
+        mote.beginFill(0x88d48b, 0.82);
+        mote.drawEllipse(0, 0, 7.5, 4.2);
         mote.endFill();
         mote.rotation = (i * 0.7) % Math.PI;
+      } else if (kind === 1) {
+        // 奶白柑橘小花瓣
+        mote.beginFill(0xfff9e6, 0.88);
+        mote.drawEllipse(0, 0, 5.5, 4);
+        mote.endFill();
       } else {
-        mote.beginFill(0xffffff, 0.85);
-        mote.drawCircle(0, 0, 3 + (i % 3) * 1.4);
+        // 暖阳金色微光点
+        mote.beginFill(0xffe785, 0.84);
+        mote.drawCircle(0, 0, 3.2 + (i % 3) * 1.2);
         mote.endFill();
       }
       const bx = 54 + ((i * 119) % (W - 108));
@@ -526,17 +534,17 @@ export class GachaScene implements Scene {
     }
 
     const titleY = barY + (isCompact ? 56 : 66);
-    const title = new PIXI.Text('卡皮巴拉扭蛋机', {
+    const title = new PIXI.Text('鲜果彩蛋机', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: isCompact ? 38 : 44,
-      fill: 0xfff8dc,
+      fontSize: isCompact ? 40 : 46,
+      fill: 0xffe96b,
       fontWeight: '900',
-      stroke: 0x7a3a18,
+      stroke: 0x5c2b10,
       strokeThickness: 8,
       lineJoin: 'round',
       dropShadow: true,
-      dropShadowColor: 0x5c2b10,
-      dropShadowAlpha: 0.24,
+      dropShadowColor: 0x451d08,
+      dropShadowAlpha: 0.26,
       dropShadowDistance: 4,
       dropShadowBlur: 2,
     });
@@ -562,7 +570,7 @@ export class GachaScene implements Scene {
     const H = Game.logicHeight;
     const isCompact = H < 1420;
 
-    const bgTex = TextureCache.get(GACHA_BG_V3_KEY);
+    const bgTex = TextureCache.get(GACHA_BG_V4_KEY);
     if (bgTex && bgTex.width > 2) {
       this.bgSprite.texture = bgTex;
       this.bgSprite.anchor.set(0.5);
@@ -579,7 +587,7 @@ export class GachaScene implements Scene {
       this.backButtonSprite.scale.set(54 / Math.max(backTex.width, backTex.height));
     }
 
-    const mTex = TextureCache.get(GACHA_MACHINE_V3_KEY);
+    const mTex = TextureCache.get(GACHA_MACHINE_V4_KEY);
     if (mTex && mTex.width > 2) {
       this.machineSprite.texture = mTex;
       const maxH = isCompact ? 590 : 710;
@@ -589,7 +597,7 @@ export class GachaScene implements Scene {
       this.machineDispW = mTex.width * sc;
       this.machineDispH = mTex.height * sc;
 
-      // 更新卡皮巴拉肚皮透明玻璃球舱精准圆拱遮罩 + 柔和玻璃高光反光层
+      // 更新夏日鲜果彩蛋机透明玻璃圆肚遮罩 + 柔和玻璃高光反光层
       const domeCy = this.machineDispH * DOME_CENTER_DY;
       const domeRx = this.machineDispW * DOME_RX_RATIO;
       const domeRy = this.machineDispH * DOME_RY_RATIO;
@@ -611,7 +619,7 @@ export class GachaScene implements Scene {
       this.initDomeBallsIfNeeded(domeCy, domeRx, domeRy);
     }
 
-    const kTex = TextureCache.get(GACHA_KNOB_V3_KEY);
+    const kTex = TextureCache.get(GACHA_KNOB_V4_KEY);
     if (kTex && kTex.width > 2) {
       this.leverSprite.texture = kTex;
       const targetKnobD = this.machineDispW * MACHINE_KNOB_DIAMETER_RATIO;
@@ -1078,11 +1086,11 @@ export class GachaScene implements Scene {
   private refreshPreviewDock(): void {
     destroyContainerChildren(this.previewDockRoot);
     const isCompact = Game.logicHeight < 1420;
-    const dockW = Game.logicWidth - 36;
-    const dockH = isCompact ? 112 : 124;
+    const dockW = Game.logicWidth - 20;
+    const dockH = isCompact ? 124 : 136;
 
-    // 100% 手绘清新冰蓝糖果奖池横栏（gacha_prize_tray_v3.png），致敬马卡龙清新构图！
-    const trayTex = TextureCache.get(GACHA_PRIZE_TRAY_V3_KEY);
+    // 100% 原创手绘薄荷奶油莓果展槽（gacha_prize_tray_v4.png），与本游夏日果坊画风浑然一体！
+    const trayTex = TextureCache.get(GACHA_PRIZE_TRAY_V4_KEY);
     if (trayTex && trayTex.width > 2) {
       const sp = new PIXI.Sprite(trayTex);
       sp.anchor.set(0.5);
@@ -1091,39 +1099,17 @@ export class GachaScene implements Scene {
       this.previewDockRoot.addChild(sp);
     } else {
       const fb = new PIXI.Graphics();
-      fb.beginFill(0xbbe9ff, 0.96);
+      fb.beginFill(0xfff9ea, 0.96);
       fb.lineStyle(3.5, 0x5c2b10, 1);
-      fb.drawRoundedRect(-dockW / 2, -dockH / 2, dockW, dockH, 24);
+      fb.drawRoundedRect(-dockW / 2, -dockH / 2, dockW, dockH, 28);
       fb.endFill();
       this.previewDockRoot.addChild(fb);
     }
 
-    // 左上角可爱鹅黄燕尾丝带标签「奖池」
-    const tagW = 104;
-    const tagH = 34;
-    const tag = new PIXI.Container();
-    tag.position.set(-dockW / 2 + tagW / 2 + 6, -dockH / 2 - 4);
-    const tagG = new PIXI.Graphics();
-    tagG.beginFill(0xffdf6b, 1);
-    tagG.lineStyle(3, 0x5c2b10, 1);
-    tagG.moveTo(-tagW / 2, -tagH / 2);
-    tagG.lineTo(tagW / 2, -tagH / 2);
-    tagG.lineTo(tagW / 2 - 12, 0);
-    tagG.lineTo(tagW / 2, tagH / 2);
-    tagG.lineTo(-tagW / 2, tagH / 2);
-    tagG.closePath();
-    tagG.endFill();
-    const tagTxt = new PIXI.Text('奖池', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 19,
-      fill: 0x5c2b10,
-      fontWeight: '900',
-    });
-    tagTxt.anchor.set(0.5);
-    tagTxt.resolution = 2;
-    tagTxt.position.set(-5, -1);
-    tag.addChild(tagG, tagTxt);
-    this.previewDockRoot.addChild(tag);
+    // 顶部居中偏左：本游统一风格手绘珊瑚丝带标「萌宠彩蛋池」
+    const poolRibbon = createStorybookRibbonBadge('萌宠彩蛋池', 142, 28, 13.5);
+    poolRibbon.position.set(-dockW / 2 + 126, -dockH / 2 + 2);
+    this.previewDockRoot.addChild(poolRibbon);
 
     const featured: Array<{ kind: 'ticket' | 'cosmetic'; cosmeticId?: string; label: string }> = [
       { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_pelican', label: '大嘴鹈鹕' },
@@ -1131,50 +1117,50 @@ export class GachaScene implements Scene {
       { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_giraffe', label: '歪脖长颈鹿' },
       { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_tibetan_fox', label: '方脸藏狐' },
     ];
-    const slotW = 116;
-    const startX = -dockW / 2 + 78;
+    const slotW = 104;
+    const startX = -dockW / 2 + 114;
     featured.forEach((f, idx) => {
       const cx = startX + idx * slotW;
       const cell = new PIXI.Container();
-      cell.position.set(cx, 2);
+      cell.position.set(cx, 3);
 
-      // 每个萌宠装扮奖池小格：清透奶油白圆角小窗，醒目干净！
+      // 薄荷奶油果店质感小窗，融入展槽内腔不突兀
       const card = new PIXI.Graphics();
-      card.beginFill(0xfffef8, 0.94);
-      card.lineStyle(2.5, 0x5baad9, 0.92);
-      card.drawRoundedRect(-44, -44, 88, 68, 16);
+      card.beginFill(0xfffef8, 0.95);
+      card.lineStyle(2.5, 0x76bfa2, 0.92);
+      card.drawRoundedRect(-42, -40, 84, 64, 15);
       card.endFill();
       cell.addChild(card);
 
       if (f.cosmeticId) {
         const def = COSMETIC_CATALOG.find((c) => c.id === f.cosmeticId);
         if (def) {
-          const ic = this.createCosmeticThumbNode(def, 56);
-          ic.position.set(0, -10);
+          const ic = this.createCosmeticThumbNode(def, 52);
+          ic.position.set(0, -8);
           cell.addChild(ic);
         }
       }
 
       const lb = new PIXI.Text(f.label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15,
-        fill: 0x1b4e73,
+        fontSize: 14,
+        fill: 0x5c2b10,
         fontWeight: '900',
-        stroke: 0xffffff,
-        strokeThickness: 3,
+        stroke: 0xfffaf0,
+        strokeThickness: 2.5,
       });
       lb.anchor.set(0.5);
       lb.resolution = 2;
-      lb.position.set(0, 38);
+      lb.position.set(0, 35);
       cell.addChild(lb);
       this.previewDockRoot.addChild(cell);
     });
 
-    // 右侧手绘浆果紫立体果冻钮「藏品兑换亭」
-    const exBtnW = 186;
-    const exBtnH = dockH - 30;
+    // 右侧手绘浆果紫立体果冻钮「藏品兑换亭」（避让右侧莓果装饰耳边）
+    const exBtnW = 166;
+    const exBtnH = dockH - 44;
     const exBtn = new PIXI.Container();
-    exBtn.position.set(dockW / 2 - exBtnW / 2 - 20, 0);
+    exBtn.position.set(dockW / 2 - exBtnW / 2 - 58, 2);
     const purpTex = getStorybookModalV2Tex('ctaPurple');
     if (purpTex) {
       const psp = new PIXI.Sprite(purpTex);

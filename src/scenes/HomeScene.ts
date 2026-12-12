@@ -793,16 +793,17 @@ export class HomeScene implements Scene {
       this.homeLogoSprite.scale.set(sc);
     }
 
-    // 3. 建筑窗台与橡木吧台物理锚点（小熊双爪清晰搭在窗台，鲜果大碗居中坐落橡木台面）
+    // 3. 建筑窗台与橡木吧台物理锚点（动物身体/双爪与木窗台前沿齐平落地不悬空，鲜果大碗稳坐橡木吧台中央）
     const bgScale = W / 750;
     const windowSillY = Math.round(bgShiftY + 698 * bgScale);
-    const bearH = isCompact ? 226 : 268;
-    const bowlSize = isCompact ? 204 : 240;
-    const bowlY = windowSillY + Math.round(bowlSize * 0.36);
-    this.heroStage.layoutStage(Math.round(W / 2), windowSillY + 6, bearH, bowlY, bowlSize);
+    const bearH = isCompact ? 228 : 264;
+    const bowlSize = isCompact ? 200 : 234;
+    const bearBottomY = windowSillY + Math.round(38 * bgScale);
+    const bowlY = windowSillY + Math.round(bowlSize * 0.47);
+    this.heroStage.layoutStage(Math.round(W / 2), bearBottomY, bearH, bowlY, bowlSize);
 
     // 4. 左右对称双翼挂件（内收至安全窗棂内侧，两侧均留足 >= 18px 呼吸边距）
-    const wingY = Math.round(windowSillY - bearH * 0.62);
+    const wingY = Math.round(windowSillY - bearH * 0.52);
     this.currentWingY = wingY;
     this.levelMilestoneGiftRoot.position.set(88, wingY);
     this.dailyActivityRoot.position.set(W - 88, wingY);
