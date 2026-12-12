@@ -9,7 +9,13 @@ import {
   milkTeaShopDrinkTextureKey,
   type MilkTeaShopDrinkDef,
 } from '@/config/milkTeaTrayAssets';
-import { getBearHatCosmeticDef } from '@/config/cosmetics';
+import {
+  DEFAULT_SHOPKEEPER_ID,
+  getBearHatCosmeticDef,
+  getShopkeeperMascotDef,
+  type BearHatSkinId,
+  type ShopkeeperMascotDef,
+} from '@/config/cosmetics';
 import { MILK_TEA_TOOL_COIN_COST } from '@/config/economy';
 import { getMilkTeaShopLevelDef, type MilkTeaShopLevelDef } from '@/config/milkTeaShopLevels';
 import { AudioManager } from '@/core/AudioManager';
@@ -18,7 +24,7 @@ import { Haptics } from '@/core/Haptics';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
-import { getEquippedBearHatId } from '@/game/CosmeticCollectionState';
+import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
 import {
   consumeUniversalToolTicket,
   getUniversalToolTicketCount,
@@ -298,9 +304,13 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private readonly bg = new PIXI.Graphics();
   private bgSprite: PIXI.Sprite | null = null;
-  private bearHatSprite: PIXI.Sprite | null = null;
-  private bearHatPhase = 0;
-  private bearHatBaseY = 0;
+  private readonly shopkeeperWrap = new PIXI.Container();
+  private readonly shopkeeperInner = new PIXI.Container();
+  private readonly shopkeeperSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly shopkeeperHatLayer = new PIXI.Container();
+  private shopkeeperPhase = 0;
+  private shopkeeperBaseY = 0;
+  private shopkeeperSyncSeq = 0;
   private overflowCoinsEarnedThisRound = 0;
   private readonly toolsRoot = new PIXI.Container();
   private readonly orderRoot = new PIXI.Container();
@@ -435,10 +445,12 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (this.activeToolMode || this.toolActiveHighlight) {
       this.updateToolFxPulse(dt);
     }
-    if (this.bearHatSprite && this.bearHatSprite.visible) {
-      this.bearHatPhase += dt;
-      this.bearHatSprite.y = this.bearHatBaseY + Math.sin(this.bearHatPhase * 2.2) * 1.6;
-      this.bearHatSprite.rotation = Math.sin(this.bearHatPhase * 1.5) * 0.025;
+    if (this.shopkeeperWrap.visible && this.shopkeeperSprite.visible) {
+      this.shopkeeperPhase += dt;
+      const breath = Math.sin(this.shopkeeperPhase * 2.1);
+      this.shopkeeperWrap.y = this.shopkeeperBaseY + breath * 1.8;
+      this.shopkeeperWrap.rotation = Math.sin(this.shopkeeperPhase * 1.45) * 0.016;
+      this.shopkeeperWrap.scale.set(1 - breath * 0.008, 1 + breath * 0.012);
     }
     if (this.dragState && !this.dragState.snap) {
       this.dragWobblePhase += dt;
@@ -476,8 +488,16 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.coinBar.position.set(GAME_TOP_BAR_COIN_X, gameTopBarY(top));
     this.container.addChild(this.coinBar);
     this.shopStatusRoot.position.set(W / 2, gameTopBarY(top));
-    this.shopStatusRoot.zIndex = 4;
+    this.shopStatusRoot.zIndex = 10;
     this.container.addChild(this.shopStatusRoot);
+
+    // 同步复用首页 5 只丑萌店长 + 20 组已校准帽饰，稳坐于果茶店窗口后方、点单木吧台之后
+    this.shopkeeperSprite.anchor.set(0.5, 1);
+    this.shopkeeperInner.addChild(this.shopkeeperSprite, this.shopkeeperHatLayer);
+    this.shopkeeperWrap.addChild(this.shopkeeperInner);
+    this.shopkeeperWrap.zIndex = 1;
+    this.shopkeeperWrap.visible = false;
+    this.container.addChild(this.shopkeeperWrap);
     // 合并旧版冗余双纸袋 HUD，roundProgressRoot 仅保留空容器占位
     this.roundProgressRoot.visible = false;
     this.container.addChild(this.roundProgressRoot);
@@ -517,13 +537,19 @@ export class MilkTeaTrayDemoScene implements Scene {
     const boardY = Math.round((orderY + 68 + (trayY - 76)) / 2);
 
     this.orderRoot.position.set(W / 2, orderY);
+    this.orderRoot.zIndex = 3;
     this.boardRoot.position.set(W / 2, boardY);
     this.boardRoot.scale.set(this.boardScale);
+    this.boardRoot.zIndex = 4;
     this.boardToolHighlightRoot.position.set(W / 2, boardY);
     this.boardToolHighlightRoot.scale.set(this.boardScale);
+    this.boardToolHighlightRoot.zIndex = 5;
     this.trayRoot.position.set(W / 2, trayY);
+    this.trayRoot.zIndex = 6;
     this.hudRoot.position.set(W / 2, H - 94);
+    this.hudRoot.zIndex = 7;
     this.toolsRoot.position.set(W / 2, toolsY);
+    this.toolsRoot.zIndex = 8;
     this.overlayRoot.zIndex = 10000;
     this.container.addChild(
       this.orderRoot,
@@ -561,46 +587,111 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.bgSprite.width = targetW;
     this.bgSprite.height = targetH;
     this.bgSprite.position.set(Game.logicWidth / 2, targetH / 2);
-    this.layoutBearHatVisual();
+    this.layoutShopkeeperVisual();
   }
 
-  /** 将扭蛋收集并穿戴的小熊店长头饰精准戴在背景小熊店长头顶，跨玩法实时可见！ */
+  /** 同步复用首页当前营业店长 + 已穿戴帽饰（20组解剖校准锚点），稳坐于果茶店开放木窗内！ */
   private async syncEquippedBearHatVisual(): Promise<void> {
+    const seq = ++this.shopkeeperSyncSeq;
+    const shopkeeperId = getEquippedShopkeeperId();
+    const mascotDef = getShopkeeperMascotDef(shopkeeperId);
+    const defaultDef = getShopkeeperMascotDef(DEFAULT_SHOPKEEPER_ID);
     const hatId = getEquippedBearHatId();
-    const def = getBearHatCosmeticDef(hatId);
-    if (!def || !def.imagePath || !def.textureKey) {
-      if (this.bearHatSprite) {
-        this.bearHatSprite.visible = false;
-      }
-      return;
-    }
+    const hatDef = getBearHatCosmeticDef(hatId);
+
     await loadGachaAssetsSubpackage();
-    const tex = await TextureCache.load(def.textureKey, def.imagePath);
-    if (!tex || tex === PIXI.Texture.EMPTY) {
-      return;
+    if (seq !== this.shopkeeperSyncSeq) return;
+
+    const jobs: Array<Promise<unknown>> = [
+      TextureCache.load(mascotDef.textureKey, mascotDef.imagePath),
+    ];
+    if (mascotDef.id !== defaultDef.id) {
+      jobs.push(TextureCache.load(defaultDef.textureKey, defaultDef.imagePath));
     }
-    if (!this.bearHatSprite) {
-      this.bearHatSprite = new PIXI.Sprite(tex);
-      this.bearHatSprite.anchor.set(0.5, 0.84);
-      this.bearHatSprite.zIndex = 2;
-      this.container.addChild(this.bearHatSprite);
-    } else {
-      this.bearHatSprite.texture = tex;
-      this.bearHatSprite.visible = true;
+    const hatTexKey = hatDef?.textureKey ?? (hatDef ? `home_bear_hat_${hatDef.targetKey}` : '');
+    if (hatDef?.imagePath && hatTexKey) {
+      jobs.push(TextureCache.load(hatTexKey, hatDef.imagePath));
     }
-    this.layoutBearHatVisual();
+    await Promise.all(jobs).catch(() => {});
+    if (seq !== this.shopkeeperSyncSeq) return;
+
+    const mascotTex =
+      TextureCache.get(mascotDef.textureKey) ??
+      TextureCache.get(defaultDef.textureKey);
+    const hatTex = hatTexKey ? TextureCache.get(hatTexKey) : undefined;
+    this.renderShopkeeperVisual(mascotDef, mascotTex, hatId, hatTex);
   }
 
-  private layoutBearHatVisual(): void {
-    if (!this.bearHatSprite || !this.bearHatSprite.visible) return;
-    const tex = this.bearHatSprite.texture;
-    if (!tex || tex.width <= 2) return;
-    const targetH = Game.logicHeight;
-    const hatTargetW = Math.round(Game.logicWidth * 0.142);
-    const sc = hatTargetW / Math.max(1, tex.width);
-    this.bearHatSprite.scale.set(sc);
-    this.bearHatBaseY = Math.round(targetH * 0.115);
-    this.bearHatSprite.position.set(Math.round(Game.logicWidth / 2), this.bearHatBaseY);
+  private renderShopkeeperVisual(
+    mascotDef: ShopkeeperMascotDef,
+    mascotTex: PIXI.Texture | null | undefined,
+    hatId: BearHatSkinId | null,
+    hatTex: PIXI.Texture | null | undefined,
+  ): void {
+    const H = Game.logicHeight;
+    const isCompact = H < 1420;
+    const baseH = isCompact ? 172 : 204;
+    const h = Math.round(baseH * mascotDef.displayHeightMul);
+    let w = Math.round(h * 0.85);
+
+    if (mascotTex && mascotTex !== PIXI.Texture.EMPTY && mascotTex.height > 4) {
+      const sc = h / mascotTex.height;
+      this.shopkeeperSprite.texture = mascotTex;
+      this.shopkeeperSprite.scale.set(sc);
+      this.shopkeeperSprite.visible = true;
+      w = Math.round(mascotTex.width * sc);
+    } else {
+      this.shopkeeperSprite.visible = false;
+      this.shopkeeperWrap.visible = false;
+      return;
+    }
+
+    destroyContainerChildren(this.shopkeeperHatLayer);
+    let hatExtraTop = 0;
+    if (hatId && hatTex && hatTex !== PIXI.Texture.EMPTY && hatTex.width > 4) {
+      const hatSp = new PIXI.Sprite(hatTex);
+      hatSp.anchor.set(0.5, 0.72);
+      const baseWidthRatio =
+        hatId === 'bear_straw_hat'
+          ? 0.74
+          : hatId === 'bear_chef_hat'
+            ? 0.56
+            : hatId === 'bear_beret'
+              ? 0.58
+              : 0.52;
+      const targetW = w * baseWidthRatio * mascotDef.hatWidthMul;
+      const sc = targetW / hatTex.width;
+      hatSp.scale.set(sc);
+      const yRatio = mascotDef.hatYRatioByHat[hatId] ?? -0.875;
+      const hatX = Math.round(w * mascotDef.hatXRatio + (hatId === 'bear_beret' ? -w * 0.025 : 0));
+      const hatY = Math.round(h * yRatio);
+      hatSp.position.set(hatX, hatY);
+      hatSp.rotation = mascotDef.hatRotOffset + (hatId === 'bear_beret' ? -0.09 : 0);
+      this.shopkeeperHatLayer.addChild(hatSp);
+
+      const hatTopRelBear = hatY - Math.round(hatTex.height * sc * 0.72);
+      hatExtraTop = Math.max(0, -hatTopRelBear - h);
+    }
+
+    // 自适应窗口净空限高：确保店长与高帽都完整落于「果茶店 Lv.X」胶囊下方与木点单吧台之间，绝不越界遮挡
+    const availTopY = gameTopBarY(Game.safeTop) + 34;
+    const counterTopY = this.orderRoot.y - 68;
+    this.shopkeeperBaseY = Math.round(counterTopY + (isCompact ? 34 : 40));
+    const maxVisualH = Math.max(120, this.shopkeeperBaseY - availTopY);
+    const totalVisualH = h + hatExtraTop;
+    const fitScale = totalVisualH > maxVisualH ? maxVisualH / totalVisualH : 1;
+    this.shopkeeperInner.scale.set(fitScale);
+
+    this.shopkeeperWrap.position.set(Math.round(Game.logicWidth / 2), this.shopkeeperBaseY);
+    this.shopkeeperWrap.visible = true;
+  }
+
+  private layoutShopkeeperVisual(): void {
+    if (!this.shopkeeperWrap.visible || !this.shopkeeperSprite.visible) return;
+    const isCompact = Game.logicHeight < 1420;
+    const counterTopY = this.orderRoot.y - 68;
+    this.shopkeeperBaseY = Math.round(counterTopY + (isCompact ? 34 : 40));
+    this.shopkeeperWrap.position.set(Math.round(Game.logicWidth / 2), this.shopkeeperBaseY);
   }
 
   private layoutBackButton(): void {

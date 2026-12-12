@@ -372,14 +372,32 @@ export class GachaScene implements Scene {
     this.bgRoot.zIndex = 0;
     this.container.addChild(this.bgRoot);
 
-    // 2. 居中「卡皮巴拉粉蓝马卡龙扭蛋机」舞台：空玻璃肚皮 → 22 颗物理翻滚彩蛋 → 玻璃曲面反光 → 可点击旋转白色扭柄
-    this.machineBaseY = Math.round(H * (isCompact ? 0.455 : 0.468));
+    // 2. 顶栏与标题区（先定顶栏，再将奖池兑换栏与保底条优雅上移至顶部晴空，机身稳稳坐落底部草坪！）
+    this.headerRoot.zIndex = 10;
+    this.buildHeader(W, H, top, isCompact);
+    this.container.addChild(this.headerRoot);
+
+    // 3. 控制台与上下分层：奖池兑换栏 + 保底进度条置顶，双抽按钮坐落草坪前沿
+    this.controlsRoot.zIndex = 12;
+    const dockBottom = H - (isCompact ? 18 : 30);
+    this.buttonsRoot.position.set(W / 2, dockBottom - (isCompact ? 40 : 44));
+    this.previewDockRoot.position.set(W / 2, this.shopStarPillRoot.y + (isCompact ? 92 : 102));
+    this.pityRoot.position.set(W / 2, this.previewDockRoot.y + (isCompact ? 76 : 84));
+    this.controlsRoot.addChild(this.previewDockRoot, this.pityRoot, this.buttonsRoot);
+    this.container.addChild(this.controlsRoot);
+
+    // 4. 居中「夏日鲜果彩蛋机」舞台：木圆脚稳稳踩在晴空雏菊草坪上，零悬空！
+    const machineFeetY = this.buttonsRoot.y - (isCompact ? 86 : 102);
+    const targetMachineH = isCompact ? 760 : 884;
+    this.machineBaseY = Math.round(machineFeetY - targetMachineH * 0.49);
     this.machineStageRoot.position.set(W / 2, this.machineBaseY);
     this.machineStageRoot.zIndex = 4;
 
+    this.bgRays.position.set(W / 2, this.machineBaseY - 40);
+
     const shadow = new PIXI.Graphics();
-    shadow.beginFill(0x52882c, 0.24);
-    shadow.drawEllipse(0, isCompact ? 276 : 342, isCompact ? 186 : 226, isCompact ? 24 : 30);
+    shadow.beginFill(0x3f751d, 0.28);
+    shadow.drawEllipse(0, Math.round(targetMachineH * 0.48), isCompact ? 204 : 238, isCompact ? 24 : 30);
     shadow.endFill();
     this.machineStageRoot.addChild(shadow);
 
@@ -408,20 +426,6 @@ export class GachaScene implements Scene {
     );
     this.machineStageRoot.addChild(this.machineBodyRoot);
     this.container.addChild(this.machineStageRoot);
-
-    // 3. 顶栏与标题区
-    this.headerRoot.zIndex = 10;
-    this.buildHeader(W, H, top, isCompact);
-    this.container.addChild(this.headerRoot);
-
-    // 4. 底部清新马卡龙控制台：冰蓝奖池横栏（贴机身下沿）→ 暖奶保底条 → 阳光草坪双抽钮！
-    this.controlsRoot.zIndex = 12;
-    const dockBottom = H - (isCompact ? 22 : 38);
-    this.buttonsRoot.position.set(W / 2, dockBottom - (isCompact ? 42 : 46));
-    this.pityRoot.position.set(W / 2, this.buttonsRoot.y - (isCompact ? 76 : 84));
-    this.previewDockRoot.position.set(W / 2, this.pityRoot.y - (isCompact ? 86 : 94));
-    this.controlsRoot.addChild(this.previewDockRoot, this.pityRoot, this.buttonsRoot);
-    this.container.addChild(this.controlsRoot);
 
     // 5. 五幕星光演出层 / 弹窗层 / Toast 层
     this.ceremonyLayer.zIndex = 50;
@@ -533,10 +537,10 @@ export class GachaScene implements Scene {
       this.headerRoot.addChild(this.gmButtonRoot);
     }
 
-    const titleY = barY + (isCompact ? 56 : 66);
+    const titleY = barY + (isCompact ? 50 : 62);
     const title = new PIXI.Text('鲜果彩蛋机', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: isCompact ? 40 : 46,
+      fontSize: isCompact ? 38 : 44,
       fill: 0xffe96b,
       fontWeight: '900',
       stroke: 0x5c2b10,
@@ -553,7 +557,7 @@ export class GachaScene implements Scene {
     title.position.set(W / 2, titleY);
     this.headerRoot.addChild(title);
 
-    this.shopStarPillRoot.position.set(W / 2, titleY + (isCompact ? 40 : 44));
+    this.shopStarPillRoot.position.set(W / 2, titleY + (isCompact ? 38 : 44));
     this.shopStarPillRoot.eventMode = 'static';
     this.shopStarPillRoot.cursor = 'pointer';
     attachStorybookPressScale(this.shopStarPillRoot, 1);
@@ -590,8 +594,8 @@ export class GachaScene implements Scene {
     const mTex = TextureCache.get(GACHA_MACHINE_V4_KEY);
     if (mTex && mTex.width > 2) {
       this.machineSprite.texture = mTex;
-      const maxH = isCompact ? 590 : 710;
-      const maxW = isCompact ? 450 : 540;
+      const maxH = isCompact ? 760 : 884;
+      const maxW = isCompact ? 480 : 560;
       const sc = Math.min(maxW / mTex.width, maxH / mTex.height);
       this.machineSprite.scale.set(sc);
       this.machineDispW = mTex.width * sc;
@@ -1087,16 +1091,18 @@ export class GachaScene implements Scene {
     destroyContainerChildren(this.previewDockRoot);
     const isCompact = Game.logicHeight < 1420;
     const dockW = Game.logicWidth - 20;
-    const dockH = isCompact ? 124 : 136;
+    const dockH = isCompact ? 114 : 126;
 
-    // 100% 原创手绘薄荷奶油莓果展槽（gacha_prize_tray_v4.png），与本游夏日果坊画风浑然一体！
+    // 100% 等比九宫格手绘薄荷奶油莓果展槽（NineSlicePlane 等比缩放：左右草莓耳边严格 1:1 零拉伸变形！）
     const trayTex = TextureCache.get(GACHA_PRIZE_TRAY_V4_KEY);
-    if (trayTex && trayTex.width > 2) {
-      const sp = new PIXI.Sprite(trayTex);
-      sp.anchor.set(0.5);
-      sp.width = dockW;
-      sp.height = dockH;
-      this.previewDockRoot.addChild(sp);
+    if (trayTex && trayTex.width > 2 && trayTex.height > 2) {
+      const uScale = dockH / trayTex.height;
+      const nine = new PIXI.NineSlicePlane(trayTex, 140, 44, 140, 44);
+      nine.height = trayTex.height;
+      nine.width = Math.max(trayTex.width, Math.round(dockW / uScale));
+      nine.scale.set(uScale);
+      nine.position.set(-dockW / 2, -dockH / 2);
+      this.previewDockRoot.addChild(nine);
     } else {
       const fb = new PIXI.Graphics();
       fb.beginFill(0xfff9ea, 0.96);
@@ -1108,7 +1114,7 @@ export class GachaScene implements Scene {
 
     // 顶部居中偏左：本游统一风格手绘珊瑚丝带标「萌宠彩蛋池」
     const poolRibbon = createStorybookRibbonBadge('萌宠彩蛋池', 142, 28, 13.5);
-    poolRibbon.position.set(-dockW / 2 + 126, -dockH / 2 + 2);
+    poolRibbon.position.set(-dockW / 2 + 150, -dockH / 2 + 1);
     this.previewDockRoot.addChild(poolRibbon);
 
     const featured: Array<{ kind: 'ticket' | 'cosmetic'; cosmeticId?: string; label: string }> = [
@@ -1117,8 +1123,10 @@ export class GachaScene implements Scene {
       { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_giraffe', label: '歪脖长颈鹿' },
       { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_tibetan_fox', label: '方脸藏狐' },
     ];
-    const slotW = 104;
-    const startX = -dockW / 2 + 114;
+    const slotW = 96;
+    const startX = -dockW / 2 + 132;
+    const cardH = isCompact ? 56 : 62;
+    const labelY = isCompact ? 31 : 34;
     featured.forEach((f, idx) => {
       const cx = startX + idx * slotW;
       const cell = new PIXI.Container();
@@ -1128,22 +1136,22 @@ export class GachaScene implements Scene {
       const card = new PIXI.Graphics();
       card.beginFill(0xfffef8, 0.95);
       card.lineStyle(2.5, 0x76bfa2, 0.92);
-      card.drawRoundedRect(-42, -40, 84, 64, 15);
+      card.drawRoundedRect(-41, -cardH / 2 - 7, 82, cardH, 14);
       card.endFill();
       cell.addChild(card);
 
       if (f.cosmeticId) {
         const def = COSMETIC_CATALOG.find((c) => c.id === f.cosmeticId);
         if (def) {
-          const ic = this.createCosmeticThumbNode(def, 52);
-          ic.position.set(0, -8);
+          const ic = this.createCosmeticThumbNode(def, isCompact ? 46 : 50);
+          ic.position.set(0, -7);
           cell.addChild(ic);
         }
       }
 
       const lb = new PIXI.Text(f.label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 14,
+        fontSize: isCompact ? 13 : 14,
         fill: 0x5c2b10,
         fontWeight: '900',
         stroke: 0xfffaf0,
@@ -1151,16 +1159,16 @@ export class GachaScene implements Scene {
       });
       lb.anchor.set(0.5);
       lb.resolution = 2;
-      lb.position.set(0, 35);
+      lb.position.set(0, labelY);
       cell.addChild(lb);
       this.previewDockRoot.addChild(cell);
     });
 
-    // 右侧手绘浆果紫立体果冻钮「藏品兑换亭」（避让右侧莓果装饰耳边）
+    // 右侧手绘浆果紫立体果冻钮「藏品兑换亭」（严格居于等比耳边内侧，绝不挤压草莓装饰）
     const exBtnW = 166;
-    const exBtnH = dockH - 44;
+    const exBtnH = dockH - 42;
     const exBtn = new PIXI.Container();
-    exBtn.position.set(dockW / 2 - exBtnW / 2 - 58, 2);
+    exBtn.position.set(dockW / 2 - exBtnW / 2 - 84, 2);
     const purpTex = getStorybookModalV2Tex('ctaPurple');
     if (purpTex) {
       const psp = new PIXI.Sprite(purpTex);
@@ -2834,7 +2842,10 @@ export class GachaScene implements Scene {
     const auraPulse = 1 + Math.sin(this.animTime * 2.1) * 0.05;
     this.machineAuraSprite.scale.set(auraPulse);
     if (!this.ceremonyActive) {
-      this.machineStageRoot.y = this.machineBaseY + Math.sin(this.animTime * 2.0) * 3.0;
+      // 彩蛋机木脚稳踩草地，机身做柔和果冻呼吸微弹（绝不悬空飘离草坪）
+      this.machineStageRoot.y = this.machineBaseY;
+      const breath = Math.sin(this.animTime * 2.0);
+      this.machineBodyRoot.scale.set(1 - breath * 0.005, 1 + breath * 0.007);
     }
     this.stepDomeBallPhysics(dt, this.domeChurnPower);
 
