@@ -1,30 +1,189 @@
-import { DAILY_LIMITED_LEVELS } from '@/config/dailyLimitedLevels';
-
-/** 果茶店托盘 Demo 分包贴图根路径（与 game.json 中 milk_tea_demo 一致） */
+/** 果茶店托盘分包贴图根路径（与 game.json 中 milk_tea_demo 一致） */
 export const MILK_TEA_DEMO_IMAGES_ROOT = 'subpackages/milk_tea_tray_demo/assets/images';
 
+export type MilkTeaDrinkValueTier = 'light' | 'mid' | 'dark';
+
+export interface MilkTeaShopDrinkDef {
+  readonly id: string;
+  readonly name: string;
+  /** 首次解锁该招牌饮品的店铺等级（Lv.1 起步 4 款，Lv.2~9 每升 1 级解锁 1 款，共 12 款零撞脸） */
+  readonly unlockLevel: number;
+  /** 主视觉色相角（0–360°），用于同局最大视觉区分度挑选 */
+  readonly hueDeg: number;
+  /** 明度分层（高明度纯白/浅粉 vs 中明度鲜果色 vs 深明度可可/抹茶/深紫） */
+  readonly valueTier: MilkTeaDrinkValueTier;
+  /** 色系家族标签（同局优先分散不同色系，杜绝红粉/绿绿扎堆） */
+  readonly hueFamily: string;
+  readonly liquidColor: number;
+  readonly toppingColor: number;
+  readonly accentColor: number;
+  readonly imagePath: string;
+}
+
+/**
+ * 果茶店 12 款独立招牌饮品库（「主色相 × 器皿轮廓 × 标志顶饰」三重编码，100% 图文一致）：
+ * 摒弃旧版 31 款雷同细长透明塑料杯与图文错位覆写，彻底解决同屏撞脸与纵向穿帮。
+ */
+export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
+  {
+    id: 'strawberry_cream_cup',
+    name: '草莓雪顶杯',
+    unlockLevel: 1,
+    hueDeg: 356,
+    valueTier: 'mid',
+    hueFamily: 'red',
+    liquidColor: 0xe83b45,
+    toppingColor: 0xfff8f0,
+    accentColor: 0xc92434,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/strawberry_cream_cup.png`,
+  },
+  {
+    id: 'lemon_iced_tea',
+    name: '鲜柠冰茶',
+    unlockLevel: 1,
+    hueDeg: 47,
+    valueTier: 'light',
+    hueFamily: 'yellow',
+    liquidColor: 0xfcd32a,
+    toppingColor: 0xfff4a3,
+    accentColor: 0xe59417,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/lemon_iced_tea.png`,
+  },
+  {
+    id: 'blueberry_sea_salt_soda',
+    name: '海盐蓝莓汽水',
+    unlockLevel: 1,
+    hueDeg: 208,
+    valueTier: 'mid',
+    hueFamily: 'blue',
+    liquidColor: 0x2b95f0,
+    toppingColor: 0xeaf6ff,
+    accentColor: 0x1b64b8,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/blueberry_sea_salt_soda.png`,
+  },
+  {
+    id: 'green_grape_mint_bottle',
+    name: '青提薄荷饮',
+    unlockLevel: 1,
+    hueDeg: 98,
+    valueTier: 'light',
+    hueFamily: 'lime',
+    liquidColor: 0x68c738,
+    toppingColor: 0xd9f7b8,
+    accentColor: 0x3f8f22,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/green_grape_mint_bottle.png`,
+  },
+  {
+    id: 'purple_grape_dome',
+    name: '多肉紫葡萄',
+    unlockLevel: 2,
+    hueDeg: 274,
+    valueTier: 'dark',
+    hueFamily: 'purple',
+    liquidColor: 0x8b3fd1,
+    toppingColor: 0xdcc0ff,
+    accentColor: 0x5c2094,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/purple_grape_dome.png`,
+  },
+  {
+    id: 'brown_sugar_boba',
+    name: '黑糖波霸奶茶',
+    unlockLevel: 3,
+    hueDeg: 24,
+    valueTier: 'dark',
+    hueFamily: 'brown',
+    liquidColor: 0x6f3d1e,
+    toppingColor: 0xf4dec0,
+    accentColor: 0x3b1f0e,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/brown_sugar_boba.png`,
+  },
+  {
+    id: 'orange_mason_jar',
+    name: '鲜榨甜橙梅森',
+    unlockLevel: 4,
+    hueDeg: 27,
+    valueTier: 'mid',
+    hueFamily: 'orange',
+    liquidColor: 0xff7b14,
+    toppingColor: 0xffd59e,
+    accentColor: 0xd45208,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/orange_mason_jar.png`,
+  },
+  {
+    id: 'iced_coconut_milk',
+    name: '冰爽生椰乳',
+    unlockLevel: 5,
+    hueDeg: 40,
+    valueTier: 'light',
+    hueFamily: 'coconut',
+    liquidColor: 0xfaf6ec,
+    toppingColor: 0xffffff,
+    accentColor: 0x7b4e2b,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/iced_coconut_milk.png`,
+  },
+  {
+    id: 'sakura_peach_jelly',
+    name: '蜜桃粉奶冻',
+    unlockLevel: 6,
+    hueDeg: 336,
+    valueTier: 'light',
+    hueFamily: 'pink',
+    liquidColor: 0xff8ab8,
+    toppingColor: 0xffe4ef,
+    accentColor: 0xd94c86,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/sakura_peach_jelly.png`,
+  },
+  {
+    id: 'watermelon_bucket',
+    name: '冰镇西瓜桶',
+    unlockLevel: 7,
+    hueDeg: 148,
+    valueTier: 'mid',
+    hueFamily: 'watermelon',
+    liquidColor: 0xe63f46,
+    toppingColor: 0x3a9d48,
+    accentColor: 0x1d682a,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/watermelon_bucket.png`,
+  },
+  {
+    id: 'dragonfruit_parfait',
+    name: '火龙果玫红冰',
+    unlockLevel: 8,
+    hueDeg: 326,
+    valueTier: 'dark',
+    hueFamily: 'magenta',
+    liquidColor: 0xd91b7e,
+    toppingColor: 0xffb3da,
+    accentColor: 0x8f0d52,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/dragonfruit_parfait.png`,
+  },
+  {
+    id: 'matcha_cheese_mug',
+    name: '抹茶芝士拿铁',
+    unlockLevel: 9,
+    hueDeg: 132,
+    valueTier: 'dark',
+    hueFamily: 'matcha',
+    liquidColor: 0x2a7b34,
+    toppingColor: 0xf7f8ee,
+    accentColor: 0x194d20,
+    imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/matcha_cheese_mug.png`,
+  },
+] as const;
+
 export const MILK_TEA_DEMO_TEXTURE_KEYS = {
-  pageBg: 'milk_tea_demo_page_bg',
-  emptyTray: 'milk_tea_demo_empty_tray',
-  orderPanel: 'milk_tea_demo_order_panel',
+  pageBg: 'milk_tea_v2_page_bg',
+  emptyTray: 'milk_tea_v2_empty_tray',
+  orderPanel: 'milk_tea_v2_order_panel',
+  lockCoin: 'milk_tea_v2_lock_coin',
+  lockAd: 'milk_tea_v2_lock_ad',
+  lockShare: 'milk_tea_v2_lock_share',
   toolRemove: 'milk_tea_demo_tool_remove',
   toolReshuffle: 'milk_tea_demo_tool_reshuffle',
   toolClearRow: 'milk_tea_demo_tool_clear_row',
   orderCheck: 'milk_tea_demo_order_check',
   orderBag: 'milk_tea_demo_order_bag',
-  shopStatusFrame: 'milk_tea_demo_shop_status_frame',
-  shopLevelInfoPanel: 'milk_tea_demo_shop_level_info_panel',
-  resultPanelClear: 'milk_tea_demo_result_panel_clear',
-  resultPanelLevelUp: 'milk_tea_demo_result_panel_level_up',
-  resultPanelFail: 'milk_tea_demo_result_panel_fail',
-  boardCrate: 'milk_tea_demo_board_crate',
   boardCrateStates: 'milk_tea_demo_board_crate_states',
-  unlockButton: 'milk_tea_demo_unlock_button',
-  unlockButtonSheet: 'milk_tea_demo_unlock_button_sheet',
-  toolHelpPanels: 'milk_tea_demo_tool_help_panels',
-  toolFreeButton: 'milk_tea_demo_tool_free_button',
-  roundStartBanner: 'milk_tea_demo_round_start_banner',
-  shareRewardButton: 'milk_tea_demo_share_reward_button',
   clearShareCard: 'milk_tea_demo_clear_share_card',
   jianghuRescueShareCard: 'milk_tea_demo_jianghu_rescue_share_card',
 } as const;
@@ -32,69 +191,27 @@ export const MILK_TEA_DEMO_TEXTURE_KEYS = {
 export const MILK_TEA_SHOP_CLEAR_SHARE_CARD_PATH = `${MILK_TEA_DEMO_IMAGES_ROOT}/milk_tea_shop_clear_share_card.jpg`;
 export const MILK_TEA_SHOP_JIANGHU_RESCUE_SHARE_CARD_PATH = `${MILK_TEA_DEMO_IMAGES_ROOT}/milk_tea_shop_jianghu_rescue_share_card.jpg`;
 
-const BOWL_GAME_IMAGES_ROOT = 'subpackages/bowl_game/assets/images';
-
-export function milkTeaDemoDrinkTextureKey(themeId: string): string {
-  return `milk_tea_demo_drink_${themeId}`;
-}
-
-export function milkTeaDemoDrinkImagePath(themeId: string): string {
-  return `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks/${themeId}.png`;
-}
-
-/**
- * 果茶店局内杯身贴图覆盖（仅 milkTeaTrayDemo 使用，不影响每日限定）。
- * key = 饮品 themeId；value = 实际加载的 drinks/{themeId}.png。
- *
- * | 饮品（显示名不变） | 原图相近点 | 改用贴图 |
- * |---|---|---|
- * | 蓝莓气泡茶 | 与蓝莓桑葚/葡萄系紫蓝杯相近 | papaya_milk |
- * | 蓝莓桑葚茶 | 紫浆果杯与多肉葡萄相近 | pomegranate_ice_tea |
- * | 芒果香蕉冰饮 | 黄杯与芒果绿茶/菠萝系重复 | cantaloupe_oat_latte |
- * | 芒果绿茶 | 黄块杯与菠萝/香蕉系重复 | snow_pear_lily_tea |
- * | 菠萝椰子茶 | 黄杯+白块与菠萝冰相近 | cucumber_pear_juice |
- * | 荔枝玫瑰茶 | 粉杯与多肉桃桃相近 | lychee_dragonfruit_drink |
- * | 柠檬蜂蜜红茶 | 黄柠杯与百香果爆柠檬相近 | apple_ginger_tea |
- */
-export const MILK_TEA_SHOP_DRINK_TEXTURE_OVERRIDES: Readonly<Record<string, string>> = {
-  blueberry_soda_tea: 'papaya_milk',
-  blueberry_mulberry_tea: 'pomegranate_ice_tea',
-  mango_banana_smoothie: 'cantaloupe_oat_latte',
-  mango_green_tea: 'snow_pear_lily_tea',
-  pineapple_coconut_tea: 'cucumber_pear_juice',
-  lychee_rose_tea: 'lychee_dragonfruit_drink',
-  lemon_honey_black_tea: 'apple_ginger_tea',
-};
-
-export function milkTeaShopDrinkTextureKey(themeId: string): string {
-  const resolved = MILK_TEA_SHOP_DRINK_TEXTURE_OVERRIDES[themeId] ?? themeId;
-  return milkTeaDemoDrinkTextureKey(resolved);
+export function milkTeaShopDrinkTextureKey(drinkId: string): string {
+  return `milk_tea_v2_drink_${drinkId}`;
 }
 
 export const MILK_TEA_DEMO_PRELOAD_PATHS: ReadonlyArray<{ key: string; path: string }> = [
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.pageBg, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/page_bg.jpg` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.emptyTray, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/empty_tray.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.orderPanel, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/order_panel.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.pageBg, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/page_bg_v2.jpg` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.emptyTray, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/empty_tray_v2.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.orderPanel, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/order_panel_v2.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.lockCoin, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/lock_coin_v2.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.lockAd, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/lock_ad_v2.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.lockShare, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/lock_share_v2.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/tools/tool_remove.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/tools/tool_reshuffle.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/tools/tool_clear_row.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.orderCheck, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/order_check.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.orderBag, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/order_bag.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.shopStatusFrame, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/shop_status_frame.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.shopLevelInfoPanel, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/shop_level_info_panel.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.resultPanelClear, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/result_panel_clear.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.resultPanelLevelUp, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/result_panel_level_up.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.resultPanelFail, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/result_panel_fail.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.boardCrateStates, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/board_crate_states.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.unlockButtonSheet, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/unlock_button_sheet.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolHelpPanels, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/tool_help_panels_sheet.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolFreeButton, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/tool_free_button.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.roundStartBanner, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/round_start_banner.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.shareRewardButton, path: `${BOWL_GAME_IMAGES_ROOT}/badge_share_reward_button.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.clearShareCard, path: MILK_TEA_SHOP_CLEAR_SHARE_CARD_PATH },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.jianghuRescueShareCard, path: MILK_TEA_SHOP_JIANGHU_RESCUE_SHARE_CARD_PATH },
-  ...DAILY_LIMITED_LEVELS.map((level) => ({
-    key: milkTeaDemoDrinkTextureKey(level.themeId),
-    path: milkTeaDemoDrinkImagePath(level.themeId),
+  ...MILK_TEA_SHOP_DRINKS_V2.map((drink) => ({
+    key: milkTeaShopDrinkTextureKey(drink.id),
+    path: drink.imagePath,
   })),
 ];

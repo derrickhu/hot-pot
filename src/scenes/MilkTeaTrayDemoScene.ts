@@ -1,12 +1,13 @@
 import * as PIXI from 'pixi.js';
-import { DAILY_LIMITED_LEVELS } from '@/config/dailyLimitedLevels';
 import { pickMilkTeaShopCellUnlockShareTitle, pickMilkTeaShopClearShareTitle } from '@/config/milkTeaShopShare';
 import {
   MILK_TEA_DEMO_PRELOAD_PATHS,
   MILK_TEA_DEMO_TEXTURE_KEYS,
   MILK_TEA_SHOP_CLEAR_SHARE_CARD_PATH,
+  MILK_TEA_SHOP_DRINKS_V2,
   MILK_TEA_SHOP_JIANGHU_RESCUE_SHARE_CARD_PATH,
   milkTeaShopDrinkTextureKey,
+  type MilkTeaShopDrinkDef,
 } from '@/config/milkTeaTrayAssets';
 import { getMilkTeaShopLevelDef, type MilkTeaShopLevelDef } from '@/config/milkTeaShopLevels';
 import { AudioManager } from '@/core/AudioManager';
@@ -16,6 +17,12 @@ import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
 import {
+  buildCascadeMergeWave,
+  buildPrimarySwapMoves,
+  generateSmartPendingDrinks,
+  pickDistinctRoundDrinks,
+} from '@/game/MilkTeaShopEngine';
+import {
   canClaimMilkTeaShopDailyShareReward,
   claimMilkTeaShopDailyShareReward,
   MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS,
@@ -23,8 +30,9 @@ import {
 } from '@/game/MilkTeaShopProgress';
 import { getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
 import { settleMilkTeaShopRound, type MilkTeaShopRoundRewardResult } from '@/game/MilkTeaShopRewards';
-import { getCoinBalance, spendCoins } from '@/game/Wallet';
+import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import {
   BOWL_PAUSE_PANEL_ASSET,
   BOWL_PAUSE_PANEL_TEXTURE_KEY,
@@ -32,6 +40,15 @@ import {
 } from '@/gameobjects/SettingsPauseOverlay';
 import { loadBowlSubpackage, loadMilkTeaDemoSubpackage } from '@/utils/loadBowlSubpackage';
 import { MILK_TEA_SHOP_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
+import {
+  createCompactStorybookBoardShell,
+  createStorybookCtaPill,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import {
+  createSoftWarmAuraSprite,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 import { shareGameForReward } from '@/utils/wechatShare';
 import { gameTopBarY, GAME_TOP_BAR_BACK_X, GAME_TOP_BAR_COIN_X } from '@/utils/gameTopBarLayout';
@@ -173,34 +190,34 @@ const BOARD_ROWS = 6;
 const TRAY_CAPACITY = 6;
 const BOTTOM_TRAY_COUNT = 3;
 
-const BOARD_CELL_W = 156;
-const BOARD_CELL_H = 110;
-const BOARD_GAP = 10;
+const BOARD_CELL_W = 144;
+const BOARD_CELL_H = 104;
+const BOARD_GAP = 8;
 const TOOL_FX_GREEN_GLOW = 0x7ae856;
 const TOOL_FX_GREEN_FILL = 0x6fdc52;
-const BOARD_TRAY_W = 154;
-const BOARD_TRAY_H = 108;
-const PENDING_TRAY_W = 162;
-const PENDING_TRAY_H = 114;
-/** 托盘内饮品杯：仅按高度等比缩放，保持贴图原比例 */
-const TRAY_CUP_HEIGHT_RATIO = 0.72;
-/** 顶部订单区饮品杯高度（不设 maxWidth，避免误触宽度上限） */
-const ORDER_CUP_HEIGHT = 70;
-const ORDER_BAG_W = 124;
-const ORDER_BAG_H = 108;
-const ORDER_BAG_X = 112;
-const ORDER_BAG_Y = -118;
+const BOARD_TRAY_W = 142;
+const BOARD_TRAY_H = 100;
+const PENDING_TRAY_W = 158;
+const PENDING_TRAY_H = 108;
+/** 托盘内新款矮胖招牌果茶杯：高度比 0.58 + 槽宽约束 0.30，色彩更饱满且彻底零向上穿帮压木箱 */
+const TRAY_CUP_HEIGHT_RATIO = 0.58;
+const TRAY_CUP_WIDTH_RATIO = 0.31;
+/** 顶部暖奶订单轨饮品杯尺寸（等比装框，兼容宽口抹茶杯/椰壳/梅森罐） */
+const ORDER_CUP_HEIGHT = 74;
+const ORDER_CUP_MAX_WIDTH = 76;
+const ORDER_BAG_W = 112;
+const ORDER_BAG_H = 98;
+const ORDER_BAG_X = 248;
+const ORDER_BAG_Y = -92;
 const ORDER_BAG_EXIT_X = -120;
-const SHOP_STATUS_FRAME_TARGET_W = 292;
-const SHOP_STATUS_FRAME_TARGET_H = 56;
 const SHOP_INFO_PANEL_TARGET_W = 340;
 
 function getOrderCupStep(orderCount: number): number {
   if (orderCount >= 6) {
-    return 88;
+    return 84;
   }
   if (orderCount >= 5) {
-    return 102;
+    return 98;
   }
   return 118;
 }
@@ -248,18 +265,14 @@ function hashString(value: string): number {
 }
 
 function makeDrinkDefs(): DrinkDef[] {
-  return DAILY_LIMITED_LEVELS.map((level, index) => {
-    const hash = hashString(level.themeId);
-    const palette = DRINK_PALETTE[(hash + index) % DRINK_PALETTE.length];
-    return {
-      id: level.themeId,
-      name: level.drinkName,
-      liquidColor: palette.liquid,
-      toppingColor: palette.topping,
-      accentColor: palette.accent,
-      pattern: hash % 4,
-    };
-  });
+  return MILK_TEA_SHOP_DRINKS_V2.map((drink, index) => ({
+    id: drink.id,
+    name: drink.name,
+    liquidColor: drink.liquidColor,
+    toppingColor: drink.toppingColor,
+    accentColor: drink.accentColor,
+    pattern: index % 4,
+  }));
 }
 
 function seededNext(seed: number): number {
@@ -331,8 +344,12 @@ export class MilkTeaTrayDemoScene implements Scene {
   private pendingDeliveries = new Map<number, PendingDelivery>();
   private submittingDeliveryCells = new Set<number>();
   private vanishingEmptyTrayCells = new Set<number>();
+  private cascadeFrontier: number[] = [];
+  private cascadeUsedStepKeys = new Set<string>();
+  private cascadeChainCount = 0;
   private dragWobblePhase = 0;
   private texturesReady = false;
+  private boardScale = 1;
 
   constructor() {
     this.pauseOverlay = new SettingsPauseOverlay(Game.logicWidth, Game.logicHeight, {
@@ -356,6 +373,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     await Promise.all([
       loadMilkTeaDemoSubpackage(),
       loadBowlSubpackage(),
+      preloadStorybookModalBoardsV2(),
     ]);
     await Promise.all(
       [
@@ -434,11 +452,11 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.container.addChild(this.backButtonSprite);
     this.coinBar.position.set(GAME_TOP_BAR_COIN_X, gameTopBarY(top));
     this.container.addChild(this.coinBar);
-    this.shopStatusRoot.position.set(W / 2 + 20, top + 40);
+    this.shopStatusRoot.position.set(W / 2, gameTopBarY(top));
     this.shopStatusRoot.zIndex = 4;
     this.container.addChild(this.shopStatusRoot);
-    this.roundProgressRoot.position.set(86, top + 148);
-    this.roundProgressRoot.zIndex = 4;
+    // 合并旧版冗余双纸袋 HUD，roundProgressRoot 仅保留空容器占位
+    this.roundProgressRoot.visible = false;
     this.container.addChild(this.roundProgressRoot);
 
     if (isWxDevtoolsSimulator()) {
@@ -452,7 +470,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
 
     this.messageText = new PIXI.Text('', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
+      fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 18,
       fill: 0x7b4b23,
       fontWeight: '900',
@@ -465,12 +483,24 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.messageText.visible = false;
     this.messageText.position.set(W / 2, top + 92);
 
-    this.orderRoot.position.set(W / 2, top + 260);
-    this.boardRoot.position.set(W / 2, top + 725);
-    this.boardToolHighlightRoot.position.set(W / 2, top + 725);
-    this.trayRoot.position.set(W / 2, H - 270);
+    // 响应式纵深排布：兼容 19.5:9 与 9:16 紧凑屏，给小熊窗台留出呼吸位，棋盘完整嵌于亚麻餐垫内
+    const isCompact = H < 1420;
+    const orderY = isCompact ? Math.round(H * 0.258) : Math.max(top + 286, Math.round(H * 0.252));
+    const toolsY = H - (isCompact ? 68 : 88);
+    const trayY = toolsY - (isCompact ? 112 : 146);
+    const availBoardH = Math.max(460, trayY - 68 - (orderY + 64));
+    const rawBoardH = BOARD_ROWS * BOARD_CELL_H + (BOARD_ROWS - 1) * BOARD_GAP;
+    this.boardScale = Math.min(1, availBoardH / rawBoardH);
+    const boardY = Math.round((orderY + 66 + (trayY - 66)) / 2);
+
+    this.orderRoot.position.set(W / 2, orderY);
+    this.boardRoot.position.set(W / 2, boardY);
+    this.boardRoot.scale.set(this.boardScale);
+    this.boardToolHighlightRoot.position.set(W / 2, boardY);
+    this.boardToolHighlightRoot.scale.set(this.boardScale);
+    this.trayRoot.position.set(W / 2, trayY);
     this.hudRoot.position.set(W / 2, H - 94);
-    this.toolsRoot.position.set(W / 2, H - 104);
+    this.toolsRoot.position.set(W / 2, toolsY);
     this.overlayRoot.zIndex = 10000;
     this.container.addChild(
       this.orderRoot,
@@ -492,15 +522,22 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
     if (!this.bgSprite) {
       this.bgSprite = new PIXI.Sprite(tex);
+      this.bgSprite.anchor.set(0.5);
       this.container.addChildAt(this.bgSprite, 0);
       if (this.bg.parent) {
         this.container.removeChild(this.bg);
       }
     } else {
       this.bgSprite.texture = tex;
+      this.bgSprite.anchor.set(0.5);
     }
-    this.bgSprite.width = Game.logicWidth;
-    this.bgSprite.height = Game.logicHeight;
+    // 兼容 9:16 宽屏/折叠屏全出血铺满，杜绝左右两侧出现米色竖条
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 16;
+    const targetW = Game.logicWidth + bleedX * 2;
+    const targetH = Game.logicHeight;
+    this.bgSprite.width = targetW;
+    this.bgSprite.height = targetH;
+    this.bgSprite.position.set(Game.logicWidth / 2, targetH / 2);
   }
 
   private layoutBackButton(): void {
@@ -555,6 +592,9 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.pendingDeliveries.clear();
     this.submittingDeliveryCells.clear();
     this.vanishingEmptyTrayCells.clear();
+    this.cascadeFrontier = [];
+    this.cascadeUsedStepKeys.clear();
+    this.cascadeChainCount = 0;
     this.activeToolMode = null;
     this.dropHighlightIndex = -1;
     this.blockedDropIndex = -1;
@@ -605,55 +645,30 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private pickRoundDrinks(levelDef: MilkTeaShopLevelDef, drinkTypeCount: number): DrinkDef[] {
-    const unlockedCount = Math.min(levelDef.unlockedDrinkCount, this.drinkDefs.length);
-    const targetCount = Math.min(Math.max(1, drinkTypeCount), unlockedCount);
-    const previousUnlockedCount = levelDef.level <= 1
-      ? unlockedCount
-      : Math.min(getMilkTeaShopLevelDef(levelDef.level - 1).unlockedDrinkCount, unlockedCount);
-    const previousPool = this.drinkDefs.slice(0, previousUnlockedCount);
-    const currentLevelUnlocks = levelDef.level <= 1
-      ? []
-      : this.drinkDefs.slice(previousUnlockedCount, unlockedCount);
-    const guaranteed = this.shuffleDrinkDefs(currentLevelUnlocks).slice(0, targetCount);
-    const guaranteedIds = new Set(guaranteed.map((drink) => drink.id));
-    const fillPool = (levelDef.level <= 1 ? this.drinkDefs.slice(0, unlockedCount) : previousPool)
-      .filter((drink) => !guaranteedIds.has(drink.id));
-    const fillers = this.shuffleDrinkDefs(fillPool).slice(0, Math.max(0, targetCount - guaranteed.length));
-    return this.shuffleDrinkDefs([...guaranteed, ...fillers]);
+    const picked: MilkTeaShopDrinkDef[] = pickDistinctRoundDrinks(
+      MILK_TEA_SHOP_DRINKS_V2,
+      levelDef,
+      drinkTypeCount,
+      () => this.nextRandom(),
+    );
+    return picked.map((d) => this.drinkMap.get(d.id)!).filter(Boolean);
   }
 
-  private shuffleDrinkDefs(drinks: readonly DrinkDef[]): DrinkDef[] {
-    const result = [...drinks];
-    for (let i = result.length - 1; i > 0; i -= 1) {
-      const j = this.nextRandom() % (i + 1);
-      [result[i], result[j]] = [result[j]!, result[i]!];
-    }
-    return result;
-  }
-
-  private createNextTray(): Tray {
+  private createNextTray(slotInBatch = 0): Tray {
+    const levelDef = getMilkTeaShopLevelDef(this.currentRound.shopLevel);
     const openOrders = this.orders.filter((_, index) => !this.orderCompleted[index]);
-    const orderPool = openOrders.length > 0 ? openOrders : this.activeDrinks.map((drink) => drink.id);
-    const primary = orderPool[(this.nextTrayId - 1) % orderPool.length];
-    const shouldMixTray = this.currentRound.shopLevel >= 2 && this.activeDrinks.length > 1;
-    const secondary = shouldMixTray ? this.pickDifferentDrinkId(primary) : this.pickDrinkId();
-    const tertiary = shouldMixTray ? this.pickDifferentDrinkId(secondary) : this.pickDrinkId();
-    const fillCount = shouldMixTray ? 3 + (this.nextRandom() % 3) : 2 + (this.nextRandom() % 4);
-    const drinks: DrinkId[] = [];
-
-    for (let i = 0; i < fillCount; i += 1) {
-      if (i < 2) {
-        drinks.push(primary);
-      } else if (i % 2 === 0) {
-        drinks.push(secondary);
-      } else {
-        drinks.push(tertiary);
-      }
-    }
-
+    const drinks = generateSmartPendingDrinks({
+      levelDef,
+      activeDrinkIds: this.activeDrinks.map((d) => d.id),
+      openOrderDrinkIds: openOrders,
+      board: this.board,
+      traySeq: this.nextTrayId,
+      slotInBatch,
+      nextRandom: () => this.nextRandom(),
+    });
     return {
       id: this.nextTrayId++,
-      drinks: this.shuffleDrinks(drinks),
+      drinks,
     };
   }
 
@@ -737,43 +752,67 @@ export class MilkTeaTrayDemoScene implements Scene {
   private renderShopStatus(): void {
     destroyContainerChildren(this.shopStatusRoot);
     const progress = readMilkTeaShopProgress();
-    const rootW = SHOP_STATUS_FRAME_TARGET_W;
-    const rootH = SHOP_STATUS_FRAME_TARGET_H;
-    const frameTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.shopStatusFrame);
-    if (frameTex) {
-      const frame = new PIXI.Sprite(frameTex);
-      frame.anchor.set(0.5);
-      frame.scale.set(rootW / frameTex.width);
-      this.shopStatusRoot.addChild(frame);
-    } else {
-      const bg = new PIXI.Graphics();
-      bg.beginFill(0xfff6df, 0.92);
-      bg.lineStyle(3, 0xe09a42, 0.9);
-      bg.drawRoundedRect(-rootW / 2, -rootH / 2, rootW, rootH, 20);
-      bg.endFill();
-      this.shopStatusRoot.addChild(bg);
-    }
+    const levelDef = getMilkTeaShopLevelDef(progress.shopLevel);
+    const top = Game.safeTop;
+    const y = gameTopBarY(top);
+
+    // 精准避让左侧金币条 (x≈262) 与右侧微信胶囊，杜绝任何重叠且不遮挡下方小熊脸部！
+    const pillLeft = 266;
+    const capsule = typeof wx !== 'undefined'
+      ? (wx.getMenuButtonBoundingClientRect?.() as { left?: number } | undefined)
+      : undefined;
+    const capsuleLeft = capsule?.left ?? 0;
+    const capsuleLeftDesign = capsuleLeft > 0
+      ? Math.floor((capsuleLeft * Game.dpr - Game.stageOffsetX) / Game.scale)
+      : 556;
+    const pillRight = Math.min(556, Math.max(464, capsuleLeftDesign - 14));
+    const pillCx = Math.round((pillLeft + pillRight) / 2);
+    const rootW = Math.min(256, Math.max(194, pillRight - pillLeft));
+    const rootH = 48;
+    this.shopStatusRoot.position.set(pillCx, y);
+
+    // 温暖深焙木质轻胶囊（与每日限定/果切顶栏视觉语言 100% 统一，高对比易读）
+    const isFiesta = levelDef.role === 'fiesta';
+    const isPeak = levelDef.role === 'peak';
+    const fillCol = isFiesta ? 0xc75c18 : isPeak ? 0x6d3518 : 0x5c361a;
+    const rimCol = isFiesta ? 0xffe478 : 0xe9be7c;
+
+    const bg = new PIXI.Graphics();
+    bg.beginFill(0x2e1709, 0.25);
+    bg.drawRoundedRect(-rootW / 2 + 1, -rootH / 2 + 4, rootW, rootH, rootH / 2);
+    bg.endFill();
+    bg.beginFill(fillCol, 0.96);
+    bg.lineStyle(3.5, 0x3b1f0d, 1);
+    bg.drawRoundedRect(-rootW / 2, -rootH / 2, rootW, rootH, rootH / 2);
+    bg.endFill();
+    bg.lineStyle(1.6, rimCol, 0.65);
+    bg.drawRoundedRect(-rootW / 2 + 4, -rootH / 2 + 4, rootW - 8, rootH - 8, (rootH - 8) / 2);
+    this.shopStatusRoot.addChild(bg);
 
     this.shopStatusRoot.eventMode = 'static';
     this.shopStatusRoot.cursor = 'pointer';
-    this.shopStatusRoot.hitArea = new PIXI.RoundedRectangle(-rootW / 2, -rootH / 2, rootW, rootH, 20);
+    this.shopStatusRoot.hitArea = new PIXI.RoundedRectangle(-rootW / 2, -rootH / 2, rootW, rootH, rootH / 2);
     this.shopStatusRoot.removeAllListeners('pointertap');
     this.shopStatusRoot.on('pointertap', () => {
       AudioManager.playButtonSound();
       this.showShopInfoPopup();
     });
 
-    const label = new PIXI.Text(`果茶店 Lv.${progress.shopLevel}`, {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 21,
-      fill: 0x8a4217,
+    const label = new PIXI.Text(`果茶店 Lv.${progress.shopLevel} ▾`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0xfff8e2,
       fontWeight: '900',
-      stroke: 0xffffff,
+      stroke: 0x3b1e0c,
       strokeThickness: 4,
+      lineJoin: 'round',
     });
     label.anchor.set(0.5);
     label.resolution = 2;
-    label.position.set(0, 0);
+    if (label.width > rootW - 26) {
+      label.scale.set((rootW - 26) / label.width);
+    }
+    label.position.set(0, -1);
     this.shopStatusRoot.addChild(label);
   }
 
@@ -787,59 +826,109 @@ export class MilkTeaTrayDemoScene implements Scene {
     const remaining = Math.max(0, clearsToNext - progress.clearsInLevel);
     const isMaxLevel = clearsToNext <= 0;
 
-    const root = new PIXI.Container();
-    root.eventMode = 'static';
-    root.hitArea = new PIXI.Rectangle(0, 0, Game.logicWidth, Game.logicHeight);
-    root.on('pointertap', () => this.hideShopInfoPopup());
-
-    const panelTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.shopLevelInfoPanel);
-    const cardW = SHOP_INFO_PANEL_TARGET_W;
-    let cardH = 196;
-    const card = new PIXI.Container();
-    card.eventMode = 'static';
-    if (panelTex) {
-      const bg = new PIXI.Sprite(panelTex);
-      bg.anchor.set(0.5);
-      const scale = cardW / panelTex.width;
-      bg.scale.set(scale);
-      cardH = panelTex.height * scale;
-      card.addChild(bg);
-      card.hitArea = new PIXI.Rectangle(-cardW / 2, -cardH / 2, cardW, cardH);
-    } else {
-      card.hitArea = new PIXI.Rectangle(-cardW / 2, -cardH / 2, cardW, cardH);
-      const bg = new PIXI.Graphics();
-      bg.beginFill(0xfff7df, 0.98);
-      bg.lineStyle(3, 0xe4a34a, 1);
-      bg.drawRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 24);
-      bg.endFill();
-      card.addChild(bg);
-    }
-    card.on('pointertap', (event) => event.stopPropagation());
-    card.position.set(
-      Math.min(Game.logicWidth - cardW / 2 - 24, Math.max(cardW / 2 + 24, this.shopStatusRoot.x)),
-      this.shopStatusRoot.y + 116,
+    const { root, stage } = createCompactStorybookBoardShell(
+      `果茶店 Lv.${progress.shopLevel}`,
+      () => this.hideShopInfoPopup(),
+      true,
+      true,
     );
-    root.addChild(card);
+
+    const roleTag = levelDef.role === 'fiesta'
+      ? `★ ${levelDef.themeTitle} · 狂欢双倍小费`
+      : levelDef.role === 'peak'
+        ? `✦ ${levelDef.themeTitle} · 高峰挑战`
+        : `✦ ${levelDef.themeTitle}`;
+    const sub = new PIXI.Text(roleTag, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: levelDef.role === 'fiesta' ? 0xd05810 : 0x8a4b1f,
+      fontWeight: '900',
+    });
+    sub.anchor.set(0.5);
+    sub.resolution = 2;
+    sub.position.set(0, -140);
+    stage.addChild(sub);
 
     const upgradeText = new PIXI.Text(
-      isMaxLevel ? '当前已满级' : `再通关 ${remaining} 次升级`,
+      isMaxLevel ? '已达最高皇冠店级！' : `再通关 ${remaining} 局升至 Lv.${progress.shopLevel + 1}`,
       {
-        fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-        fontSize: 22,
-        fill: 0x8f4b1e,
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 24,
+        fill: 0x5c2c10,
         fontWeight: '900',
-        stroke: 0xfff1c9,
-        strokeThickness: 3,
-        lineJoin: 'round',
       },
     );
     upgradeText.anchor.set(0.5);
     upgradeText.resolution = 2;
-    upgradeText.position.set(0, -cardH * 0.24);
-    card.addChild(upgradeText);
+    upgradeText.position.set(0, -82);
+    stage.addChild(upgradeText);
 
-    this.mountShopInfoProgress(card, done, clearsToNext, isMaxLevel, cardH);
-    this.mountShopInfoReward(card, levelDef.roundCoins, cardH);
+    // 清晰暖木进度条
+    const barW = 360;
+    const barH = 26;
+    const ratio = isMaxLevel || clearsToNext <= 0 ? 1 : Math.min(1, Math.max(0, done / clearsToNext));
+    const bar = new PIXI.Graphics();
+    bar.beginFill(0xe5cfa7, 1);
+    bar.lineStyle(2.5, 0x8c5628, 0.7);
+    bar.drawRoundedRect(-barW / 2, -barH / 2, barW, barH, barH / 2);
+    bar.endFill();
+    if (ratio > 0) {
+      bar.lineStyle(0);
+      bar.beginFill(0xf5a623, 1);
+      bar.drawRoundedRect(-barW / 2 + 3, -barH / 2 + 3, Math.max(barH - 6, (barW - 6) * ratio), barH - 6, (barH - 6) / 2);
+      bar.endFill();
+    }
+    bar.position.set(0, -28);
+    stage.addChild(bar);
+
+    const barLabel = new PIXI.Text(isMaxLevel ? 'MAX' : `${done} / ${clearsToNext}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 16,
+      fill: 0x5c2c10,
+      fontWeight: '900',
+    });
+    barLabel.anchor.set(0.5);
+    barLabel.resolution = 2;
+    barLabel.position.set(0, -28);
+    stage.addChild(barLabel);
+
+    // 收益摘要
+    const synergy = getMilkTeaShopMenuSynergy();
+    const totalCoins = levelDef.roundCoins + synergy.totalBonusCoins;
+    const coinRow = new PIXI.Container();
+    coinRow.position.set(0, 44);
+    const coinIc = createCoinIcon(26);
+    const rewardLabel = synergy.totalBonusCoins > 0
+      ? `过关 +${totalCoins} 币（含图鉴+${synergy.totalBonusCoins}）`
+      : `过关奖励 +${totalCoins} 金币`;
+    const rTxt = new PIXI.Text(rewardLabel, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 21,
+      fill: 0xc95e10,
+      fontWeight: '900',
+    });
+    rTxt.anchor.set(0, 0.5);
+    rTxt.resolution = 2;
+    const rowW = 48 + rTxt.width;
+    coinIc.position.set(-rowW / 2 + 20, 0);
+    rTxt.position.set(-rowW / 2 + 48, 0);
+    coinRow.addChild(coinIc, rTxt);
+    stage.addChild(coinRow);
+
+    const unlockHint = new PIXI.Text(`已解锁招牌果茶：${levelDef.unlockedDrinkCount}/12 款`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 18,
+      fill: 0x946238,
+      fontWeight: '800',
+    });
+    unlockHint.anchor.set(0.5);
+    unlockHint.resolution = 2;
+    unlockHint.position.set(0, 96);
+    stage.addChild(unlockHint);
+
+    const okBtn = createStorybookCtaPill('继续营业', 284, 76, 'green', () => this.hideShopInfoPopup(), { fontSize: 28 });
+    okBtn.position.set(0, 186);
+    stage.addChild(okBtn);
 
     this.overlayRoot.addChild(root);
     this.shopInfoPopupRoot = root;
@@ -920,43 +1009,54 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private renderRoundProgress(): void {
+    // 已整合进订单区单一外带袋进度卡，消除旧版左右两个纸袋的语义混淆
     destroyContainerChildren(this.roundProgressRoot);
-    const bag = this.createOrderBagVisual(48, 42);
-    bag.position.set(0, 0);
-    this.roundProgressRoot.addChild(bag);
-
-    const done = Math.min(this.delivered, this.currentRound.orderBagCount);
-    const total = Math.max(1, this.currentRound.orderBagCount);
-    const label = new PIXI.Text(`${done}/${total}`, {
-      fontSize: 22,
-      fill: 0x7b4b23,
-      fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 5,
-      lineJoin: 'round',
-    });
-    label.anchor.set(0, 0.5);
-    label.resolution = 2;
-    label.position.set(30, 3);
-    this.roundProgressRoot.addChild(label);
   }
 
   private renderOrders(): void {
     destroyContainerChildren(this.orderRoot);
+    const levelDef = getMilkTeaShopLevelDef(this.currentRound.shopLevel);
+
+    // 左侧轻便本局主题标牌（一目了然看出普通局 / 高峰挑战 / 畅饮狂欢局！）
+    const themePill = new PIXI.Container();
+    themePill.position.set(-224, -76);
+    const isFiesta = levelDef.role === 'fiesta';
+    const isPeak = levelDef.role === 'peak';
+    const tagBg = new PIXI.Graphics();
+    const tagCol = isFiesta ? 0xe06818 : isPeak ? 0xb83e26 : 0x6c4222;
+    const tagTxt = new PIXI.Text(
+      isFiesta ? `★ ${levelDef.themeTitle}` : isPeak ? `✦ ${levelDef.themeTitle}` : levelDef.themeTitle,
+      {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 17,
+        fill: 0xfffdf4,
+        fontWeight: '900',
+      },
+    );
+    tagTxt.anchor.set(0.5);
+    tagTxt.resolution = 2;
+    const tw = Math.max(114, Math.ceil(tagTxt.width + 26));
+    tagBg.beginFill(tagCol, 0.94);
+    tagBg.lineStyle(2.5, 0xfff3d4, 0.85);
+    tagBg.drawRoundedRect(-tw / 2, -16, tw, 32, 16);
+    tagBg.endFill();
+    themePill.addChild(tagBg, tagTxt);
+    this.orderRoot.addChild(themePill);
+
     if (!this.orderBagEntering) {
       const panelTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.orderPanel);
       if (panelTex) {
         const panel = new PIXI.Sprite(panelTex);
         panel.anchor.set(0.5);
-        const targetW = Math.min(610, Game.logicWidth - 88);
+        const targetW = Math.min(640, Game.logicWidth - 54);
         panel.scale.set(targetW / panelTex.width);
         panel.position.set(0, 0);
         this.orderRoot.addChild(panel);
       } else {
         const panel = new PIXI.Graphics();
-        panel.beginFill(0xd66f5d, 0.88);
-        panel.lineStyle(4, 0xb9503f, 1);
-        panel.drawRoundedRect(-315, -58, 630, 116, 26);
+        panel.beginFill(0xfff8ea, 0.96);
+        panel.lineStyle(5, 0xb87338, 1);
+        panel.drawRoundedRect(-310, -56, 620, 112, 24);
         panel.endFill();
         this.orderRoot.addChild(panel);
       }
@@ -966,12 +1066,20 @@ export class MilkTeaTrayDemoScene implements Scene {
       const startX = -((orderCount - 1) * step) / 2;
       this.orders.forEach((drinkId, index) => {
         const root = new PIXI.Container();
-        root.position.set(startX + index * step, 3);
-        root.addChild(this.createDrinkVisual(drinkId, ORDER_CUP_HEIGHT));
+        root.position.set(startX + index * step, 1);
+        // 暖奶浅色圆杯垫：让红/蓝/黄/绿/紫/棕/白全部 12 款饮品 100% 立体托起
+        const coaster = new PIXI.Graphics();
+        coaster.beginFill(this.orderCompleted[index] ? 0xd9efcf : 0xf2e3c6, 0.9);
+        coaster.lineStyle(1.8, this.orderCompleted[index] ? 0x6ab852 : 0xd6b482, 0.65);
+        coaster.drawCircle(0, 2, 38);
+        coaster.endFill();
+        root.addChild(coaster);
+
+        root.addChild(this.createDrinkVisual(drinkId, ORDER_CUP_HEIGHT, ORDER_CUP_MAX_WIDTH));
         if (this.orderCompleted[index]) {
-          root.alpha = 0.82;
-          const check = this.createOrderCheckVisual(48);
-          check.position.set(18, 12);
+          root.alpha = 0.78;
+          const check = this.createOrderCheckVisual(44);
+          check.position.set(22, 16);
           root.addChild(check);
         }
         this.orderRoot.addChild(root);
@@ -989,33 +1097,57 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
     const done = this.countCompletedOrderSlots();
     const total = Math.max(1, this.orders.length);
+    const bagNum = Math.min(this.delivered + 1, this.currentRound.orderBagCount);
+    const totalBags = Math.max(1, this.currentRound.orderBagCount);
     const x = ORDER_BAG_X;
     const y = ORDER_BAG_Y;
     const box = this.createOrderBagVisual(ORDER_BAG_W, ORDER_BAG_H);
     box.position.set(x, y);
     this.orderRoot.addChild(box);
 
+    // 顶部焦点袋次徽章：「第 1/3 袋」彻底合并双纸袋语义！
+    const bagPill = new PIXI.Graphics();
+    bagPill.beginFill(0x6b3a19, 0.94);
+    bagPill.lineStyle(2, 0xffe49e, 0.9);
+    bagPill.drawRoundedRect(x - 42, y - 48, 84, 24, 12);
+    bagPill.endFill();
+    this.orderRoot.addChild(bagPill);
+
+    const bagTxt = new PIXI.Text(`第${bagNum}/${totalBags}袋`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 15,
+      fill: 0xfff8de,
+      fontWeight: '900',
+    });
+    bagTxt.anchor.set(0.5);
+    bagTxt.resolution = 2;
+    bagTxt.position.set(x, y - 36);
+    this.orderRoot.addChild(bagTxt);
+
     const label = new PIXI.Text(`${done}/${total}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 20,
       fill: 0xffffff,
       fontWeight: '900',
-      stroke: 0x8f5a2a,
+      stroke: 0x6e3a16,
       strokeThickness: 4,
     });
     label.anchor.set(0.5);
     label.resolution = 2;
-    label.position.set(x, y + 14);
+    label.position.set(x, y + 10);
     this.orderRoot.addChild(label);
 
-    const barW = 96;
+    const barW = 84;
     const bar = new PIXI.Graphics();
-    bar.beginFill(0x7b4b23, 0.28);
-    bar.drawRoundedRect(-barW / 2, 0, barW, 12, 6);
+    bar.beginFill(0x5c3012, 0.35);
+    bar.drawRoundedRect(-barW / 2, 0, barW, 10, 5);
     bar.endFill();
-    bar.beginFill(0xffe072, 1);
-    bar.drawRoundedRect(-barW / 2, 0, barW * (done / total), 12, 6);
-    bar.endFill();
-    bar.position.set(x, y + 36);
+    if (done > 0) {
+      bar.beginFill(0xffe066, 1);
+      bar.drawRoundedRect(-barW / 2, 0, Math.max(10, barW * (done / total)), 10, 5);
+      bar.endFill();
+    }
+    bar.position.set(x, y + 28);
     this.orderRoot.addChild(bar);
   }
 
@@ -1085,14 +1217,25 @@ export class MilkTeaTrayDemoScene implements Scene {
       if (!cell.tray) {
         const isDropTarget = this.dragState && cell.index === this.dropHighlightIndex;
         const slot = new PIXI.Graphics();
-        slot.beginFill(isDropTarget ? 0xfff2b8 : 0x8a6d4c, cell.blocker ? 0.18 : isDropTarget ? 0.42 : 0.24);
-        slot.lineStyle(isDropTarget ? 3 : 0, isDropTarget ? 0xffd86a : 0, isDropTarget ? 0.9 : 0);
-        slot.drawRoundedRect(-BOARD_CELL_W / 2, -BOARD_CELL_H / 2, BOARD_CELL_W, BOARD_CELL_H, 16);
+        // 温暖浅木凹刻杯托槽（贴合亚麻桌布，告别生硬半透明灰矩形）
+        slot.beginFill(isDropTarget ? 0xfff0b2 : 0xc8a47a, cell.blocker ? 0.14 : isDropTarget ? 0.56 : 0.24);
+        slot.lineStyle(
+          isDropTarget ? 3.5 : 1.5,
+          isDropTarget ? 0xf5b832 : 0xb58958,
+          isDropTarget ? 0.95 : cell.blocker ? 0.18 : 0.36,
+        );
+        slot.drawRoundedRect(-BOARD_CELL_W / 2 + 2, -BOARD_CELL_H / 2 + 2, BOARD_CELL_W - 4, BOARD_CELL_H - 4, 16);
         slot.endFill();
+        if (!cell.blocker && !isDropTarget) {
+          slot.lineStyle(0);
+          slot.beginFill(0xfff9ea, 0.32);
+          slot.drawRoundedRect(-BOARD_CELL_W / 2 + 6, BOARD_CELL_H / 2 - 10, BOARD_CELL_W - 12, 5, 3);
+          slot.endFill();
+        }
         cellRoot.addChild(slot);
         if (isDropTarget) {
           const glow = new PIXI.Graphics();
-          glow.beginFill(0xfff8c8, 0.18);
+          glow.beginFill(0xfff8c8, 0.24);
           glow.drawRoundedRect(-BOARD_CELL_W / 2 - 6, -BOARD_CELL_H / 2 - 6, BOARD_CELL_W + 12, BOARD_CELL_H + 12, 20);
           glow.endFill();
           cellRoot.addChildAt(glow, 0);
@@ -1160,11 +1303,11 @@ export class MilkTeaTrayDemoScene implements Scene {
     const root = new PIXI.Container();
     if (blocker.kind === 'crate') {
       const stateTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.boardCrateStates);
-      const tex = stateTex ? this.createSheetFrameTexture(stateTex, blocker.seal === 'full' ? 0 : 1, 2) : TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.boardCrate);
+      const tex = stateTex ? this.createSheetFrameTexture(stateTex, blocker.seal === 'full' ? 0 : 1, 2) : null;
       if (tex) {
         const sprite = new PIXI.Sprite(tex);
         sprite.anchor.set(0.5);
-        sprite.scale.set(Math.min(120 / tex.width, 84 / tex.height));
+        sprite.scale.set(Math.min(126 / tex.width, 90 / tex.height));
         root.addChild(sprite);
         return root;
       }
@@ -1173,66 +1316,79 @@ export class MilkTeaTrayDemoScene implements Scene {
       box.lineStyle(4, 0x8a5a2c, 1);
       box.drawRoundedRect(-58, -39, 116, 78, 8);
       box.endFill();
-      box.beginFill(0xe3a765, 0.9);
-      box.drawRoundedRect(-52, -34, 104, 18, 5);
-      box.endFill();
-      box.lineStyle(5, 0xd8a06c, 0.72);
-      box.moveTo(-22, -12);
-      box.lineTo(22, 26);
-      box.moveTo(22, -12);
-      box.lineTo(-22, 26);
       root.addChild(box);
       return root;
     }
 
-    if (blocker.kind === 'share') {
-      const shareTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.shareRewardButton);
-      if (shareTex) {
-        const button = new PIXI.Sprite(shareTex);
-        button.anchor.set(0.5);
-        button.scale.set(Math.min(124 / shareTex.width, 68 / shareTex.height));
-        root.addChild(button);
-        return root;
-      }
+    // 统一夏日果茶吧台场景化解锁盖板（彻底告别廉价灰塑按钮！）
+    const coverKey = blocker.kind === 'coin'
+      ? MILK_TEA_DEMO_TEXTURE_KEYS.lockCoin
+      : blocker.kind === 'share'
+        ? MILK_TEA_DEMO_TEXTURE_KEYS.lockShare
+        : MILK_TEA_DEMO_TEXTURE_KEYS.lockAd;
+    const coverTex = TextureCache.get(coverKey);
+    if (coverTex) {
+      const sp = new PIXI.Sprite(coverTex);
+      sp.anchor.set(0.5);
+      sp.scale.set(Math.min(136 / coverTex.width, 98 / coverTex.height));
+      root.addChild(sp);
+    } else {
+      const fb = new PIXI.Graphics();
+      fb.beginFill(0xf7e7cc, 0.96);
+      fb.lineStyle(3, 0xb87a42, 1);
+      fb.drawRoundedRect(-64, -44, 128, 88, 16);
+      fb.endFill();
+      root.addChild(fb);
     }
-
-    const unlockSheet = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.unlockButtonSheet);
-    const unlockTex = unlockSheet ? this.createSheetFrameTexture(unlockSheet, blocker.kind === 'coin' ? 1 : 0, 2) : TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.unlockButton);
-    if (unlockTex) {
-      const button = new PIXI.Sprite(unlockTex);
-      button.anchor.set(0.5);
-      button.scale.set(Math.min(124 / unlockTex.width, 68 / unlockTex.height));
-      root.addChild(button);
-      if (blocker.kind === 'coin') {
-        this.mountCoinUnlockLabel(root, blocker.cost);
-      }
-      return root;
-    }
-
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x756e73, 0.94);
-    bg.lineStyle(4, 0xffffff, 0.5);
-    bg.drawRoundedRect(-62, -34, 124, 68, 14);
-    bg.endFill();
-    root.addChild(bg);
 
     if (blocker.kind === 'coin') {
-      this.mountCoinUnlockLabel(root, blocker.cost);
+      const icon = createCoinIcon(15);
+      icon.position.set(-20, 4);
+      root.addChild(icon);
+      const text = new PIXI.Text(`${blocker.cost}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 25,
+        fill: 0x733a14,
+        fontWeight: '900',
+        stroke: 0xfff9ea,
+        strokeThickness: 4,
+        lineJoin: 'round',
+      });
+      text.anchor.set(0, 0.5);
+      text.resolution = 2;
+      text.position.set(-1, 4);
+      root.addChild(text);
     } else if (blocker.kind === 'share') {
-      const text = this.createSmallLabel('分享', 22, 0xffffff, 0x4f4a50);
+      const text = new PIXI.Text('分享解锁', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 21,
+        fill: 0x2d6a3c,
+        fontWeight: '900',
+        stroke: 0xf7fff4,
+        strokeThickness: 4.5,
+        lineJoin: 'round',
+      });
+      text.anchor.set(0.5);
+      text.resolution = 2;
+      text.position.set(-4, 8);
       root.addChild(text);
     } else {
-      const camera = new PIXI.Graphics();
-      camera.beginFill(0xffffff, 0.95);
-      camera.drawRoundedRect(-38, -14, 36, 28, 6);
-      camera.endFill();
-      camera.beginFill(0x65be4a, 1);
-      camera.drawPolygon([0, -12, 24, 0, 0, 12]);
-      camera.endFill();
-      root.addChild(camera);
-      const text = this.createSmallLabel('解锁', 22, 0xffffff, 0x4f4a50);
-      text.position.set(24, 0);
-      root.addChild(text);
+      const vid = createStorybookVideoIcon(0.76);
+      const text = new PIXI.Text('解锁', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 22,
+        fill: 0x8f3a1c,
+        fontWeight: '900',
+        stroke: 0xfff9ee,
+        strokeThickness: 4.5,
+        lineJoin: 'round',
+      });
+      text.anchor.set(0, 0.5);
+      text.resolution = 2;
+      const totalW = 24 + 6 + text.width;
+      vid.position.set(-totalW / 2 + 12, 10);
+      text.position.set(-totalW / 2 + 30, 9);
+      root.addChild(vid, text);
     }
     return root;
   }
@@ -1260,34 +1416,57 @@ export class MilkTeaTrayDemoScene implements Scene {
     destroyContainerChildren(this.toolsRoot);
     this.toolActiveHighlight = null;
     const specs = [
-      { id: 'removeTray' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, x: -200 },
-      { id: 'reshuffle' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle, x: 0 },
-      { id: 'clearCol' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, x: 200 },
+      { id: 'removeTray' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, label: '移盘', x: -200 },
+      { id: 'reshuffle' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle, label: '换批', x: 0 },
+      { id: 'clearCol' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, label: '清列', x: 200 },
     ];
     for (const spec of specs) {
       const slot = new PIXI.Container();
-      const target = 88;
-      slot.position.set(spec.x, 0);
+      const target = 84;
+      slot.position.set(spec.x, -4);
       const canTapTool = this.canUseTools() && this.activeToolMode == null;
       slot.eventMode = canTapTool ? 'static' : 'none';
       slot.cursor = 'pointer';
       slot.alpha = canTapTool ? 1 : 0.55;
-      slot.hitArea = new PIXI.Rectangle(-target / 2, -target / 2, target, target);
+      slot.hitArea = new PIXI.Rectangle(-target / 2 - 6, -target / 2 - 4, target + 12, target + 24);
 
       const tex = TextureCache.get(spec.key);
       const btn = tex
         ? new PIXI.Sprite(tex)
-        : this.createToolFallbackButton(spec.key === MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove
-          ? '移'
-          : spec.key === MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle
-            ? '乱'
-            : '清');
+        : this.createToolFallbackButton(spec.label);
       if (tex) {
         (btn as PIXI.Sprite).anchor.set(0.5);
         btn.scale.set(target / Math.max(tex.width, tex.height));
       }
       btn.eventMode = 'none';
       slot.addChild(btn);
+
+      // 清晰 2 字短签 + 右上角视频角标（无需点开弹窗即知功能与获取方式）
+      const cap = new PIXI.Text(spec.label, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 18,
+        fill: 0xfff9e8,
+        fontWeight: '900',
+        stroke: 0x5c2b10,
+        strokeThickness: 4.5,
+        lineJoin: 'round',
+      });
+      cap.anchor.set(0.5);
+      cap.resolution = 2;
+      cap.position.set(0, target * 0.44);
+      slot.addChild(cap);
+
+      const badge = new PIXI.Container();
+      const bbg = new PIXI.Graphics();
+      bbg.beginFill(0xe86b1a, 1);
+      bbg.lineStyle(2, 0xfff5d6, 1);
+      bbg.drawCircle(0, 0, 14);
+      bbg.endFill();
+      const vid = createStorybookVideoIcon(0.52);
+      badge.addChild(bbg, vid);
+      badge.position.set(target * 0.42, -target * 0.38);
+      slot.addChild(badge);
+
       const isActiveTool = (spec.key === MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove && this.activeToolMode === 'removeTray')
         || (spec.key === MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow && this.activeToolMode === 'clearCol');
       if (isActiveTool) {
@@ -1481,9 +1660,9 @@ export class MilkTeaTrayDemoScene implements Scene {
         if (!cell) {
           return false;
         }
-        const local = this.getCellLocalCenter(cell);
-        return Math.abs(anim.fromX - (this.boardRoot.x + local.x)) < 1
-          && Math.abs(anim.fromY - (this.boardRoot.y + local.y)) < 1;
+        const world = this.getBoardCellWorldPos(cell.index);
+        return Math.abs(anim.fromX - world.x) < 1
+          && Math.abs(anim.fromY - world.y) < 1;
       });
   }
 
@@ -1617,6 +1796,9 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.pendingDeliveries.clear();
     this.submittingDeliveryCells.clear();
     this.vanishingEmptyTrayCells.clear();
+    this.cascadeFrontier = [];
+    this.cascadeUsedStepKeys.clear();
+    this.cascadeChainCount = 0;
     this.orderBagExiting = false;
     this.orderBagEntering = false;
     this.delivered = this.currentRound.orderBagCount;
@@ -1640,109 +1822,77 @@ export class MilkTeaTrayDemoScene implements Scene {
       return;
     }
 
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-    const root = new PIXI.Container();
-    root.eventMode = 'static';
-    root.hitArea = new PIXI.Rectangle(0, 0, W, H);
-
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x2b160c, 0.48);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    dim.eventMode = 'static';
-    dim.cursor = 'pointer';
-    dim.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      this.dismissOverlay(root);
-    });
-    root.addChild(dim);
-
-    const card = new PIXI.Container();
-    card.position.set(W / 2, H * 0.43);
-    card.eventMode = 'static';
-    card.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
-
-    const panelInfo = this.mountToolHelpPanelSprite(card, toolId);
-
-    const adBtn = this.createToolFreeButton();
-    adBtn.position.set(0, panelInfo.height / 2 + 56);
-    adBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      AudioManager.playButtonSound();
-      void this.runToolRewardedAction(toolId, root);
-    });
-    card.addChild(adBtn);
-
-    const close = this.createCloseButton();
-    close.position.set(panelInfo.width / 2 - 24, -panelInfo.height / 2 + 26);
-    close.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      AudioManager.playButtonSound();
-      this.dismissOverlay(root);
-    });
-    card.addChild(close);
-
-    root.addChild(card);
-    this.overlayRoot.addChild(root);
-  }
-
-  private mountToolHelpPanelSprite(root: PIXI.Container, toolId: MilkTeaToolId): { width: number; height: number } {
-    const sheet = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.toolHelpPanels);
-    const index = toolId === 'removeTray' ? 0 : toolId === 'reshuffle' ? 1 : 2;
-    if (!sheet) {
-      const width = 420;
-      const height = 520;
-      const bg = new PIXI.Graphics();
-      bg.beginFill(0xfff5df, 0.98);
-      bg.lineStyle(5, 0xd88a38, 1);
-      bg.drawRoundedRect(-width / 2, -height / 2, width, height, 24);
-      bg.endFill();
-      root.addChild(bg);
-      return { width, height };
-    }
-
-    const frameW = sheet.width / 3;
-    const frame = new PIXI.Texture(
-      sheet.baseTexture,
-      new PIXI.Rectangle(frameW * index, 0, frameW, sheet.height),
+    const meta: Record<MilkTeaToolId, { title: string; desc: string; key: string }> = {
+      removeTray: {
+        title: '移除托盘',
+        desc: '任选棋盘 1 盘果茶直接清走，立即腾出空位',
+        key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove,
+      },
+      reshuffle: {
+        title: '重发托盘',
+        desc: '立即更换底部 3 盘待放果茶，棋盘保持不变',
+        key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle,
+      },
+      clearCol: {
+        title: '清空一列',
+        desc: '任选棋盘 1 整列果茶托盘全部清除，强势救场',
+        key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow,
+      },
+    };
+    const info = meta[toolId];
+    const { root, stage } = createCompactStorybookBoardShell(
+      info.title,
+      () => {
+        AudioManager.playButtonSound();
+        this.dismissOverlay(root);
+      },
+      true,
+      true,
     );
-    const sprite = new PIXI.Sprite(frame);
-    sprite.anchor.set(0.5);
-    const scale = Math.min(
-      (Game.logicWidth * 0.72) / frameW,
-      (Game.logicHeight * 0.52) / sheet.height,
-      1.05,
-    );
-    sprite.scale.set(scale);
-    root.addChild(sprite);
-    return { width: frameW * scale, height: sheet.height * scale };
-  }
 
-  private createToolFreeButton(): PIXI.Container {
-    const root = new PIXI.Container();
-    root.eventMode = 'static';
-    root.cursor = 'pointer';
-    const tex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.toolFreeButton);
+    const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.52);
+    aura.position.set(0, -82);
+    stage.addChild(aura);
+
+    const tex = TextureCache.get(info.key);
     if (tex) {
-      const sprite = new PIXI.Sprite(tex);
-      sprite.anchor.set(0.5);
-      const scale = Math.min((Game.logicWidth * 0.72) / tex.width, 120 / tex.height, 1);
-      sprite.scale.set(scale);
-      root.addChild(sprite);
-      root.hitArea = new PIXI.Rectangle(
-        -(tex.width * scale) / 2,
-        -(tex.height * scale) / 2,
-        tex.width * scale,
-        tex.height * scale,
-      );
-      return root;
+      const icon = new PIXI.Sprite(tex);
+      icon.anchor.set(0.5);
+      icon.scale.set(112 / Math.max(tex.width, tex.height));
+      icon.position.set(0, -82);
+      stage.addChild(icon);
     }
-    const fallback = this.createPillButton('免费获取', 280, 72, 0xcff3ff, 0x7eb7cf, 30);
-    fallback.eventMode = 'none';
-    root.addChild(fallback);
-    root.hitArea = new PIXI.Rectangle(-140, -36, 280, 72);
-    return root;
+
+    const desc = new PIXI.Text(info.desc, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0x6b3a18,
+      fontWeight: '900',
+      align: 'center',
+      wordWrap: true,
+      wordWrapWidth: 380,
+      lineHeight: 32,
+    });
+    desc.anchor.set(0.5);
+    desc.resolution = 2;
+    desc.position.set(0, 32);
+    stage.addChild(desc);
+
+    const adBtn = createStorybookCtaPill(
+      '免费使用',
+      336,
+      84,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        void this.runToolRewardedAction(toolId, root);
+      },
+      { fontSize: 28, leftIcon: createStorybookVideoIcon(0.92) },
+    );
+    adBtn.position.set(0, 166);
+    stage.addChild(adBtn);
+
+    this.overlayRoot.addChild(root);
   }
 
   private createCloseButton(): PIXI.Container {
@@ -2179,8 +2329,8 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
     const local = this.getCellLocalCenter(cell);
     return {
-      x: this.boardRoot.x + local.x,
-      y: this.boardRoot.y + local.y,
+      x: this.boardRoot.x + local.x * this.boardScale,
+      y: this.boardRoot.y + local.y * this.boardScale,
     };
   }
 
@@ -2300,8 +2450,9 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private getAnyBoardCellIndexAt(stageX: number, stageY: number): number {
-    const x = stageX - this.boardRoot.x;
-    const y = stageY - this.boardRoot.y;
+    const inv = 1 / Math.max(0.01, this.boardScale);
+    const x = (stageX - this.boardRoot.x) * inv;
+    const y = (stageY - this.boardRoot.y) * inv;
     for (const cell of this.board) {
       const local = this.getCellLocalCenter(cell);
       if (
@@ -2316,7 +2467,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     return -1;
   }
 
-  /** 新放下的托盘与相邻已有托盘交换整理：共有饮品集中到已有托盘，其它饮品换回新托盘 */
+  /** 第一跳落盘交换整理（并记录连锁前沿，待第一跳落地后自动评估多跳连锁！） */
   private mergeFromPlacedTray(placedCellIndex: number): number {
     const placedCell = this.board[placedCellIndex];
     const placedTray = placedCell?.tray;
@@ -2324,11 +2475,18 @@ export class MilkTeaTrayDemoScene implements Scene {
       return 0;
     }
 
-    const moves = this.buildMergeMoves(placedCell);
+    const { moves, touchedCells, willEmptyPlaced } = buildPrimarySwapMoves(this.board, placedCellIndex);
+    this.cascadeFrontier = touchedCells;
+    this.cascadeUsedStepKeys.clear();
+    this.cascadeChainCount = moves.length > 0 ? 1 : 0;
+
     for (const move of moves) {
+      const src = this.board[move.sourceCellIndex];
+      const dst = this.board[move.targetCellIndex];
+      if (!src || !dst) continue;
       this.spawnDrinkFlyAnimation(
-        move.sourceCell,
-        move.targetCell,
+        src,
+        dst,
         move.drinkId,
         move.sourceSlot,
         move.targetSlot,
@@ -2336,15 +2494,87 @@ export class MilkTeaTrayDemoScene implements Scene {
       );
     }
 
-    const outgoingFromPlaced = moves.filter((move) => move.sourceCell.index === placedCellIndex).length;
-    const incomingToPlaced = moves.filter((move) => move.targetCell.index === placedCellIndex).length;
-    const willEmptyPlacedTray = moves.length > 0
-      && placedTray.drinks.length - outgoingFromPlaced + incomingToPlaced <= 0;
-    if (willEmptyPlacedTray) {
+    if (willEmptyPlaced) {
       this.pendingEmptyTrayCells.add(placedCellIndex);
     }
 
     return moves.length;
+  }
+
+  /** 多跳连锁合成：上一波落杯后，自动检测周边受影响托盘是否能继续严格纯化或凑满 6 杯 */
+  private tryTriggerCascadeMergeWave(): boolean {
+    if (this.cascadeFrontier.length === 0 || this.cascadeChainCount >= 4 || this.isRoundComplete()) {
+      this.cascadeFrontier = [];
+      return false;
+    }
+    const { moves, touchedCells, emptiedCells } = buildCascadeMergeWave(
+      this.board,
+      this.cascadeFrontier,
+      this.cascadeUsedStepKeys,
+    );
+    if (moves.length === 0) {
+      this.cascadeFrontier = [];
+      return false;
+    }
+    this.cascadeChainCount += 1;
+    this.cascadeFrontier = touchedCells;
+
+    for (const move of moves) {
+      const src = this.board[move.sourceCellIndex];
+      const dst = this.board[move.targetCellIndex];
+      if (!src || !dst) continue;
+      this.spawnDrinkFlyAnimation(
+        src,
+        dst,
+        move.drinkId,
+        move.sourceSlot,
+        move.targetSlot,
+        move.staggerIndex,
+      );
+    }
+    for (const emptyIdx of emptiedCells) {
+      this.pendingEmptyTrayCells.add(emptyIdx);
+    }
+
+    AudioManager.playMilkTeaTraySwapSound();
+    Haptics.light();
+    const anchorIdx = moves[0]?.targetCellIndex ?? touchedCells[0] ?? 0;
+    this.spawnFloatingBannerAtCell(anchorIdx, `连合 ×${this.cascadeChainCount}!`, 0xffe85c, 0x8a3408);
+    return true;
+  }
+
+  private spawnFloatingBannerAtCell(
+    cellIndex: number,
+    textStr: string,
+    fill = 0xffe85c,
+    stroke = 0x7c3818,
+  ): void {
+    const pos = this.getBoardCellWorldPos(cellIndex);
+    const label = new PIXI.Text(textStr, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 28,
+      fill,
+      fontWeight: '900',
+      stroke,
+      strokeThickness: 6,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowBlur: 3,
+      dropShadowDistance: 2,
+      dropShadowColor: 0x4a200a,
+    });
+    label.anchor.set(0.5);
+    label.resolution = 2;
+    label.position.set(pos.x, pos.y - 36);
+    this.overlayRoot.addChild(label);
+    this.pulseEffects.push({
+      node: label,
+      elapsed: 0,
+      duration: 0.72,
+      baseScale: 0.76,
+      maxScale: 1.16,
+      alphaStart: 1,
+    });
   }
 
   private buildMergeMoves(placedCell: BoardCell): MergeMove[] {
@@ -2549,7 +2779,7 @@ export class MilkTeaTrayDemoScene implements Scene {
   private refillPendingBatch(): void {
     this.pendingTrays = [];
     for (let i = 0; i < BOTTOM_TRAY_COUNT; i += 1) {
-      this.pendingTrays.push(this.createNextTray());
+      this.pendingTrays.push(this.createNextTray(i));
     }
   }
 
@@ -2799,97 +3029,78 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.roundStartBannerOpen = false;
   }
 
+  /** 轻快非阻塞开局主题横幅（0.75s 飘过，绝不锁死玩家首步操作！） */
   private showRoundStartBanner(onComplete: () => void): void {
     this.dismissRoundStartBanner();
-    this.roundStartBannerOpen = true;
-    this.renderTools();
-    this.renderPendingTrays();
+    this.roundStartBannerOpen = false;
+    onComplete();
 
     const W = Game.logicWidth;
-    const bannerY = Game.safeTop + 725;
-    const bannerTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.roundStartBanner);
+    const levelDef = getMilkTeaShopLevelDef(this.currentRound.shopLevel);
+    const isFiesta = levelDef.role === 'fiesta';
+    const isPeak = levelDef.role === 'peak';
+    const bannerY = Math.round(this.boardRoot.y - 110);
+
     const root = new PIXI.Container();
     root.eventMode = 'none';
+    const pillW = 396;
+    const pillH = 74;
+    const bg = new PIXI.Graphics();
+    bg.beginFill(isFiesta ? 0xd96316 : isPeak ? 0x9c2e1c : 0x5c3318, 0.94);
+    bg.lineStyle(4, isFiesta ? 0xffe67a : 0xf4cf8e, 1);
+    bg.drawRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
+    bg.endFill();
+    root.addChild(bg);
 
-    let finalScale = 1;
-    if (bannerTex) {
-      const banner = new PIXI.Sprite(bannerTex);
-      banner.anchor.set(0.5);
-      finalScale = Math.min((W * 0.88) / bannerTex.width, 190 / bannerTex.height);
-      root.addChild(banner);
-    } else {
-      const title = new PIXI.Text('开始营业', {
-        fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-        fontSize: 52,
-        fill: 0xfff05a,
-        fontWeight: '900',
-        stroke: 0x7b2a10,
-        strokeThickness: 8,
-        dropShadow: true,
-        dropShadowBlur: 4,
-        dropShadowDistance: 2,
-        dropShadowColor: 0x4a2410,
-        align: 'center',
-      });
-      title.anchor.set(0.5);
-      root.addChild(title);
-    }
+    const caption = isFiesta
+      ? `★ ${levelDef.themeTitle} · 双倍小费 ★`
+      : isPeak
+        ? `✦ Lv.${levelDef.level} · ${levelDef.themeTitle} ✦`
+        : `Lv.${levelDef.level} · ${levelDef.themeTitle}`;
+    const title = new PIXI.Text(caption, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 28,
+      fill: 0xfff8dc,
+      fontWeight: '900',
+      stroke: 0x4a200a,
+      strokeThickness: 5,
+      lineJoin: 'round',
+    });
+    title.anchor.set(0.5);
+    title.resolution = 2;
+    if (title.width > pillW - 36) title.scale.set((pillW - 36) / title.width);
+    root.addChild(title);
 
-    const startX = W + 240;
-    const targetX = W / 2;
-    root.position.set(startX, bannerY);
+    root.position.set(W / 2, bannerY);
     root.alpha = 0;
-    root.scale.set(finalScale * 0.72);
+    root.scale.set(0.84);
     this.overlayRoot.addChild(root);
     this.roundStartBannerNode = root;
 
-    let phase: 'in' | 'hold' | 'out' = 'in';
-    let t = 0;
-    const inDur = 0.46;
-    const holdDur = 0.85;
-    const outDur = 0.42;
-
+    let elapsed = 0;
+    const totalDur = 0.85;
     this.roundStartBannerTicker = (): void => {
       const banner = this.roundStartBannerNode;
       if (!banner || banner.destroyed) {
         this.clearRoundStartBannerTicker();
         return;
       }
-      t += Game.ticker.deltaMS / 1000;
-      if (phase === 'in') {
-        const p = Math.min(t / inDur, 1);
+      elapsed += Game.ticker.deltaMS / 1000;
+      if (elapsed < 0.18) {
+        const p = elapsed / 0.18;
         const e = 1 - (1 - p) ** 3;
-        banner.alpha = Math.min(1, p * 1.15);
-        banner.x = startX + (targetX - startX) * e;
-        const bounce = 1 + 0.04 * Math.sin(p * Math.PI);
-        const s = (finalScale * 0.72 + (finalScale - finalScale * 0.72) * e) * (p < 1 ? bounce : 1);
-        banner.scale.set(s, s);
-        if (p >= 1) {
-          banner.alpha = 1;
-          banner.x = targetX;
-          banner.scale.set(finalScale, finalScale);
-          phase = 'hold';
-          t = 0;
-        }
-        return;
+        banner.alpha = e;
+        banner.scale.set(0.84 + 0.18 * e);
+      } else if (elapsed < 0.6) {
+        banner.alpha = 1;
+        banner.scale.set(1.0);
+      } else {
+        const p = Math.min(1, (elapsed - 0.6) / (totalDur - 0.6));
+        banner.alpha = 1 - p;
+        banner.y = bannerY - p * 26;
       }
-      if (phase === 'hold') {
-        if (t >= holdDur) {
-          phase = 'out';
-          t = 0;
-        }
-        return;
-      }
-      const p = Math.min(t / outDur, 1);
-      const e = p * p;
-      banner.x = targetX + (-240 - targetX) * e;
-      banner.alpha = 1 - Math.max(0, p - 0.55) / 0.45;
-      if (p >= 1) {
-        this.clearRoundStartBannerTicker();
+      if (elapsed >= totalDur) {
         this.dismissRoundStartBanner();
-        this.renderTools();
-        this.renderPendingTrays();
-        onComplete();
       }
     };
     Game.ticker.add(this.roundStartBannerTicker);
@@ -2899,7 +3110,8 @@ export class MilkTeaTrayDemoScene implements Scene {
     const { x: toX, y: toY } = this.getOrderBagWorldPos();
     this.orderBagEntering = true;
     this.renderOrders();
-    const fromX = Game.logicWidth + 100;
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
+    const fromX = Game.logicWidth + bleedX + 100;
     const bag = this.createOrderBagVisual(ORDER_BAG_W, ORDER_BAG_H);
     bag.position.set(fromX, toY);
     this.overlayRoot.addChild(bag);
@@ -2910,7 +3122,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       toX,
       toY,
       elapsed: 0,
-      duration: 0.38,
+      duration: 0.3,
       slideOnly: true,
       onComplete: () => {
         this.orderBagEntering = false;
@@ -2920,52 +3132,187 @@ export class MilkTeaTrayDemoScene implements Scene {
     });
   }
 
+  /** 统一夏日果店暖木绘本风过关/升级结算面板（零烤死文字、支持 9:16 满屏暗底） */
   private showRoundClearOverlay(result: MilkTeaShopRoundRewardResult): void {
     AudioManager.playBadgeUnlockSound();
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-    const root = new PIXI.Container();
-    root.eventMode = 'static';
-    root.hitArea = new PIXI.Rectangle(0, 0, W, H);
-
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x3a2416, 0.38);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    root.addChild(dim);
-
-    const card = new PIXI.Container();
-    const panelInfo = this.mountResultPanelSprite(
-      card,
-      result.levelUps > 0
-        ? MILK_TEA_DEMO_TEXTURE_KEYS.resultPanelLevelUp
-        : MILK_TEA_DEMO_TEXTURE_KEYS.resultPanelClear,
-      result.levelUps > 0 ? 520 : 500,
+    const isLevelUp = result.levelUps > 0;
+    const { root, stage } = createCompactStorybookBoardShell(
+      isLevelUp ? '店铺升级' : '营业过关',
+      undefined,
+      false,
+      false,
     );
-    card.position.set(W / 2, H / 2 - 52);
 
-    if (result.levelUps > 0) {
-      this.mountLevelUpResultContent(card, result);
+    if (isLevelUp) {
+      const levelText = new PIXI.Text(`Lv.${result.previousLevel}  →  Lv.${result.state.shopLevel}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 30,
+        fill: 0xd05b10,
+        fontWeight: '900',
+      });
+      levelText.anchor.set(0.5);
+      levelText.resolution = 2;
+      levelText.position.set(0, -144);
+      stage.addChild(levelText);
+
+      const previousDef = getMilkTeaShopLevelDef(result.previousLevel);
+      const currentDef = getMilkTeaShopLevelDef(result.state.shopLevel);
+      const unlocked = this.drinkDefs.slice(previousDef.unlockedDrinkCount, currentDef.unlockedDrinkCount);
+      const heroDrink = unlocked[0] ?? this.activeDrinks[0];
+      if (heroDrink) {
+        const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.58);
+        aura.position.set(-86, -42);
+        stage.addChild(aura);
+        const cup = this.createDrinkVisual(heroDrink.id, 114, 108);
+        cup.position.set(-86, -42);
+        stage.addChild(cup);
+
+        const tag = new PIXI.Text('解锁招牌新品', {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 18,
+          fill: 0x995826,
+          fontWeight: '900',
+        });
+        tag.anchor.set(0, 0.5);
+        tag.resolution = 2;
+        tag.position.set(-6, -70);
+        stage.addChild(tag);
+
+        const dName = new PIXI.Text(heroDrink.name, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 28,
+          fill: 0x5c2c10,
+          fontWeight: '900',
+        });
+        dName.anchor.set(0, 0.5);
+        dName.resolution = 2;
+        dName.position.set(-6, -34);
+        stage.addChild(dName);
+
+        const coinChip = new PIXI.Text(`+ ${result.coins} 金币`, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 22,
+          fill: 0xd06a10,
+          fontWeight: '900',
+        });
+        coinChip.anchor.set(0, 0.5);
+        coinChip.resolution = 2;
+        coinChip.position.set(-6, 4);
+        stage.addChild(coinChip);
+      }
     } else {
-      this.mountClearResultContent(card, result);
+      const aura = createSoftWarmAuraSprite(210, 0xffd75e, 0.55);
+      aura.position.set(-72, -84);
+      stage.addChild(aura);
+
+      const coinIcon = createCoinIcon(44);
+      coinIcon.position.set(-72, -84);
+      stage.addChild(coinIcon);
+
+      const coinVal = new PIXI.Text(`+${result.coins}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 56,
+        fill: 0xe86114,
+        fontWeight: '900',
+        stroke: 0xfff8e4,
+        strokeThickness: 7,
+        lineJoin: 'round',
+      });
+      coinVal.anchor.set(0, 0.5);
+      coinVal.resolution = 2;
+      coinVal.position.set(-14, -84);
+      stage.addChild(coinVal);
+
+      if (result.synergyBonusCoins > 0) {
+        const syn = new PIXI.Text(`含图鉴口碑加成 +${result.synergyBonusCoins} 币`, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 17,
+          fill: 0x9b5a22,
+          fontWeight: '800',
+        });
+        syn.anchor.set(0.5);
+        syn.resolution = 2;
+        syn.position.set(0, -24);
+        stage.addChild(syn);
+      }
+
+      const nextLevelDef = getMilkTeaShopLevelDef(result.state.shopLevel);
+      const hintStr = nextLevelDef.clearsToNext > 0
+        ? `再通 ${Math.max(0, nextLevelDef.clearsToNext - result.state.clearsInLevel)} 局升至 Lv.${result.state.shopLevel + 1}`
+        : '已达最高皇冠店级！';
+      const hint = new PIXI.Text(hintStr, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 22,
+        fill: 0x6e3d1a,
+        fontWeight: '900',
+      });
+      hint.anchor.set(0.5);
+      hint.resolution = 2;
+      hint.position.set(0, 14);
+      stage.addChild(hint);
     }
 
-    const nextButton = new PIXI.Container();
-    nextButton.eventMode = 'static';
-    nextButton.cursor = 'pointer';
-    nextButton.hitArea = new PIXI.Rectangle(-150, -44, 300, 88);
-    nextButton.position.set(0, panelInfo.height / 2 - 78);
-    nextButton.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      if (root.parent) {
-        root.parent.removeChild(root);
-      }
-      root.destroy({ children: true });
-      this.startRound();
-    });
-    card.addChild(nextButton);
-    root.addChild(card);
-    this.mountClearShareReward(root, W / 2, card.position.y + panelInfo.height / 2 + 58, result);
+    const nextBtn = createStorybookCtaPill(
+      isLevelUp ? '去尝新杯' : '继续营业',
+      356,
+      84,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.dismissOverlay(root);
+        this.startRound();
+      },
+      { fontSize: 30 },
+    );
+    nextBtn.position.set(0, 102);
+    stage.addChild(nextBtn);
+
+    let canClaim = canClaimMilkTeaShopDailyShareReward();
+    let busy = false;
+    const shareLabel = canClaim
+      ? `分享领 +${MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS} 金币`
+      : '炫耀给好友';
+    const shareBtn = createStorybookCtaPill(
+      shareLabel,
+      296,
+      62,
+      'cream',
+      () => {
+        if (busy) return;
+        busy = true;
+        AudioManager.playButtonSound();
+        void (async () => {
+          const shareResult = await shareGameForReward({
+            title: pickMilkTeaShopClearShareTitle(result.levelUps),
+            imageUrl: MILK_TEA_SHOP_CLEAR_SHARE_CARD_PATH,
+            query: 'from=share&entry=milk_tea_shop_clear',
+          });
+          if (shareResult === 'unavailable') {
+            this.showToolToast('请在微信小游戏中分享');
+          } else if (shareResult === 'failed') {
+            this.showToolToast('分享未完成，请稍后再试');
+          } else if (canClaim) {
+            const coins = claimMilkTeaShopDailyShareReward();
+            if (coins) {
+              canClaim = false;
+              this.coinBar.refresh();
+              this.coinBar.bump();
+              this.showToolToast(`分享成功，金币 +${coins}`);
+              analytics.track('milk_tea_shop_clear_share', {
+                shop_level: this.currentRound.shopLevel,
+                coins,
+                claimed: true,
+              });
+            }
+          }
+          busy = false;
+        })();
+      },
+      { fontSize: 21 },
+    );
+    shareBtn.position.set(0, 192);
+    stage.addChild(shareBtn);
+
     this.overlayRoot.addChild(root);
   }
 
@@ -3066,24 +3413,6 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private createShareRewardButton(): PIXI.Container {
-    const root = new PIXI.Container();
-    root.eventMode = 'static';
-    root.cursor = 'pointer';
-    const tex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.shareRewardButton);
-    if (tex) {
-      const sprite = new PIXI.Sprite(tex);
-      sprite.anchor.set(0.5);
-      const scale = Math.min(1, 300 / tex.width, 88 / tex.height);
-      sprite.scale.set(scale);
-      root.hitArea = new PIXI.Rectangle(
-        (-tex.width * scale) / 2,
-        (-tex.height * scale) / 2,
-        tex.width * scale,
-        tex.height * scale,
-      );
-      root.addChild(sprite);
-      return root;
-    }
     return this.createPillButton('分享', 230, 70, 0x9be45c, 0x6c7a19, 28);
   }
 
@@ -3187,6 +3516,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     return root;
   }
 
+  /** 统一夏日果店暖木绘本风复活面板（零烤死假截图，主次按钮清晰） */
   private showRoundFailOverlay(): void {
     if (this.failOverlayOpen || this.roundSettled || this.isRoundComplete()) {
       return;
@@ -3200,47 +3530,61 @@ export class MilkTeaTrayDemoScene implements Scene {
       drink_type_count: this.currentRound.drinkTypeCount,
     });
     this.endDrag(false);
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-    const root = new PIXI.Container();
-    root.eventMode = 'static';
-    root.hitArea = new PIXI.Rectangle(0, 0, W, H);
 
-    const dim = new PIXI.Graphics();
-    dim.beginFill(0x3a2416, 0.38);
-    dim.drawRect(0, 0, W, H);
-    dim.endFill();
-    root.addChild(dim);
+    const { root, stage } = createCompactStorybookBoardShell('吧台满啦', undefined, false, false);
 
-    const card = new PIXI.Container();
-    const panelInfo = this.mountResultPanelSprite(card, MILK_TEA_DEMO_TEXTURE_KEYS.resultPanelFail, 500);
-    card.position.set(W / 2, H / 2 - 8);
+    const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.45);
+    aura.position.set(0, -104);
+    stage.addChild(aura);
 
-    const retryButton = new PIXI.Container();
-    retryButton.eventMode = 'static';
-    retryButton.cursor = 'pointer';
-    retryButton.hitArea = new PIXI.Rectangle(-90, -42, 180, 84);
-    retryButton.position.set(-104, panelInfo.height / 2 - 166);
-    retryButton.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      this.dismissOverlay(root);
-      this.failOverlayOpen = false;
-      this.startRound();
-    });
-    card.addChild(retryButton);
+    const bag = this.createOrderBagVisual(100, 90);
+    bag.position.set(0, -104);
+    stage.addChild(bag);
 
-    const reviveButton = new PIXI.Container();
-    reviveButton.eventMode = 'static';
-    reviveButton.cursor = 'pointer';
-    reviveButton.hitArea = new PIXI.Rectangle(-112, -42, 224, 84);
-    reviveButton.position.set(110, panelInfo.height / 2 - 166);
-    reviveButton.on('pointertap', () => {
-      AudioManager.playButtonSound();
-      void this.runReviveRewardedAction(root);
-    });
-    card.addChild(reviveButton);
+    const prog = new PIXI.Text(
+      `已完成 ${this.delivered}/${this.currentRound.orderBagCount} 袋 · 清空托盘即可继续`,
+      {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 21,
+        fill: 0x6e3d1a,
+        fontWeight: '900',
+      },
+    );
+    prog.anchor.set(0.5);
+    prog.resolution = 2;
+    prog.position.set(0, -14);
+    stage.addChild(prog);
 
-    root.addChild(card);
+    const reviveBtn = createStorybookCtaPill(
+      '清空棋盘复活',
+      370,
+      86,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        void this.runReviveRewardedAction(root);
+      },
+      { fontSize: 27, leftIcon: createStorybookVideoIcon(0.92) },
+    );
+    reviveBtn.position.set(0, 82);
+    stage.addChild(reviveBtn);
+
+    const retryBtn = createStorybookCtaPill(
+      '重开本局',
+      300,
+      64,
+      'cream',
+      () => {
+        AudioManager.playButtonSound();
+        this.dismissOverlay(root);
+        this.failOverlayOpen = false;
+        this.startRound();
+      },
+      { fontSize: 23 },
+    );
+    retryBtn.position.set(0, 178);
+    stage.addChild(retryBtn);
+
     this.overlayRoot.addChild(root);
   }
 
@@ -3289,6 +3633,9 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.pendingDeliveries.clear();
     this.submittingDeliveryCells.clear();
     this.vanishingEmptyTrayCells.clear();
+    this.cascadeFrontier = [];
+    this.cascadeUsedStepKeys.clear();
+    this.cascadeChainCount = 0;
     this.activeToolMode = null;
     this.dropHighlightIndex = -1;
     this.blockedDropIndex = -1;
@@ -3392,10 +3739,10 @@ export class MilkTeaTrayDemoScene implements Scene {
     const local = this.getCellLocalCenter(cell);
     const holes = this.trayHolePositions(BOARD_TRAY_W, BOARD_TRAY_H);
     const hole = holes[Math.min(slotIndex, holes.length - 1)] ?? { x: 0, y: 0 };
-    const cupAnchorY = hole.y + BOARD_TRAY_H * 0.04;
+    const cupAnchorY = hole.y + BOARD_TRAY_H * 0.08;
     return {
-      x: this.boardRoot.x + local.x + hole.x,
-      y: this.boardRoot.y + local.y + cupAnchorY,
+      x: this.boardRoot.x + (local.x + hole.x) * this.boardScale,
+      y: this.boardRoot.y + (local.y + cupAnchorY) * this.boardScale,
     };
   }
 
@@ -3409,8 +3756,9 @@ export class MilkTeaTrayDemoScene implements Scene {
   ): void {
     const from = this.getDrinkWorldPos(sourceCell, sourceSlot);
     const to = this.getDrinkWorldPos(targetCell, targetSlot);
-    const cupHeight = this.getBoardCupHeight();
-    const cup = this.createDrinkVisual(drinkId, cupHeight, undefined, 0.94);
+    const cupHeight = this.getBoardCupHeight() * this.boardScale;
+    const cupMaxW = BOARD_TRAY_W * TRAY_CUP_WIDTH_RATIO * this.boardScale;
+    const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.88);
     cup.position.set(from.x, from.y);
     cup.visible = false;
     this.overlayRoot.addChild(cup);
@@ -3463,20 +3811,30 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
   }
 
+  /** 非当前订单袋的 6 杯满盘转化为「招牌外带」金币小费福利，不再白做！ */
   private spawnOverflowTrayExit(cell: BoardCell, drinkId: DrinkId): void {
-    const cellLocal = this.getCellLocalCenter(cell);
-    const fromX = this.boardRoot.x + cellLocal.x;
-    const fromY = this.boardRoot.y + cellLocal.y;
+    const pos = this.getBoardCellWorldPos(cell.index);
+    const fromX = pos.x;
+    const fromY = pos.y;
     const ghost = this.createTrayVisual(
       { id: -1, drinks: Array.from({ length: TRAY_CAPACITY }, () => drinkId) },
       BOARD_TRAY_W,
       BOARD_TRAY_H,
       false,
     );
+    ghost.scale.set(this.boardScale);
     ghost.position.set(fromX, fromY);
     this.overlayRoot.addChild(ghost);
     cell.tray = null;
     const crateChangeMessage = this.formatCrateChangeMessage(this.weakenAdjacentCrates(cell));
+    const bonusCoins = getMilkTeaShopLevelDef(this.currentRound.shopLevel).overflowBonusCoins;
+    if (bonusCoins > 0) {
+      addCoins(bonusCoins);
+      this.coinBar.refresh();
+      this.coinBar.bump();
+      this.spawnFloatingBannerAtCell(cell.index, `招牌外带 +${bonusCoins}币`, 0xfff06a, 0x7a3408);
+    }
+    AudioManager.playOrderCompleteSound();
     this.deliveryAnimations.push({
       node: ghost,
       fromX,
@@ -3484,13 +3842,13 @@ export class MilkTeaTrayDemoScene implements Scene {
       toX: -140,
       toY: fromY,
       elapsed: 0,
-      duration: 0.36,
+      duration: 0.38,
       onComplete: () => {
         this.renderTools();
         this.renderPendingTrays();
       },
     });
-    this.setMessage(`这盘果茶当前没有订单需要，已从左侧出餐口送走。${crateChangeMessage}`);
+    this.setMessage(`招牌外带成功，额外赚取 +${bonusCoins} 金币！${crateChangeMessage}`);
     this.renderBoard();
   }
 
@@ -3502,8 +3860,9 @@ export class MilkTeaTrayDemoScene implements Scene {
     staggerIndex: number,
   ): void {
     const from = this.getDrinkWorldPos(sourceCell, sourceSlot);
-    const cupHeight = this.getBoardCupHeight();
-    const cup = this.createDrinkVisual(drinkId, cupHeight, undefined, 0.94);
+    const cupHeight = this.getBoardCupHeight() * this.boardScale;
+    const cupMaxW = BOARD_TRAY_W * TRAY_CUP_WIDTH_RATIO * this.boardScale;
+    const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.88);
     cup.position.set(from.x, from.y);
     cup.visible = false;
     this.overlayRoot.addChild(cup);
@@ -3622,9 +3981,7 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private spawnEmptyTrayVanishEffect(cell: BoardCell): void {
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.vanishingEmptyTrayCells.add(cell.index);
     this.spawnPulseRing(x, y, 0.32, 1.15, 0.55);
     const ghost = this.createTrayVisual({ id: -1, drinks: [] }, BOARD_TRAY_W, BOARD_TRAY_H, false);
@@ -3634,8 +3991,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       node: ghost,
       elapsed: 0,
       duration: 0.34,
-      baseScale: 1,
-      maxScale: 0.46,
+      baseScale: this.boardScale,
+      maxScale: 0.46 * this.boardScale,
       alphaStart: 0.96,
       onComplete: () => {
         this.vanishingEmptyTrayCells.delete(cell.index);
@@ -3650,9 +4007,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (!cell.tray) {
       return;
     }
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.vanishingEmptyTrayCells.add(cell.index);
     this.spawnPulseRing(x, y, 0.32, 1.18, 0.72);
     const ghost = this.createTrayVisual(cell.tray, BOARD_TRAY_W, BOARD_TRAY_H, false);
@@ -3662,8 +4017,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       node: ghost,
       elapsed: 0,
       duration: 0.28,
-      baseScale: 1,
-      maxScale: 0.58,
+      baseScale: this.boardScale,
+      maxScale: 0.58 * this.boardScale,
       alphaStart: 0.96,
       onComplete: () => {
         this.vanishingEmptyTrayCells.delete(cell.index);
@@ -3675,9 +4030,7 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private spawnCellUnlockEffect(cell: BoardCell): void {
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.spawnPulseRing(x, y, 0.42, 1.35, 0.85);
     const burst = new PIXI.Graphics();
     burst.lineStyle(5, 0xfff0a0, 0.95);
@@ -3688,8 +4041,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       node: burst,
       elapsed: 0,
       duration: 0.36,
-      baseScale: 0.92,
-      maxScale: 1.12,
+      baseScale: 0.92 * this.boardScale,
+      maxScale: 1.12 * this.boardScale,
       alphaStart: 0.95,
     });
   }
@@ -3713,22 +4066,20 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private spawnPlaceEffect(cell: BoardCell): void {
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.spawnPulseRing(x, y, 0.55, 1.65, 0.75);
     this.spawnPulseRing(x, y, 0.7, 1.35, 0.55);
     const trayBurst = this.createTrayVisual(cell.tray!, BOARD_TRAY_W, BOARD_TRAY_H, false);
     trayBurst.position.set(x, y);
-    trayBurst.scale.set(0.88);
+    trayBurst.scale.set(0.88 * this.boardScale);
     trayBurst.alpha = 0.92;
     this.overlayRoot.addChild(trayBurst);
     this.pulseEffects.push({
       node: trayBurst,
       elapsed: 0,
       duration: 0.24,
-      baseScale: 0.88,
-      maxScale: 1.05,
+      baseScale: 0.88 * this.boardScale,
+      maxScale: 1.05 * this.boardScale,
       alphaStart: 0.92,
     });
   }
@@ -3737,9 +4088,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (!cell.tray) {
       return;
     }
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     const ghost = this.createTrayVisual(cell.tray, BOARD_TRAY_W, BOARD_TRAY_H, false);
     ghost.position.set(x, y);
     ghost.alpha = 0.42;
@@ -3748,16 +4097,14 @@ export class MilkTeaTrayDemoScene implements Scene {
       node: ghost,
       elapsed: 0,
       duration: 0.18,
-      baseScale: 1.02,
-      maxScale: 0.96,
+      baseScale: 1.02 * this.boardScale,
+      maxScale: 0.96 * this.boardScale,
       alphaStart: 0.42,
     });
   }
 
   private spawnDeliveryReadyEffect(cell: BoardCell): void {
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.spawnPulseRing(x, y, 0.46, 1.42, 0.78);
     this.spawnPulseRing(x, y, 0.62, 1.18, 0.5);
   }
@@ -3767,9 +4114,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (!cell) {
       return;
     }
-    const local = this.getCellLocalCenter(cell);
-    const x = this.boardRoot.x + local.x;
-    const y = this.boardRoot.y + local.y;
+    const { x, y } = this.getBoardCellWorldPos(cell.index);
     const warn = new PIXI.Graphics();
     warn.lineStyle(5, 0xff5a4f, 0.9);
     warn.drawRoundedRect(-BOARD_CELL_W / 2 + 3, -BOARD_CELL_H / 2 + 3, BOARD_CELL_W - 6, BOARD_CELL_H - 6, 18);
@@ -3779,8 +4124,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       node: warn,
       elapsed: 0,
       duration: 0.28,
-      baseScale: 0.96,
-      maxScale: 1.08,
+      baseScale: 0.96 * this.boardScale,
+      maxScale: 1.08 * this.boardScale,
       alphaStart: 0.9,
     });
   }
@@ -3949,9 +4294,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     drinkId: DrinkId,
     onComplete: () => void,
   ): void {
-    const cellLocal = this.getCellLocalCenter(cell);
-    const fromX = this.boardRoot.x + cellLocal.x;
-    const fromY = this.boardRoot.y + cellLocal.y;
+    const { x: fromX, y: fromY } = this.getBoardCellWorldPos(cell.index);
     const orderIndex = this.findOpenOrderIndex(drinkId);
     const orderPos = orderIndex >= 0 ? this.getOrderCupWorldPos(orderIndex) : { x: fromX, y: fromY - 120 };
     const node = this.createTrayVisual(
@@ -3960,6 +4303,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       BOARD_TRAY_H,
       false,
     );
+    node.scale.set(this.boardScale);
     node.position.set(fromX, fromY);
     this.overlayRoot.addChild(node);
     this.spawnPulseRing(fromX, fromY, 0.45, 1.5, 0.8);
@@ -4033,7 +4377,12 @@ export class MilkTeaTrayDemoScene implements Scene {
         if (anim.targetCellIndex != null) {
           this.tryDeliverCompletedTrays();
         }
-        if (!this.hasActiveBoardMotion()) {
+        // 本波飞杯全部落地后，自动评估下一跳连锁合成！
+        if (this.flyAnimations.length === 0 && !this.hasActiveBoardMotion()) {
+          if (this.tryTriggerCascadeMergeWave()) {
+            this.renderBoard();
+            continue;
+          }
           this.renderTools();
           this.renderPendingTrays();
           this.checkRoundState();
@@ -4168,8 +4517,9 @@ export class MilkTeaTrayDemoScene implements Scene {
         return;
       }
       const cupHeight = height * TRAY_CUP_HEIGHT_RATIO;
-      const cup = this.createDrinkVisual(drinkId, cupHeight, undefined, 0.94);
-      cup.position.set(pos.x, pos.y + height * 0.04);
+      const cupMaxW = width * TRAY_CUP_WIDTH_RATIO;
+      const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.88);
+      cup.position.set(pos.x, pos.y + height * 0.08);
       root.addChild(cup);
     });
 
@@ -4190,8 +4540,8 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   private trayHolePositions(width: number, height: number): Array<{ x: number; y: number }> {
-    const xs = [-0.28, 0, 0.28].map((n) => n * width);
-    const ys = [-0.18, 0.18].map((n) => n * height);
+    const xs = [-0.27, 0, 0.27].map((n) => n * width);
+    const ys = [-0.15, 0.19].map((n) => n * height);
     return [
       { x: xs[0], y: ys[0] },
       { x: xs[1], y: ys[0] },
