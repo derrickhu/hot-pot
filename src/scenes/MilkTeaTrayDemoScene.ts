@@ -46,6 +46,7 @@ import {
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
 import {
+  attachStorybookPressScale,
   createSoftWarmAuraSprite,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
@@ -75,6 +76,7 @@ interface DrinkDef {
   readonly liquidColor: number;
   readonly toppingColor: number;
   readonly accentColor: number;
+  readonly baseAnchorX: number;
   readonly pattern: number;
 }
 
@@ -199,9 +201,12 @@ const BOARD_TRAY_W = 174;
 const BOARD_TRAY_H = 120;
 const PENDING_TRAY_W = 220;
 const PENDING_TRAY_H = 142;
-/** 放大版粗描边简形招牌果茶杯：高度比 0.67 + 槽宽 0.345，像素面积近乎翻倍、一眼清晰不费眼 */
-const TRAY_CUP_HEIGHT_RATIO = 0.67;
-const TRAY_CUP_WIDTH_RATIO = 0.345;
+/** 粗描边招牌果茶杯相对托盘实际渲染尺寸的比例：杯底精准严丝合缝落进 6 个凹槽圆孔 */
+const TRAY_CUP_HEIGHT_RATIO = 0.72;
+const TRAY_CUP_WIDTH_RATIO = 0.34;
+const TRAY_CUP_ANCHOR_Y = 0.985;
+/** empty_tray_v2 适度纵向舒展系数，拉大前后排圆孔间距，杯体更舒展不压底边 */
+const TRAY_VERTICAL_STRETCH = 1.12;
 /** 顶部暖奶订单轨大号饮品杯 */
 const ORDER_CUP_HEIGHT = 82;
 const ORDER_CUP_MAX_WIDTH = 86;
@@ -271,6 +276,7 @@ function makeDrinkDefs(): DrinkDef[] {
     liquidColor: drink.liquidColor,
     toppingColor: drink.toppingColor,
     accentColor: drink.accentColor,
+    baseAnchorX: drink.baseAnchorX,
     pattern: index % 4,
   }));
 }
@@ -483,11 +489,11 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.messageText.visible = false;
     this.messageText.position.set(W / 2, top + 92);
 
-    // 响应式纵深排布：最大化放大棋盘格与底部待放托盘，兼容 19.5:9 满尺寸与 9:16 紧凑屏
+    // 响应式纵深排布：底部亮蓝大道具钮抬高避让全面屏底条，兼顾 19.5:9 满尺寸与 9:16 紧凑屏
     const isCompact = H < 1420;
     const orderY = isCompact ? Math.round(H * 0.242) : Math.max(top + 258, Math.round(H * 0.238));
-    const toolsY = H - (isCompact ? 62 : 74);
-    const trayY = toolsY - (isCompact ? 116 : 136);
+    const toolsY = H - (isCompact ? 70 : 94);
+    const trayY = toolsY - (isCompact ? 126 : 146);
     const availBoardH = Math.max(500, trayY - 76 - (orderY + 66));
     const rawBoardH = BOARD_ROWS * BOARD_CELL_H + (BOARD_ROWS - 1) * BOARD_GAP;
     this.boardScale = Math.min(1, availBoardH / rawBoardH);
@@ -1415,20 +1421,29 @@ export class MilkTeaTrayDemoScene implements Scene {
   private renderTools(): void {
     destroyContainerChildren(this.toolsRoot);
     this.toolActiveHighlight = null;
+    const isCompact = Game.logicHeight < 1420;
+    const target = isCompact ? 96 : 108;
     const specs = [
-      { id: 'removeTray' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, label: '移盘', x: -200 },
+      { id: 'removeTray' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, label: '移盘', x: -206 },
       { id: 'reshuffle' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle, label: '换批', x: 0 },
-      { id: 'clearCol' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, label: '清列', x: 200 },
+      { id: 'clearCol' as const, key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, label: '清列', x: 206 },
     ];
     for (const spec of specs) {
       const slot = new PIXI.Container();
-      const target = 84;
-      slot.position.set(spec.x, -4);
+      slot.position.set(spec.x, 0);
       const canTapTool = this.canUseTools() && this.activeToolMode == null;
       slot.eventMode = canTapTool ? 'static' : 'none';
       slot.cursor = 'pointer';
       slot.alpha = canTapTool ? 1 : 0.55;
-      slot.hitArea = new PIXI.Rectangle(-target / 2 - 6, -target / 2 - 4, target + 12, target + 24);
+      slot.hitArea = new PIXI.Rectangle(-target / 2 - 6, -target / 2 - 6, target + 12, target + 16);
+      attachStorybookPressScale(slot, 1);
+
+      // 吧台胡桃木层板接地投影（与每日限定草坪道具钮同一立体落地层次）
+      const shadow = new PIXI.Graphics();
+      shadow.beginFill(0x241004, 0.34);
+      shadow.drawRoundedRect(-target * 0.43, target * 0.24, target * 0.86, target * 0.27, 18);
+      shadow.endFill();
+      slot.addChild(shadow);
 
       const tex = TextureCache.get(spec.key);
       const btn = tex
@@ -1437,34 +1452,37 @@ export class MilkTeaTrayDemoScene implements Scene {
       if (tex) {
         (btn as PIXI.Sprite).anchor.set(0.5);
         btn.scale.set(target / Math.max(tex.width, tex.height));
+        btn.position.set(0, -4);
       }
       btn.eventMode = 'none';
       slot.addChild(btn);
 
-      // 清晰 2 字短签 + 右上角视频角标（无需点开弹窗即知功能与获取方式）
+      // 统一每日限定/果切高对比深海蓝粗描边白字，贴紧蓝钮底沿、绝不遮挡金色图标主体
       const cap = new PIXI.Text(spec.label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 18,
-        fill: 0xfff9e8,
+        fontSize: isCompact ? 22 : 24,
+        fill: 0xfffef8,
         fontWeight: '900',
-        stroke: 0x5c2b10,
-        strokeThickness: 4.5,
+        stroke: 0x164275,
+        strokeThickness: 5.5,
         lineJoin: 'round',
       });
       cap.anchor.set(0.5);
       cap.resolution = 2;
-      cap.position.set(0, target * 0.44);
+      cap.position.set(0, Math.round(target * 0.36));
       slot.addChild(cap);
 
+      // 右上角珊瑚红圆角标（与每日限定红标视觉统一，内置高清晰小摄像机示意激励视频获取）
       const badge = new PIXI.Container();
+      const badgeRadius = isCompact ? 15 : 17;
       const bbg = new PIXI.Graphics();
-      bbg.beginFill(0xe86b1a, 1);
-      bbg.lineStyle(2, 0xfff5d6, 1);
-      bbg.drawCircle(0, 0, 14);
+      bbg.beginFill(0xe8453c, 1);
+      bbg.lineStyle(2.6, 0xfff8eb, 1);
+      bbg.drawCircle(0, 0, badgeRadius);
       bbg.endFill();
-      const vid = createStorybookVideoIcon(0.52);
+      const vid = createStorybookVideoIcon(isCompact ? 0.56 : 0.62);
       badge.addChild(bbg, vid);
-      badge.position.set(target * 0.42, -target * 0.38);
+      badge.position.set(Math.round(target * 0.41), Math.round(-target * 0.41));
       slot.addChild(badge);
 
       const isActiveTool = (spec.key === MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove && this.activeToolMode === 'removeTray')
@@ -3702,8 +3720,35 @@ export class MilkTeaTrayDemoScene implements Scene {
     root.destroy({ children: true });
   }
 
+  private getTrayRenderDims(
+    width: number,
+    height: number,
+  ): { sw: number; sh: number; scaleX: number; scaleY: number } {
+    const trayTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.emptyTray);
+    if (trayTex && trayTex.width > 2 && trayTex.height > 2) {
+      const baseScale = Math.min(width / trayTex.width, height / trayTex.height);
+      const scaleX = baseScale;
+      const scaleY = Math.min(height / trayTex.height, baseScale * TRAY_VERTICAL_STRETCH);
+      return {
+        sw: trayTex.width * scaleX,
+        sh: trayTex.height * scaleY,
+        scaleX,
+        scaleY,
+      };
+    }
+    return { sw: width, sh: height, scaleX: 1, scaleY: 1 };
+  }
+
+  private getTrayCupMetrics(width: number, height: number): { cupHeight: number; cupMaxW: number } {
+    const { sw, sh } = this.getTrayRenderDims(width, height);
+    return {
+      cupHeight: sh * TRAY_CUP_HEIGHT_RATIO,
+      cupMaxW: sw * TRAY_CUP_WIDTH_RATIO,
+    };
+  }
+
   private getBoardCupHeight(): number {
-    return BOARD_TRAY_H * TRAY_CUP_HEIGHT_RATIO;
+    return this.getTrayCupMetrics(BOARD_TRAY_W, BOARD_TRAY_H).cupHeight;
   }
 
   /** 合并 / 交付飞行期间：源盘保留飞出中的杯子，目标盘暂不显示未落地的杯子 */
@@ -3734,15 +3779,14 @@ export class MilkTeaTrayDemoScene implements Scene {
     return slots;
   }
 
-  /** 容器本地坐标（与拖拽、托盘 snap 同一空间，勿用 toGlobal） */
+  /** 容器本地坐标（与拖拽、托盘 snap、静态摆杯共用同一套精确孔位，零起飞/落杯跳变） */
   private getDrinkWorldPos(cell: BoardCell, slotIndex: number): { x: number; y: number } {
     const local = this.getCellLocalCenter(cell);
     const holes = this.trayHolePositions(BOARD_TRAY_W, BOARD_TRAY_H);
     const hole = holes[Math.min(slotIndex, holes.length - 1)] ?? { x: 0, y: 0 };
-    const cupAnchorY = hole.y + BOARD_TRAY_H * 0.08;
     return {
       x: this.boardRoot.x + (local.x + hole.x) * this.boardScale,
-      y: this.boardRoot.y + (local.y + cupAnchorY) * this.boardScale,
+      y: this.boardRoot.y + (local.y + hole.y) * this.boardScale,
     };
   }
 
@@ -3756,9 +3800,10 @@ export class MilkTeaTrayDemoScene implements Scene {
   ): void {
     const from = this.getDrinkWorldPos(sourceCell, sourceSlot);
     const to = this.getDrinkWorldPos(targetCell, targetSlot);
-    const cupHeight = this.getBoardCupHeight() * this.boardScale;
-    const cupMaxW = BOARD_TRAY_W * TRAY_CUP_WIDTH_RATIO * this.boardScale;
-    const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.88);
+    const metrics = this.getTrayCupMetrics(BOARD_TRAY_W, BOARD_TRAY_H);
+    const cupHeight = metrics.cupHeight * this.boardScale;
+    const cupMaxW = metrics.cupMaxW * this.boardScale;
+    const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, TRAY_CUP_ANCHOR_Y, true);
     cup.position.set(from.x, from.y);
     cup.visible = false;
     this.overlayRoot.addChild(cup);
@@ -3860,9 +3905,10 @@ export class MilkTeaTrayDemoScene implements Scene {
     staggerIndex: number,
   ): void {
     const from = this.getDrinkWorldPos(sourceCell, sourceSlot);
-    const cupHeight = this.getBoardCupHeight() * this.boardScale;
-    const cupMaxW = BOARD_TRAY_W * TRAY_CUP_WIDTH_RATIO * this.boardScale;
-    const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.88);
+    const metrics = this.getTrayCupMetrics(BOARD_TRAY_W, BOARD_TRAY_H);
+    const cupHeight = metrics.cupHeight * this.boardScale;
+    const cupMaxW = metrics.cupMaxW * this.boardScale;
+    const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, TRAY_CUP_ANCHOR_Y, true);
     cup.position.set(from.x, from.y);
     cup.visible = false;
     this.overlayRoot.addChild(cup);
@@ -4494,13 +4540,13 @@ export class MilkTeaTrayDemoScene implements Scene {
     drinkSlots?: Array<DrinkId | null>,
   ): PIXI.Container {
     const root = new PIXI.Container();
+    const dims = this.getTrayRenderDims(width, height);
     const holes = this.trayHolePositions(width, height);
     const trayTex = TextureCache.get(MILK_TEA_DEMO_TEXTURE_KEYS.emptyTray);
     if (trayTex) {
       const traySprite = new PIXI.Sprite(trayTex);
       traySprite.anchor.set(0.5);
-      const scale = Math.min(width / trayTex.width, height / trayTex.height);
-      traySprite.scale.set(scale);
+      traySprite.scale.set(dims.scaleX, dims.scaleY);
       root.addChild(traySprite);
     } else {
       const bg = new PIXI.Graphics();
@@ -4511,15 +4557,14 @@ export class MilkTeaTrayDemoScene implements Scene {
       root.addChild(bg);
     }
 
+    const { cupHeight, cupMaxW } = this.getTrayCupMetrics(width, height);
     holes.forEach((pos, index) => {
       const drinkId = drinkSlots?.[index] ?? tray.drinks[index];
       if (!drinkId) {
         return;
       }
-      const cupHeight = height * TRAY_CUP_HEIGHT_RATIO;
-      const cupMaxW = width * TRAY_CUP_WIDTH_RATIO;
-      const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, 0.84);
-      cup.position.set(pos.x, pos.y + height * 0.09);
+      const cup = this.createDrinkVisual(drinkId, cupHeight, cupMaxW, TRAY_CUP_ANCHOR_Y, true);
+      cup.position.set(pos.x, pos.y);
       root.addChild(cup);
     });
 
@@ -4533,22 +4578,28 @@ export class MilkTeaTrayDemoScene implements Scene {
       });
       label.anchor.set(1, 1);
       label.resolution = 2;
-      label.position.set(width / 2 - 8, height / 2 - 7);
+      label.position.set(dims.sw / 2 - 8, dims.sh / 2 - 7);
       root.addChild(label);
     }
     return root;
   }
 
+  /**
+   * 精确映射 empty_tray_v2.png 梯形透视 6 孔位（按实际渲染宽高 sw/sh 计算杯底落点）：
+   * - 后排圆孔中心 relX = [-0.256, 0, +0.250], relY = -0.214 → 杯底落点 -0.108 * sh（稳坐上排圆孔内缘）
+   * - 前排圆孔中心 relX = [-0.281, 0, +0.275], relY = +0.152 → 杯底落点 +0.264 * sh（稳坐下排圆孔内缘，绝不探出盘底木框）
+   */
   private trayHolePositions(width: number, height: number): Array<{ x: number; y: number }> {
-    const xs = [-0.28, 0, 0.28].map((n) => n * width);
-    const ys = [-0.14, 0.21].map((n) => n * height);
+    const { sw, sh } = this.getTrayRenderDims(width, height);
+    const topY = -0.108 * sh;
+    const botY = 0.264 * sh;
     return [
-      { x: xs[0], y: ys[0] },
-      { x: xs[1], y: ys[0] },
-      { x: xs[2], y: ys[0] },
-      { x: xs[0], y: ys[1] },
-      { x: xs[1], y: ys[1] },
-      { x: xs[2], y: ys[1] },
+      { x: -0.256 * sw, y: topY },
+      { x: 0, y: topY },
+      { x: 0.250 * sw, y: topY },
+      { x: -0.281 * sw, y: botY },
+      { x: 0, y: botY },
+      { x: 0.275 * sw, y: botY },
     ];
   }
 
@@ -4557,16 +4608,18 @@ export class MilkTeaTrayDemoScene implements Scene {
     targetHeight: number,
     maxWidth?: number,
     anchorY = 0.5,
+    useBaseAnchorX = false,
   ): PIXI.Container {
     const tex = TextureCache.get(milkTeaShopDrinkTextureKey(drinkId));
+    const drink = this.drinkMap.get(drinkId);
     if (tex && tex.height > 2) {
       const sprite = new PIXI.Sprite(tex);
-      sprite.anchor.set(0.5, anchorY);
+      const anchorX = useBaseAnchorX ? (drink?.baseAnchorX ?? 0.5) : 0.5;
+      sprite.anchor.set(anchorX, anchorY);
       const scale = this.uniformDrinkScale(tex, targetHeight, maxWidth);
       sprite.scale.set(scale);
       return sprite;
     }
-    const drink = this.drinkMap.get(drinkId);
     if (!drink) {
       return new PIXI.Container();
     }

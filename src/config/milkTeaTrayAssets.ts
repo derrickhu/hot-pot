@@ -17,6 +17,8 @@ export interface MilkTeaShopDrinkDef {
   readonly liquidColor: number;
   readonly toppingColor: number;
   readonly accentColor: number;
+  /** 杯底实体水平中心锚点（0–1），用于抵消单侧杯柄/柠檬片造成的不对称偏移，让杯底严丝合缝落进托盘圆孔中心 */
+  readonly baseAnchorX: number;
   readonly imagePath: string;
 }
 
@@ -35,6 +37,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xe83b45,
     toppingColor: 0xfff8f0,
     accentColor: 0xc92434,
+    baseAnchorX: 0.496,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/strawberry_cream_cup.png`,
   },
   {
@@ -47,6 +50,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xfcd32a,
     toppingColor: 0xfff4a3,
     accentColor: 0xe59417,
+    baseAnchorX: 0.595,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/lemon_iced_tea.png`,
   },
   {
@@ -59,6 +63,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0x2b95f0,
     toppingColor: 0xeaf6ff,
     accentColor: 0x1b64b8,
+    baseAnchorX: 0.495,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/blueberry_sea_salt_soda.png`,
   },
   {
@@ -71,6 +76,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0x68c738,
     toppingColor: 0xd9f7b8,
     accentColor: 0x3f8f22,
+    baseAnchorX: 0.496,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/green_grape_mint_bottle.png`,
   },
   {
@@ -83,6 +89,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0x8b3fd1,
     toppingColor: 0xdcc0ff,
     accentColor: 0x5c2094,
+    baseAnchorX: 0.496,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/purple_grape_dome.png`,
   },
   {
@@ -95,6 +102,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0x6f3d1e,
     toppingColor: 0xf4dec0,
     accentColor: 0x3b1f0e,
+    baseAnchorX: 0.492,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/brown_sugar_boba.png`,
   },
   {
@@ -107,6 +115,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xff7b14,
     toppingColor: 0xffd59e,
     accentColor: 0xd45208,
+    baseAnchorX: 0.482,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/orange_mason_jar.png`,
   },
   {
@@ -119,6 +128,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xfaf6ec,
     toppingColor: 0xffffff,
     accentColor: 0x7b4e2b,
+    baseAnchorX: 0.479,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/iced_coconut_milk.png`,
   },
   {
@@ -131,6 +141,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xff8ab8,
     toppingColor: 0xffe4ef,
     accentColor: 0xd94c86,
+    baseAnchorX: 0.484,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/sakura_peach_jelly.png`,
   },
   {
@@ -143,6 +154,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xe63f46,
     toppingColor: 0x3a9d48,
     accentColor: 0x1d682a,
+    baseAnchorX: 0.497,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/watermelon_bucket.png`,
   },
   {
@@ -155,6 +167,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0xd91b7e,
     toppingColor: 0xffb3da,
     accentColor: 0x8f0d52,
+    baseAnchorX: 0.496,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/dragonfruit_parfait.png`,
   },
   {
@@ -167,6 +180,7 @@ export const MILK_TEA_SHOP_DRINKS_V2: readonly MilkTeaShopDrinkDef[] = [
     liquidColor: 0x2a7b34,
     toppingColor: 0xf7f8ee,
     accentColor: 0x194d20,
+    baseAnchorX: 0.381,
     imagePath: `${MILK_TEA_DEMO_IMAGES_ROOT}/drinks_v2/matcha_cheese_mug.png`,
   },
 ] as const;
@@ -178,9 +192,9 @@ export const MILK_TEA_DEMO_TEXTURE_KEYS = {
   lockCoin: 'milk_tea_v2_lock_coin',
   lockAd: 'milk_tea_v2_lock_ad',
   lockShare: 'milk_tea_v2_lock_share',
-  toolRemove: 'milk_tea_demo_tool_remove',
-  toolReshuffle: 'milk_tea_demo_tool_reshuffle',
-  toolClearRow: 'milk_tea_demo_tool_clear_row',
+  toolRemove: 'milk_tea_v2_tool_remove',
+  toolReshuffle: 'milk_tea_v2_tool_reshuffle',
+  toolClearRow: 'milk_tea_v2_tool_clear_col',
   orderCheck: 'milk_tea_demo_order_check',
   orderBag: 'milk_tea_demo_order_bag',
   boardCrateStates: 'milk_tea_demo_board_crate_states',
@@ -202,9 +216,9 @@ export const MILK_TEA_DEMO_PRELOAD_PATHS: ReadonlyArray<{ key: string; path: str
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.lockCoin, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/lock_coin_v2.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.lockAd, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/lock_ad_v2.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.lockShare, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/lock_share_v2.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/tools/tool_remove.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/tools/tool_reshuffle.png` },
-  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/tools/tool_clear_row.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolRemove, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/tool_remove_v2.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolReshuffle, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/tool_reshuffle_v2.png` },
+  { key: MILK_TEA_DEMO_TEXTURE_KEYS.toolClearRow, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui_v2/tool_clear_col_v2.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.orderCheck, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/order_check.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.orderBag, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/order_bag.png` },
   { key: MILK_TEA_DEMO_TEXTURE_KEYS.boardCrateStates, path: `${MILK_TEA_DEMO_IMAGES_ROOT}/ui/board_crate_states.png` },
