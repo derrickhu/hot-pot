@@ -4,7 +4,6 @@ import {
   GACHA_V2_IMAGES_ROOT,
   TICKET_EXCHANGE_STAR_TOKENS,
   type BearHatSkinId,
-  type CosmeticCategory,
   type CosmeticDef,
   type FruitBladeSkinId,
 } from '@/config/cosmetics';
@@ -90,55 +89,81 @@ const GACHA_BG_V2_KEY = 'gacha_v2_workshop_bg';
 const GACHA_BG_V2_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_workshop_bg_v2.jpg`;
 const GACHA_MACHINE_V2_KEY = 'gacha_v2_machine';
 const GACHA_MACHINE_V2_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_machine_v2.png`;
+const GACHA_MACHINE_FRONT_V3_KEY = 'gacha_v3_machine_front';
+const GACHA_MACHINE_FRONT_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_machine_front_trim_v3.png`;
 const GACHA_LEVER_V2_KEY = 'gacha_v2_lever';
 const GACHA_LEVER_V2_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_lever_v2.png`;
+const GACHA_CARD_R_V3_KEY = 'gacha_v3_card_r';
+const GACHA_CARD_R_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/card_r_v3.png`;
+const GACHA_CARD_SR_V3_KEY = 'gacha_v3_card_sr';
+const GACHA_CARD_SR_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/card_sr_v3.png`;
+const GACHA_CARD_SSR_V3_KEY = 'gacha_v3_card_ssr';
+const GACHA_CARD_SSR_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/card_ssr_v3.png`;
+const GACHA_RIBBON_V3_KEY = 'gacha_v3_ribbon';
+const GACHA_RIBBON_V3_PATH = `${GACHA_V2_IMAGES_ROOT}/gacha_ribbon_v3.png`;
 const GACHA_BACK_BTN_KEY = 'gacha_back_btn';
 const GACHA_BACK_BTN_PATH = 'assets/images/gameplay_back_button.png';
 
 /** 独立黄铜摇杆相对自身贴图的旋转轴心（实测 0.188, 0.786） */
 const LEVER_PIVOT_NX = 0.188;
 const LEVER_PIVOT_NY = 0.786;
-/** 摇杆在扭蛋机贴图上的安装孔相对中心偏移（精确覆盖右侧黄铜插座） */
+/** 摇杆在扭蛋机贴图上的安装孔相对中心偏移 */
 const MACHINE_SOCKET_DX = 0.405;
 const MACHINE_SOCKET_DY = 0.268;
 /** 出蛋口相对机身中心的纵向偏移 */
 const MACHINE_CHUTE_DY = 0.285;
+/** 玻璃球舱相对机身中心的归一化中心与半轴（精准落在空球舱内壁内） */
+const DOME_CENTER_DY = -0.088;
+const DOME_RX_RATIO = 0.462;
+const DOME_RY_RATIO = 0.198;
+const DOME_BALL_COUNT = 22;
 
 const GM_ADD_COINS_AMOUNT = 500;
 
+interface DomeBall {
+  readonly sprite: PIXI.Sprite;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  angle: number;
+  omega: number;
+}
+
 interface RarityTheme {
   readonly label: string;
-  readonly bgFill: number;
-  readonly border: number;
   readonly glow: number;
-  readonly badgeFill: number;
   readonly textColor: number;
+  readonly strokeColor: number;
+  readonly cardKey: string;
+  readonly capsuleKey: string;
 }
 
 const RARITY_THEMES: Record<GachaRarity, RarityTheme> = {
   R: {
     label: '翡翠',
-    bgFill: 0xf0fbf2,
-    border: 0x3eb368,
     glow: 0x62e88a,
-    badgeFill: 0x329c57,
     textColor: 0x1e6b38,
+    strokeColor: 0xfffef8,
+    cardKey: GACHA_CARD_R_V3_KEY,
+    capsuleKey: GACHA_CAPSULE_R_ICON_KEY,
   },
   SR: {
     label: '典藏 SR',
-    bgFill: 0xf7f0ff,
-    border: 0x914de8,
     glow: 0xc280ff,
-    badgeFill: 0x823ad9,
     textColor: 0x5b21a8,
+    strokeColor: 0xfff8ff,
+    cardKey: GACHA_CARD_SR_V3_KEY,
+    capsuleKey: GACHA_CAPSULE_SR_ICON_KEY,
   },
   SSR: {
     label: '传说 SSR',
-    bgFill: 0xfff8df,
-    border: 0xf09d18,
     glow: 0xffd84a,
-    badgeFill: 0xe67e12,
     textColor: 0x8a3a08,
+    strokeColor: 0xfff8d8,
+    cardKey: GACHA_CARD_SSR_V3_KEY,
+    capsuleKey: GACHA_CAPSULE_SSR_ICON_KEY,
   },
 };
 
@@ -150,11 +175,10 @@ function destroyContainerChildren(c: PIXI.Container): void {
 }
 
 /**
- * 全新「夏日鲜果扭蛋工坊」v2：
- * - 100% 统一暖木手绘水果绘本风格（全出血果坊吧台背景 + 鲜果玻璃球扭蛋机 + 独立可动黄铜摇杆）
- * - 彻底消灭价格倒挂与单抽低效：单抽 50 币 / 十连 450 币（9折·必出金蛋）+ 10 抽硬保底进度条
- * - 五幕式抽卡仪式（拉杆蓄力 → 紫变金惊喜假动作反转 → 出蛋彗星落阵 → 新藏品全屏聚光一键穿戴 → 2×5 庆典结算）
- * - 内置「藏品图鉴与星光果徽兑换亭」：12 款跨玩法真实穿戴藏品（捞水果典藏碗/汤 + 果切炫彩刀光 + 果茶店小熊头饰）+ 25果徽换万能券零死货币出口
+ * 「夏日鲜果扭蛋工坊」v3（全手绘美术载体 + 真物理球舱翻滚掉落 + 五幕惊喜仪式）：
+ * - 空球舱扭蛋机内实装 22 颗真物理碰撞彩蛋，拉杆瞬间狂暴翻滚碰撞，随后从出蛋口连发弹射掉落；
+ * - 彻底摒弃程序画的白底大弹窗与枯燥文字矩形框：全屏深邃星幕舞台 + 手绘节庆飘带 + R/SR/SSR 三阶手绘雕花收集卡；
+ * - 彩蛋落阵后逐颗爆裂 3D 翻牌显露超大赏品图标与极简图标化数量（支持紫变金逆袭反转与新藏品全屏聚光一键穿戴）。
  */
 export class GachaScene implements Scene {
   readonly name = 'gacha';
@@ -164,10 +188,14 @@ export class GachaScene implements Scene {
   private readonly bgSprite = new PIXI.Sprite();
   private readonly bgRays = new PIXI.Container();
   private readonly ambientLayer = new PIXI.Container();
+
   private readonly machineStageRoot = new PIXI.Container();
   private readonly machineBodyRoot = new PIXI.Container();
   private readonly machineAuraSprite = createSoftWarmAuraSprite(460, 0xffe07a, 0.55);
   private readonly machineSprite = new PIXI.Sprite();
+  private readonly domeBallsLayer = new PIXI.Container();
+  private readonly domeMask = new PIXI.Graphics();
+  private readonly machineFrontTrimSprite = new PIXI.Sprite();
   private readonly leverSprite = new PIXI.Sprite();
   private readonly chuteGlow = new PIXI.Graphics();
 
@@ -176,7 +204,6 @@ export class GachaScene implements Scene {
   private readonly backButtonSprite = new PIXI.Sprite();
   private readonly coinBar = new CoinBar();
   private readonly ticketPillRoot = new PIXI.Container();
-  private readonly ticketPillText: PIXI.Text;
   private readonly shopStarPillRoot = new PIXI.Container();
   private readonly gmButtonRoot = new PIXI.Container();
 
@@ -190,12 +217,15 @@ export class GachaScene implements Scene {
   private readonly toastLayer = new PIXI.Container();
 
   private readonly ambientMotes: Array<{ node: PIXI.Graphics; baseX: number; baseY: number; speed: number; phase: number }> = [];
+  private readonly domeBalls: DomeBall[] = [];
   private readonly transientTickers = new Set<(dt: number) => void>();
   private readonly mainTick = (): void => this.onUpdate();
 
   private texturesPromise: Promise<void> | null = null;
   private active = false;
   private animTime = 0;
+  private domeChurnPower = 0;
+  private domeChurnSwirlDir = 1;
   private leverBaseRotation = 0;
   private machineBaseY = 0;
   private machineDispW = 340;
@@ -206,15 +236,6 @@ export class GachaScene implements Scene {
 
   constructor() {
     this.container.sortableChildren = true;
-    this.ticketPillText = new PIXI.Text('0', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 22,
-      fill: 0x5c2b10,
-      fontWeight: '900',
-    });
-    this.ticketPillText.anchor.set(0, 0.5);
-    this.ticketPillText.resolution = 2;
-
     this.buildSkeleton();
   }
 
@@ -237,7 +258,12 @@ export class GachaScene implements Scene {
     const jobs: Array<Promise<unknown>> = [
       TextureCache.load(GACHA_BG_V2_KEY, GACHA_BG_V2_PATH),
       TextureCache.load(GACHA_MACHINE_V2_KEY, GACHA_MACHINE_V2_PATH),
+      TextureCache.load(GACHA_MACHINE_FRONT_V3_KEY, GACHA_MACHINE_FRONT_V3_PATH),
       TextureCache.load(GACHA_LEVER_V2_KEY, GACHA_LEVER_V2_PATH),
+      TextureCache.load(GACHA_CARD_R_V3_KEY, GACHA_CARD_R_V3_PATH),
+      TextureCache.load(GACHA_CARD_SR_V3_KEY, GACHA_CARD_SR_V3_PATH),
+      TextureCache.load(GACHA_CARD_SSR_V3_KEY, GACHA_CARD_SSR_V3_PATH),
+      TextureCache.load(GACHA_RIBBON_V3_KEY, GACHA_RIBBON_V3_PATH),
       TextureCache.load(GACHA_BACK_BTN_KEY, GACHA_BACK_BTN_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
       TextureCache.load(GACHA_CAPSULE_R_ICON_KEY, GACHA_CAPSULE_R_ICON_PATH),
@@ -257,6 +283,7 @@ export class GachaScene implements Scene {
   onEnter(): void {
     this.active = true;
     this.ceremonyActive = false;
+    this.domeChurnPower = 0;
     this.skipCeremonyHandler = null;
     this.clearCeremony();
     this.closeModal();
@@ -272,6 +299,7 @@ export class GachaScene implements Scene {
   onExit(): void {
     this.active = false;
     this.ceremonyActive = false;
+    this.domeChurnPower = 0;
     this.skipCeremonyHandler = null;
     Game.ticker.remove(this.mainTick);
     this.clearTransientTickers();
@@ -306,13 +334,13 @@ export class GachaScene implements Scene {
     this.bgRoot.addChild(fallbackBg, this.bgSprite);
 
     this.buildAmbientRays();
-    this.bgRays.position.set(W / 2, Math.round(H * (isCompact ? 0.41 : 0.43)));
+    this.bgRays.position.set(W / 2, Math.round(H * (isCompact ? 0.43 : 0.45)));
     this.bgRoot.addChild(this.bgRays, this.ambientLayer);
     this.buildAmbientMotes(W, H);
     this.bgRoot.zIndex = 0;
     this.container.addChild(this.bgRoot);
 
-    // 2. 居中扭蛋机舞台（稳稳坐在胡桃木工坊展台台面上，扎实有分量）
+    // 2. 居中扭蛋机舞台：空球舱底图 → 22 颗物理翻滚彩蛋层（带玻璃舱椭圆遮罩）→ 前景顶檐/金圈/玻璃反光 → 独立黄铜摇杆
     this.machineBaseY = Math.round(H * (isCompact ? 0.48 : 0.495));
     this.machineStageRoot.position.set(W / 2, this.machineBaseY);
     this.machineStageRoot.zIndex = 4;
@@ -328,14 +356,23 @@ export class GachaScene implements Scene {
     this.machineStageRoot.addChild(this.machineAuraSprite);
 
     this.machineSprite.anchor.set(0.5);
+    this.machineFrontTrimSprite.anchor.set(0.5);
     this.leverSprite.anchor.set(LEVER_PIVOT_NX, LEVER_PIVOT_NY);
     this.chuteGlow.blendMode = PIXI.BLEND_MODES.ADD;
-    // 摇杆叠放在机身插座正前方，黄铜轴心严丝合缝盖住安装圆孔！
-    this.machineBodyRoot.addChild(this.machineSprite, this.leverSprite, this.chuteGlow);
+    this.domeBallsLayer.mask = this.domeMask;
+
+    this.machineBodyRoot.addChild(
+      this.machineSprite,
+      this.domeMask,
+      this.domeBallsLayer,
+      this.machineFrontTrimSprite,
+      this.leverSprite,
+      this.chuteGlow,
+    );
     this.machineStageRoot.addChild(this.machineBodyRoot);
     this.container.addChild(this.machineStageRoot);
 
-    // 3. 顶栏与标题区（严格安全区避让，GM 严禁压金币）
+    // 3. 顶栏与标题区
     this.headerRoot.zIndex = 10;
     this.buildHeader(W, H, top, isCompact);
     this.container.addChild(this.headerRoot);
@@ -349,7 +386,7 @@ export class GachaScene implements Scene {
     this.controlsRoot.addChild(this.pityRoot, this.buttonsRoot, this.previewDockRoot);
     this.container.addChild(this.controlsRoot);
 
-    // 5. 五幕抽卡演出层 / 弹窗层 / Toast 层
+    // 5. 五幕星光演出层 / 弹窗层 / Toast 层
     this.ceremonyLayer.zIndex = 50;
     this.modalLayer.zIndex = 80;
     this.toastLayer.zIndex = 100;
@@ -361,7 +398,7 @@ export class GachaScene implements Scene {
     const count = 12;
     for (let i = 0; i < count; i += 1) {
       const a0 = (i / count) * Math.PI * 2;
-      const a1 = a0 + Math.PI / count * 0.55;
+      const a1 = a0 + (Math.PI / count) * 0.55;
       g.beginFill(0xfff1b0, 0.16);
       g.moveTo(0, 0);
       g.lineTo(Math.cos(a0) * 440, Math.sin(a0) * 440);
@@ -394,10 +431,9 @@ export class GachaScene implements Scene {
     }
   }
 
-  private buildHeader(W: number, H: number, top: number, isCompact: boolean): void {
+  private buildHeader(W: number, _H: number, top: number, isCompact: boolean): void {
     const barY = gameTopBarY(top);
 
-    // 返回按钮
     this.backButtonRoot.position.set(GAME_TOP_BAR_BACK_X, barY);
     this.backButtonRoot.eventMode = 'static';
     this.backButtonRoot.cursor = 'pointer';
@@ -412,11 +448,9 @@ export class GachaScene implements Scene {
     });
     this.headerRoot.addChild(this.backButtonRoot);
 
-    // 金币条
     this.coinBar.position.set(GAME_TOP_BAR_COIN_X, barY);
     this.headerRoot.addChild(this.coinBar);
 
-    // 万能道具券紧凑胶囊（与金币条留足清晰呼吸间距，安全避让微信胶囊！）
     this.ticketPillRoot.position.set(GAME_TOP_BAR_COIN_X + 226, barY);
     this.ticketPillRoot.eventMode = 'static';
     this.ticketPillRoot.cursor = 'pointer';
@@ -426,7 +460,6 @@ export class GachaScene implements Scene {
     });
     this.headerRoot.addChild(this.ticketPillRoot);
 
-    // GM 仅在开发者工具可见，放在右侧胶囊下方绝不与金币重叠！
     if (isWxDevtoolsSimulator() || PublishHub.isGmAllowed()) {
       const gmBtn = new PIXI.Container();
       const gw = 104;
@@ -462,7 +495,6 @@ export class GachaScene implements Scene {
       this.headerRoot.addChild(this.gmButtonRoot);
     }
 
-    // 居中绘本主标题「鲜果扭蛋工坊」
     const titleY = barY + (isCompact ? 62 : 76);
     const title = new PIXI.Text('鲜果扭蛋工坊', {
       fontFamily: STORYBOOK_FONT_FAMILY,
@@ -483,7 +515,6 @@ export class GachaScene implements Scene {
     title.position.set(W / 2, titleY);
     this.headerRoot.addChild(title);
 
-    // 标题下方「果坊星级 × 藏品 × 星光果徽」互动胶囊
     this.shopStarPillRoot.position.set(W / 2, titleY + (isCompact ? 42 : 48));
     this.shopStarPillRoot.eventMode = 'static';
     this.shopStarPillRoot.cursor = 'pointer';
@@ -501,7 +532,6 @@ export class GachaScene implements Scene {
     const H = Game.logicHeight;
     const isCompact = H < 1420;
 
-    // 背景 cover 全出血铺满（兼容 19.5:9 与 9:16，零两侧白边！）
     const bgTex = TextureCache.get(GACHA_BG_V2_KEY);
     if (bgTex && bgTex.width > 2) {
       this.bgSprite.texture = bgTex;
@@ -519,7 +549,6 @@ export class GachaScene implements Scene {
       this.backButtonSprite.scale.set(54 / Math.max(backTex.width, backTex.height));
     }
 
-    // 居中鲜果扭蛋机主体（放大饱满坐实台面）+ 独立黄铜摇杆精准挂接
     const mTex = TextureCache.get(GACHA_MACHINE_V2_KEY);
     if (mTex && mTex.width > 2) {
       this.machineSprite.texture = mTex;
@@ -529,6 +558,22 @@ export class GachaScene implements Scene {
       this.machineSprite.scale.set(sc);
       this.machineDispW = mTex.width * sc;
       this.machineDispH = mTex.height * sc;
+
+      const trimTex = TextureCache.get(GACHA_MACHINE_FRONT_V3_KEY);
+      if (trimTex && trimTex.width > 2) {
+        this.machineFrontTrimSprite.texture = trimTex;
+        this.machineFrontTrimSprite.scale.set(sc);
+      }
+
+      // 更新玻璃球舱精准椭圆遮罩并初始化 22 颗物理彩蛋
+      const domeCy = this.machineDispH * DOME_CENTER_DY;
+      const domeRx = this.machineDispW * DOME_RX_RATIO;
+      const domeRy = this.machineDispH * DOME_RY_RATIO;
+      this.domeMask.clear();
+      this.domeMask.beginFill(0xffffff, 1);
+      this.domeMask.drawEllipse(0, domeCy, domeRx, domeRy);
+      this.domeMask.endFill();
+      this.initDomeBallsIfNeeded(domeCy, domeRx, domeRy);
     }
 
     const lTex = TextureCache.get(GACHA_LEVER_V2_KEY);
@@ -546,6 +591,178 @@ export class GachaScene implements Scene {
     }
 
     this.coinBar.refreshIcon();
+  }
+
+  /** 在空玻璃球舱中装入 22 颗缤纷鲜果扭蛋球（实景重力堆叠 + 拉杆时剧烈翻滚碰撞！） */
+  private initDomeBallsIfNeeded(domeCy: number, domeRx: number, domeRy: number): void {
+    const texR = TextureCache.get(GACHA_CAPSULE_R_ICON_KEY);
+    const texSR = TextureCache.get(GACHA_CAPSULE_SR_ICON_KEY);
+    const texSSR = TextureCache.get(GACHA_CAPSULE_SSR_ICON_KEY);
+    if (!texR || !texSR || !texSSR) return;
+    if (this.domeBalls.length > 0) return;
+
+    // 缤纷果色变体（用 R/SR/SSR 三枚精致原球 + 清透糖果色微调，色彩丰富饱满）
+    const styles: Array<{ tex: PIXI.Texture; tint: number; sizeMul: number }> = [
+      { tex: texR, tint: 0xffffff, sizeMul: 1.0 },
+      { tex: texSR, tint: 0xffffff, sizeMul: 1.02 },
+      { tex: texSSR, tint: 0xffffff, sizeMul: 1.04 },
+      { tex: texR, tint: 0xffb8c6, sizeMul: 0.96 }, // 草莓粉
+      { tex: texR, tint: 0x99e0ff, sizeMul: 0.98 }, // 蓝莓天蓝
+      { tex: texR, tint: 0xffe48a, sizeMul: 0.97 }, // 芒果暖黄
+      { tex: texSR, tint: 0xffd0ea, sizeMul: 0.96 }, // 蜜桃粉紫
+    ];
+
+    const baseR = Math.max(16, Math.round(this.machineDispW * 0.077));
+    for (let i = 0; i < DOME_BALL_COUNT; i += 1) {
+      const st = styles[i % styles.length]!;
+      const sp = new PIXI.Sprite(st.tex);
+      sp.anchor.set(0.5);
+      sp.tint = st.tint;
+      const radius = baseR * st.sizeMul;
+      const diameter = radius * 2.12;
+      sp.scale.set(diameter / Math.max(st.tex.width, st.tex.height));
+
+      // 错落排在球舱中下半部自然重力成堆（上方留出通透玻璃空气隙，翻滚时一飞冲天！）
+      const row = Math.floor(i / 5);
+      const col = i % 5;
+      const spreadX = (col - 2) * radius * 1.5 + (row % 2 === 0 ? -radius * 0.32 : radius * 0.32);
+      const x = Math.max(-domeRx * 0.72, Math.min(domeRx * 0.72, spreadX));
+      const y = domeCy + domeRy * 0.68 - row * radius * 1.05;
+      const angle = ((i * 53) % 360) * (Math.PI / 180) - Math.PI;
+
+      sp.position.set(x, y);
+      sp.rotation = angle * 0.35;
+      this.domeBallsLayer.addChild(sp);
+
+      this.domeBalls.push({
+        sprite: sp,
+        x,
+        y,
+        vx: 0,
+        vy: 0,
+        radius,
+        angle: sp.rotation,
+        omega: 0,
+      });
+    }
+    // 预热 32 步让球体在首帧就呈现紧密真实的重力堆叠
+    for (let step = 0; step < 32; step += 1) {
+      this.stepDomeBallPhysics(0.016, 0);
+    }
+  }
+
+  /** 给球舱内全部 22 颗彩蛋施加一次猛烈翻滚涡流冲量 */
+  private kickDomeBallsTumbler(strength: number): void {
+    const domeCy = this.machineDispH * DOME_CENTER_DY;
+    this.domeChurnSwirlDir = -this.domeChurnSwirlDir;
+    for (const ball of this.domeBalls) {
+      const dx = ball.x;
+      const dy = ball.y - domeCy;
+      const len = Math.max(12, Math.hypot(dx, dy));
+      // 切向涡流 + 向上喷涌 + 随机扰动
+      const tx = (-dy / len) * this.domeChurnSwirlDir;
+      const ty = (dx / len) * this.domeChurnSwirlDir;
+      ball.vx += tx * strength * 460 + (Math.random() - 0.5) * strength * 360;
+      ball.vy += ty * strength * 340 - (300 + Math.random() * 320) * strength;
+      ball.omega += (Math.random() - 0.5) * 16 * strength;
+    }
+  }
+
+  private stepDomeBallPhysics(dt: number, churnPower: number): void {
+    if (this.domeBalls.length === 0) return;
+    const domeCy = this.machineDispH * DOME_CENTER_DY;
+    const domeRx = this.machineDispW * DOME_RX_RATIO;
+    const domeRy = this.machineDispH * DOME_RY_RATIO;
+    const gravity = churnPower > 0.15 ? 460 : 1180;
+    const damp = churnPower > 0.15 ? 0.992 : 0.92;
+
+    for (const b of this.domeBalls) {
+      b.vy += gravity * dt;
+      if (churnPower > 0.05) {
+        // 持续旋转搅拌力场 + 底部中央上顶喷流，让所有彩蛋满舱翻飞！
+        const dx = b.x;
+        const dy = b.y - domeCy;
+        const dist = Math.max(10, Math.hypot(dx, dy));
+        const swirl = 760 * churnPower * this.domeChurnSwirlDir;
+        b.vx += (-dy / dist) * swirl * dt;
+        b.vy += (dx / dist) * swirl * 0.75 * dt;
+        if (b.y > domeCy + domeRy * 0.25 && Math.abs(b.x) < domeRx * 0.45) {
+          b.vy -= 1350 * churnPower * dt;
+          b.vx += (Math.random() - 0.5) * 480 * churnPower * dt;
+        }
+      }
+
+      b.vx *= damp;
+      b.vy *= damp;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.angle += b.omega * dt;
+      b.omega *= churnPower > 0.1 ? 0.985 : 0.92;
+
+      // 椭圆球舱内壁约束与弹性反弹
+      const effRx = Math.max(20, domeRx - b.radius * 0.92);
+      const effRy = Math.max(20, domeRy - b.radius * 0.92);
+      const nx = b.x / effRx;
+      const ny = (b.y - domeCy) / effRy;
+      const ellSq = nx * nx + ny * ny;
+      if (ellSq > 1) {
+        const ell = Math.sqrt(ellSq);
+        b.x = (nx / ell) * effRx;
+        b.y = domeCy + (ny / ell) * effRy;
+        // 沿法向反射速度
+        const gx = nx / effRx;
+        const gy = ny / effRy;
+        const gLen = Math.max(0.0001, Math.hypot(gx, gy));
+        const unx = gx / gLen;
+        const uny = gy / gLen;
+        const vn = b.vx * unx + b.vy * uny;
+        if (vn > 0) {
+          const bounce = churnPower > 0.1 ? 0.72 : 0.32;
+          b.vx -= (1 + bounce) * vn * unx;
+          b.vy -= (1 + bounce) * vn * uny;
+          b.omega += (b.vx * -uny + b.vy * unx) * 0.015;
+        }
+      }
+    }
+
+    // 球与球之间弹性分离碰撞（22 颗仅 231 对，微秒级零 GC）
+    const n = this.domeBalls.length;
+    for (let i = 0; i < n; i += 1) {
+      const a = this.domeBalls[i]!;
+      for (let j = i + 1; j < n; j += 1) {
+        const b = this.domeBalls[j]!;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minDist = (a.radius + b.radius) * 0.92;
+        const dSq = dx * dx + dy * dy;
+        if (dSq >= minDist * minDist || dSq < 0.0001) continue;
+        const dist = Math.sqrt(dSq);
+        const overlap = (minDist - dist) * 0.5;
+        const ux = dx / dist;
+        const uy = dy / dist;
+        a.x -= ux * overlap;
+        a.y -= uy * overlap;
+        b.x += ux * overlap;
+        b.y += uy * overlap;
+
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const vn = rvx * ux + rvy * uy;
+        if (vn < 0) {
+          const imp = -(1 + (churnPower > 0.1 ? 0.65 : 0.25)) * vn * 0.5;
+          a.vx -= imp * ux;
+          a.vy -= imp * uy;
+          b.vx += imp * ux;
+          b.vy += imp * uy;
+        }
+      }
+    }
+
+    // 同步渲染节点
+    for (const b of this.domeBalls) {
+      b.sprite.position.set(b.x, b.y);
+      b.sprite.rotation = b.angle;
+    }
   }
 
   private refreshAllUi(): void {
@@ -649,7 +866,7 @@ export class GachaScene implements Scene {
     const text = new PIXI.Text(
       remain === 1
         ? '★ 下一发必出传说金蛋 SSR！ ★'
-        : `再抽 ${remain} 次必出传说金蛋 · 4玩法道具全通用`,
+        : `再抽 ${remain} 次必出传说金蛋`,
       {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: 18,
@@ -671,10 +888,8 @@ export class GachaScene implements Scene {
     const isCompact = Game.logicHeight < 1420;
     const btnH = isCompact ? 76 : 84;
 
-    // 左：单抽 50 金币（亮蓝立体胶囊）
-    const singleW = 266;
     const singleBtn = this.createPullActionButton({
-      width: singleW,
+      width: 266,
       height: btnH,
       title: '抽 1 次',
       cost: GACHA_PULL_COST,
@@ -685,10 +900,8 @@ export class GachaScene implements Scene {
     singleBtn.position.set(-184, 0);
     this.buttonsRoot.addChild(singleBtn);
 
-    // 右：十连抽 450 金币（流金橙主焦点大钮 + 9折必出金蛋丝带标）
-    const tenW = 356;
     const tenBtn = this.createPullActionButton({
-      width: tenW,
+      width: 356,
       height: btnH + 4,
       title: '十连抽',
       cost: GACHA_TEN_PULL_COST,
@@ -822,7 +1035,6 @@ export class GachaScene implements Scene {
     bg.endFill();
     this.previewDockRoot.addChild(bg);
 
-    // 左侧 4 个当期精选图标：万能券 + 鎏金皇冠 + 皇冠鎏金碗 + 鎏金烈阳刀光
     const featured: Array<{ kind: 'ticket' | 'cosmetic'; cosmeticId?: string; label: string }> = [
       { kind: 'ticket', label: '万能券' },
       { kind: 'cosmetic', cosmeticId: 'cos_bear_fruit_crown', label: '小熊皇冠' },
@@ -836,26 +1048,23 @@ export class GachaScene implements Scene {
       const cell = new PIXI.Container();
       cell.position.set(cx, 0);
 
-      const chip = new PIXI.Graphics();
-      chip.beginFill(idx === 0 ? 0xe8f6ff : 0xfff0cc, 1);
-      chip.lineStyle(2, idx === 0 ? 0x4ca3e0 : 0xe0a23b, 0.85);
-      chip.drawRoundedRect(-32, -36, 64, 56, 14);
-      chip.endFill();
-      cell.addChild(chip);
+      const aura = createSoftWarmAuraSprite(72, idx === 0 ? 0x7acbff : 0xffd75e, 0.55);
+      aura.position.set(0, -8);
+      cell.addChild(aura);
 
       if (f.kind === 'ticket') {
         const tex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY);
         if (tex) {
           const sp = new PIXI.Sprite(tex);
           sp.anchor.set(0.5);
-          sp.scale.set(50 / Math.max(tex.width, tex.height));
+          sp.scale.set(52 / Math.max(tex.width, tex.height));
           sp.position.set(0, -8);
           cell.addChild(sp);
         }
       } else if (f.cosmeticId) {
         const def = COSMETIC_CATALOG.find((c) => c.id === f.cosmeticId);
         if (def) {
-          const ic = this.createCosmeticThumbNode(def, 48);
+          const ic = this.createCosmeticThumbNode(def, 52);
           ic.position.set(0, -8);
           cell.addChild(ic);
         }
@@ -874,7 +1083,6 @@ export class GachaScene implements Scene {
       this.previewDockRoot.addChild(cell);
     });
 
-    // 右侧醒目「图鉴与兑换亭」入口按钮
     const exBtnW = 190;
     const exBtnH = dockH - 22;
     const exBtn = new PIXI.Container();
@@ -938,41 +1146,35 @@ export class GachaScene implements Scene {
     this.previewDockRoot.addChild(exBtn);
   }
 
-  // ==================== 五幕扭蛋仪式（单抽 & 十连） ====================
+  // ==================== 五幕真物理翻滚 + 掉落爆蛋 + 全屏星幕手绘卡演出 ====================
 
   private triggerSinglePull(): void {
     const res: GachaPullResult = pullGachaOnce();
     if (!res.ok || !res.drop) {
-      this.showToast(`金币不足，单抽需要 ${GACHA_PULL_COST} 金币（4个玩法均可赚金币）`);
+      this.showToast(`金币不足，单抽需要 ${GACHA_PULL_COST} 金币`);
       return;
     }
-    this.coinBar.refresh();
-    this.refreshTicketPill();
-    this.refreshShopStarPill();
-    this.refreshPityBar();
-    this.refreshButtons();
-    this.refreshPreviewDock();
-    this.playFiveActCeremony([res.drop], false);
+    this.refreshAllUi();
+    this.playDramaticDropCeremony([res.drop], false);
   }
 
   private triggerTenPull(): void {
     const res: GachaBatchPullResult = pullGachaTen();
     if (!res.ok || res.drops.length === 0) {
-      this.showToast(`金币不足，十连特惠需要 ${GACHA_TEN_PULL_COST} 金币`);
+      this.showToast(`金币不足，十连需要 ${GACHA_TEN_PULL_COST} 金币`);
       return;
     }
-    this.coinBar.refresh();
-    this.refreshTicketPill();
-    this.refreshShopStarPill();
-    this.refreshPityBar();
-    this.refreshButtons();
-    this.refreshPreviewDock();
-    this.playFiveActCeremony(res.drops, true);
+    this.refreshAllUi();
+    this.playDramaticDropCeremony(res.drops, true);
   }
 
-  private playFiveActCeremony(drops: readonly GachaResolvedDrop[], isTenPull: boolean): void {
+  /**
+   * Act I（球舱 22 颗彩蛋狂暴翻滚）→ Act II（出蛋口物理连发掉落 + 弹跳飞阵）→ Act III/IV/V（手绘雕花品阶卡星幕爆开）
+   */
+  private playDramaticDropCeremony(drops: readonly GachaResolvedDrop[], isTenPull: boolean): void {
     this.clearCeremony();
     this.ceremonyActive = true;
+    this.gmButtonRoot.visible = false;
     const W = Game.logicWidth;
     const H = Game.logicHeight;
     const highest: GachaRarity = drops.some((d) => d.rarity === 'SSR')
@@ -982,405 +1184,409 @@ export class GachaScene implements Scene {
         : 'R';
     const hasFakeOut = drops.some((d) => d.fakeOut);
 
-    // 拦截背景点击，右上角提供常驻「跳过」按钮直达 Act V 结算屏
-    const blocker = createFullBleedDim(0.18);
-    blocker.eventMode = 'static';
-    this.ceremonyLayer.addChild(blocker);
+    const dim = createFullBleedDim(0.0);
+    dim.eventMode = 'static';
+    this.ceremonyLayer.addChild(dim);
 
-    const fxRoot = new PIXI.Container();
-    this.ceremonyLayer.addChild(fxRoot);
+    const dropFxLayer = new PIXI.Container();
+    this.ceremonyLayer.addChild(dropFxLayer);
 
     const skipBtn = this.createSkipButton(() => {
       this.skipCeremonyHandler?.();
     });
-    skipBtn.position.set(W - 86, gameTopBarY() + 58);
+    skipBtn.position.set(W - 86, gameTopBarY() + 68);
     this.ceremonyLayer.addChild(skipBtn);
 
-    let finished = false;
-    let elapsed = 0;
-    let act2Started = false;
-    let fakeoutFlipped = false;
-    let act3Started = false;
+    const chuteX = this.machineStageRoot.x;
+    const chuteY = this.machineStageRoot.y + this.machineDispH * MACHINE_CHUTE_DY;
+    const counterY = this.machineStageRoot.y + this.machineDispH * 0.46;
 
-    const chuteWorldX = this.machineStageRoot.x;
-    const chuteWorldY = this.machineStageRoot.y + this.machineDispH * MACHINE_CHUTE_DY;
+    // 启动球舱内 22 颗彩蛋狂暴翻滚！
+    this.domeChurnPower = isTenPull ? 1.25 : 0.95;
+    this.kickDomeBallsTumbler(isTenPull ? 1.35 : 1.0);
+    Haptics.medium();
+    AudioManager.playButtonSound();
 
-    // 预告主胶囊
-    const heroCap = new PIXI.Sprite(this.getCapsuleTexture(hasFakeOut ? 'SR' : highest));
-    heroCap.anchor.set(0.5);
-    heroCap.position.set(chuteWorldX, chuteWorldY);
-    heroCap.scale.set(0.01);
-    heroCap.visible = false;
+    // 准备从出蛋口逐颗掉落的真实彩蛋节点（单抽 1 颗、十连 10 颗连发！）
+    interface FallingEgg {
+      readonly drop: GachaResolvedDrop;
+      readonly node: PIXI.Sprite;
+      readonly glow: PIXI.Sprite;
+      readonly targetX: number;
+      readonly targetY: number;
+      readonly delay: number;
+      launched: boolean;
+      landed: boolean;
+      elapsed: number;
+    }
 
-    const fakeoutBanner = new PIXI.Text('★ 传说逆袭 · 紫变金！ ★', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 34,
-      fill: 0xffe44d,
-      fontWeight: '900',
-      stroke: 0x732605,
-      strokeThickness: 7,
-      lineJoin: 'round',
+    const targets = this.computeStageCardPositions(isTenPull);
+    const eggs: FallingEgg[] = drops.map((drop, idx) => {
+      const showRarity: GachaRarity = drop.fakeOut ? 'SR' : drop.rarity;
+      const sp = new PIXI.Sprite(this.getCapsuleTexture(showRarity));
+      sp.anchor.set(0.5);
+      sp.position.set(chuteX, chuteY);
+      sp.scale.set(0.01);
+      sp.visible = false;
+
+      const glow = createSoftWarmAuraSprite(isTenPull ? 118 : 220, RARITY_THEMES[showRarity].glow, 0.72);
+      glow.blendMode = PIXI.BLEND_MODES.ADD;
+      glow.position.set(chuteX, chuteY);
+      glow.visible = false;
+
+      dropFxLayer.addChild(glow, sp);
+      return {
+        drop,
+        node: sp,
+        glow,
+        targetX: targets[idx]?.x ?? W / 2,
+        targetY: targets[idx]?.y ?? Math.round(H * 0.48),
+        delay: isTenPull ? idx * 0.065 : 0,
+        launched: false,
+        landed: false,
+        elapsed: 0,
+      };
     });
-    fakeoutBanner.anchor.set(0.5);
-    fakeoutBanner.resolution = 2;
-    fakeoutBanner.position.set(W / 2, Math.round(H * 0.28));
-    fakeoutBanner.visible = false;
 
     const flash = new PIXI.Graphics();
-    flash.beginFill(0xfff9d6, 1);
+    flash.beginFill(0xfff8d2, 1);
     flash.drawRect(-200, 0, W + 400, H);
     flash.endFill();
     flash.alpha = 0;
 
-    fxRoot.addChild(heroCap, fakeoutBanner, flash);
+    const fakeoutBanner = new PIXI.Text('★ 传说逆袭 · 紫变金！ ★', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 38,
+      fill: 0xffe44d,
+      fontWeight: '900',
+      stroke: 0x6b2204,
+      strokeThickness: 8,
+      lineJoin: 'round',
+    });
+    fakeoutBanner.anchor.set(0.5);
+    fakeoutBanner.resolution = 2;
+    fakeoutBanner.position.set(W / 2, Math.round(H * 0.24));
+    fakeoutBanner.visible = false;
 
-    const finishToSummary = (): void => {
-      if (finished) return;
-      finished = true;
+    dropFxLayer.addChild(fakeoutBanner, flash);
+
+    let done = false;
+    let t = 0;
+    let secondKickDone = false;
+    let fakeoutTriggered = false;
+
+    const act1Dur = 0.72; // 摇杆下压 + 球舱 22 颗彩蛋激烈翻滚！
+    const eggFlightDur = isTenPull ? 0.56 : 0.62;
+    const act2End = act1Dur + (isTenPull ? 0.65 + eggFlightDur : eggFlightDur);
+    const suspenseDur = hasFakeOut ? 0.78 : 0.28;
+    const totalDur = act2End + suspenseDur;
+
+    const finishToReveal = (instantAll: boolean): void => {
+      if (done) return;
+      done = true;
       this.removeTransientTicker(tick);
+      this.domeChurnPower = 0;
       this.resetMachineTransform();
-      this.showNewCosmeticSpotlightsThenSummary(drops, isTenPull);
+      if (instantAll) {
+        this.showStarryCardStage(drops, isTenPull, true);
+      } else {
+        this.showNewCosmeticSpotlightsThenStage(drops, isTenPull);
+      }
     };
-    this.skipCeremonyHandler = finishToSummary;
-
-    Haptics.light();
-    AudioManager.playButtonSound();
-
-    const act1End = 0.52;
-    const act2End = hasFakeOut ? 1.38 : 0.96;
-    const act3End = act2End + 0.44;
+    this.skipCeremonyHandler = () => finishToReveal(true);
 
     const tick = (dt: number): void => {
-      if (finished) return;
-      elapsed += dt;
+      if (done) return;
+      t += dt;
 
-      // Act I: 黄铜摇杆下压蓄力 + 机身蓄力震颤 + 光环加速
-      if (elapsed <= act1End) {
-        const p = elapsed / act1End;
-        const crank = p < 0.65 ? Math.sin((p / 0.65) * Math.PI * 0.5) : 1 - ((p - 0.65) / 0.35) * 0.8;
-        this.leverSprite.rotation = this.leverBaseRotation + crank * 1.18;
-        const shake = 2 + p * 8;
+      // Act I: 摇杆旋转下压 + 机身震颤 + 球舱内 22 颗彩蛋猛烈翻滚碰撞！
+      if (t <= act1Dur) {
+        const p = t / act1Dur;
+        const crank = p < 0.55 ? Math.sin((p / 0.55) * Math.PI * 0.5) : 1 - ((p - 0.55) / 0.45) * 0.85;
+        this.leverSprite.rotation = this.leverBaseRotation + crank * 1.24;
+        const shake = 2 + Math.sin(p * Math.PI) * 9;
         this.machineBodyRoot.position.set(
-          Math.sin(elapsed * 58) * shake,
-          Math.cos(elapsed * 46) * shake * 0.4,
+          Math.sin(t * 62) * shake,
+          Math.cos(t * 48) * shake * 0.4,
         );
-        const sq = 1 + Math.sin(p * Math.PI) * 0.06;
+        const sq = 1 + Math.sin(p * Math.PI) * 0.055;
         this.machineBodyRoot.scale.set(sq, 1 / sq);
-        this.bgRays.rotation += dt * 2.4;
-        blocker.alpha = 0.18 + p * 0.42;
-        return;
-      }
-
-      // Act II: 出蛋口喷射品阶光束 + 蛋体弹出（含 SSR 紫变金假动作反转！）
-      if (!act2Started) {
-        act2Started = true;
-        this.resetMachineTransform();
-        heroCap.visible = true;
-        Haptics.medium();
-        AudioManager.playOrderCompleteSound();
-        this.drawChuteGlow(hasFakeOut ? 'SR' : highest, 1);
-      }
-
-      if (elapsed <= act2End) {
-        const t2 = (elapsed - act1End) / (act2End - act1End);
-        const targetY = Math.round(H * 0.47);
-        const popT = Math.min(1, t2 / 0.45);
-        const ease = 1 - Math.pow(1 - popT, 3);
-        heroCap.x = chuteWorldX + (W / 2 - chuteWorldX) * ease;
-        heroCap.y = chuteWorldY + (targetY - chuteWorldY) * ease - Math.sin(popT * Math.PI) * 110;
-        const targetSc = 1.05;
-        heroCap.scale.set(0.25 + (targetSc - 0.25) * ease);
-
-        if (hasFakeOut && t2 >= 0.48) {
-          if (t2 < 0.60) {
-            // 剧烈抖动蓄势 + 65ms 凝固反转
-            heroCap.rotation = Math.sin(elapsed * 75) * 0.24;
-            heroCap.scale.set(1.08 + Math.sin(elapsed * 60) * 0.08);
-          } else if (!fakeoutFlipped) {
-            fakeoutFlipped = true;
-            heroCap.texture = this.getCapsuleTexture('SSR');
-            heroCap.rotation = 0;
-            this.drawChuteGlow('SSR', 1);
-            fakeoutBanner.visible = true;
-            flash.alpha = 0.88;
-            Haptics.heavy();
-            AudioManager.playBadgeUnlockSound();
-            this.spawnConfettiBurst(fxRoot, W / 2, targetY, 0xffd84a, 24);
-          } else {
-            flash.alpha = Math.max(0, flash.alpha - dt * 3.2);
-            heroCap.scale.set(1.22 + Math.sin((t2 - 0.6) * 20) * 0.06);
-          }
-        } else {
-          heroCap.rotation = Math.sin(elapsed * 22) * 0.14;
+        this.bgRays.rotation += dt * 3.0;
+        if (!secondKickDone && p > 0.38) {
+          secondKickDone = true;
+          this.kickDomeBallsTumbler(isTenPull ? 1.4 : 1.0);
+          Haptics.medium();
         }
-        this.bgRays.rotation += dt * 3.8;
         return;
       }
 
-      // Act III: 破壳爆发彩带闪光 → 进入 Act IV/V
-      if (!act3Started) {
-        act3Started = true;
+      // Act II: 彩蛋从出蛋口物理掉出、在木桌弹跳一下后优雅弧线飞向星光阵位！
+      this.domeChurnPower = Math.max(0, this.domeChurnPower - dt * 1.4);
+      this.resetMachineTransform();
+      const t2 = t - act1Dur;
+      dim.alpha = Math.min(0.84, (t2 / 0.45) * 0.84);
+      this.bgRays.rotation += dt * 3.4;
+
+      for (const egg of eggs) {
+        if (t2 < egg.delay) continue;
+        if (!egg.launched) {
+          egg.launched = true;
+          egg.node.visible = true;
+          egg.glow.visible = true;
+          this.drawChuteGlow(egg.drop.fakeOut ? 'SR' : egg.drop.rarity, 1);
+          Haptics.light();
+          AudioManager.playOrderCompleteSound();
+          this.spawnConfettiBurst(dropFxLayer, chuteX, chuteY + 12, RARITY_THEMES[egg.drop.rarity].glow, isTenPull ? 5 : 14);
+        }
+        egg.elapsed += dt;
+        const u = Math.min(1, egg.elapsed / eggFlightDur);
+        if (u < 0.28) {
+          // 阶段 A：从出蛋口重力掉到胡桃木台面并弹起（真实掉落感！）
+          const d = u / 0.28;
+          const dropY = chuteY + (counterY - chuteY) * (d * d);
+          const sc = (isTenPull ? 0.56 : 0.92) * (0.38 + 0.62 * d);
+          egg.node.position.set(chuteX + (egg.targetX - chuteX) * 0.08 * d, dropY);
+          egg.glow.position.copyFrom(egg.node.position);
+          egg.node.scale.set(sc * (1 + d * 0.12), sc * (1 - d * 0.1));
+          egg.node.rotation = d * 1.6;
+        } else {
+          // 阶段 B：触台面后弹跳腾空，拖着星芒弧线落向舞台卡位！
+          const f = (u - 0.28) / 0.72;
+          const ease = 1 - Math.pow(1 - f, 3);
+          const sx = chuteX + (egg.targetX - chuteX) * 0.08;
+          const sy = counterY;
+          const x = sx + (egg.targetX - sx) * ease;
+          const y = sy + (egg.targetY - sy) * ease - Math.sin(f * Math.PI) * (isTenPull ? 130 : 160);
+          const finalSc = isTenPull ? 0.64 : 1.18;
+          egg.node.position.set(x, y);
+          egg.glow.position.set(x, y);
+          egg.node.scale.set(finalSc * (0.85 + 0.15 * ease));
+          egg.node.rotation = (1 - ease) * 3.8 + Math.sin(t * 18) * 0.12;
+        }
+        if (u >= 1 && !egg.landed) {
+          egg.landed = true;
+          egg.node.rotation = 0;
+          this.spawnConfettiBurst(dropFxLayer, egg.targetX, egg.targetY, RARITY_THEMES[egg.drop.rarity].glow, isTenPull ? 6 : 16);
+        }
+      }
+
+      // Act II.5: 全部彩蛋落阵后抖动蓄力 + 传说金蛋「紫变金」惊喜雷闪反转！
+      if (t >= act2End) {
         this.chuteGlow.clear();
-        flash.alpha = 0.92;
-        heroCap.visible = false;
-        fakeoutBanner.visible = false;
+        const su = (t - act2End) / suspenseDur;
+        for (const egg of eggs) {
+          egg.node.rotation = Math.sin(t * 54) * (0.14 + su * 0.14);
+          const baseSc = isTenPull ? 0.64 : 1.18;
+          egg.node.scale.set(baseSc * (1 + Math.sin(su * Math.PI) * 0.12));
+        }
+
+        if (hasFakeOut && su >= 0.42 && !fakeoutTriggered) {
+          fakeoutTriggered = true;
+          fakeoutBanner.visible = true;
+          flash.alpha = 0.88;
+          Haptics.heavy();
+          AudioManager.playBadgeUnlockSound();
+          for (const egg of eggs) {
+            if (egg.drop.fakeOut) {
+              egg.node.texture = this.getCapsuleTexture('SSR');
+              egg.glow.tint = RARITY_THEMES.SSR.glow;
+              this.spawnConfettiBurst(dropFxLayer, egg.targetX, egg.targetY, 0xffd84a, 28);
+            }
+          }
+        }
+        flash.alpha = Math.max(0, flash.alpha - dt * 2.8);
+      }
+
+      if (t >= totalDur) {
         Haptics.heavy();
         AudioManager.playGachaRewardRevealSound();
-        this.spawnConfettiBurst(fxRoot, W / 2, Math.round(H * 0.47), RARITY_THEMES[highest].glow, isTenPull ? 36 : 22);
-      }
-
-      const t3 = (elapsed - act2End) / (act3End - act2End);
-      flash.alpha = Math.max(0, 0.92 * (1 - t3 * 1.4));
-      if (elapsed >= act3End) {
-        finishToSummary();
+        finishToReveal(false);
       }
     };
 
     this.addTransientTicker(tick);
   }
 
-  private showNewCosmeticSpotlightsThenSummary(
+  private computeStageCardPositions(isTenPull: boolean): Array<{ x: number; y: number }> {
+    const W = Game.logicWidth;
+    const H = Game.logicHeight;
+    const isCompact = H < 1420;
+    if (!isTenPull) {
+      return [{ x: W / 2, y: Math.round(H * 0.48) }];
+    }
+    const cardW = 134;
+    const cardH = isCompact ? 196 : 216;
+    const gapX = 12;
+    const gapY = isCompact ? 20 : 28;
+    const totalW = 5 * cardW + 4 * gapX;
+    const startX = W / 2 - totalW / 2 + cardW / 2;
+    const row0Y = Math.round(H * (isCompact ? 0.37 : 0.39));
+    const list: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 10; i += 1) {
+      const r = Math.floor(i / 5);
+      const c = i % 5;
+      list.push({
+        x: startX + c * (cardW + gapX),
+        y: row0Y + r * (cardH + gapY),
+      });
+    }
+    return list;
+  }
+
+  private showNewCosmeticSpotlightsThenStage(
     drops: readonly GachaResolvedDrop[],
     isTenPull: boolean,
   ): void {
-    // 筛选首次解锁的新藏品（十连最多特写 2 件防冗余）
     const newDrops = drops.filter((d) => d.cosmetic && d.cosmeticGrant?.isNew).slice(0, 2);
-    const showNextSpotlight = (idx: number): void => {
+    const nextSpotlight = (idx: number): void => {
       if (idx >= newDrops.length) {
-        this.showSummaryResultOverlay(drops, isTenPull);
+        this.showStarryCardStage(drops, isTenPull, false);
         return;
       }
-      this.showCosmeticSpotlight(newDrops[idx]!, () => showNextSpotlight(idx + 1));
+      this.showCosmeticSpotlight(newDrops[idx]!, () => nextSpotlight(idx + 1));
     };
-    showNextSpotlight(0);
+    nextSpotlight(0);
   }
 
-  /** Act IV: 新解锁跨玩法藏品全屏聚光大特写（支持当场一键「立即穿戴」！） */
-  private showCosmeticSpotlight(drop: GachaResolvedDrop, onContinue: () => void): void {
-    this.clearCeremony();
-    const cos = drop.cosmetic!;
-    const theme = RARITY_THEMES[cos.rarity];
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-
-    const dim = createFullBleedDim(0.84);
-    dim.eventMode = 'static';
-    this.ceremonyLayer.addChild(dim);
-
-    const stage = new PIXI.Container();
-    stage.position.set(W / 2, Math.round(H * 0.48));
-    this.ceremonyLayer.addChild(stage);
-
-    const rays = new PIXI.Container();
-    const rg = new PIXI.Graphics();
-    for (let i = 0; i < 18; i += 1) {
-      const a0 = (i / 18) * Math.PI * 2;
-      const a1 = a0 + 0.09;
-      rg.beginFill(theme.glow, 0.13);
-      rg.moveTo(0, 0);
-      rg.lineTo(Math.cos(a0) * 460, Math.sin(a0) * 460);
-      rg.lineTo(Math.cos(a1) * 460, Math.sin(a1) * 460);
-      rg.closePath();
-      rg.endFill();
-    }
-    rays.addChild(rg);
-    stage.addChild(rays);
-
-    const aura = createSoftWarmAuraSprite(440, theme.glow, 0.82);
-    aura.blendMode = PIXI.BLEND_MODES.ADD;
-    stage.addChild(aura);
-
-    // 顶部品阶金匾
-    const banner = new PIXI.Text(`★ 新解锁 · ${theme.label} ★`, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 36,
-      fill: cos.rarity === 'SSR' ? 0xffe454 : 0xe4b8ff,
-      fontWeight: '900',
-      stroke: 0x3b1808,
-      strokeThickness: 7,
-      lineJoin: 'round',
-    });
-    banner.anchor.set(0.5);
-    banner.resolution = 2;
-    banner.position.set(0, -252);
-    stage.addChild(banner);
-
-    // 超大藏品展示图
-    const thumb = this.createCosmeticThumbNode(cos, 224);
-    thumb.position.set(0, -48);
-    stage.addChild(thumb);
-
-    // 名称 + 玩法标签 + 说明
-    const nameTxt = new PIXI.Text(cos.name, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 38,
-      fill: 0xffffff,
-      fontWeight: '900',
-      stroke: 0x451e08,
-      strokeThickness: 7,
-    });
-    nameTxt.anchor.set(0.5);
-    nameTxt.resolution = 2;
-    nameTxt.position.set(0, 108);
-    stage.addChild(nameTxt);
-
-    const modeBadge = new PIXI.Text(`【${cos.modeLabel} 专属装扮】 · ${cos.desc}`, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
-      fill: 0xfff3cc,
-      fontWeight: '800',
-      align: 'center',
-      wordWrap: true,
-      wordWrapWidth: 540,
-    });
-    modeBadge.anchor.set(0.5);
-    modeBadge.resolution = 2;
-    modeBadge.position.set(0, 160);
-    stage.addChild(modeBadge);
-
-    // 双按钮：立即穿戴 + 继续
-    let equippedNow = this.isCosmeticEquipped(cos);
-    const equipBtn = createStorybookCtaPill(
-      equippedNow ? '已穿戴 ✓' : '立即穿戴',
-      248,
-      74,
-      'green',
-      () => {
-        AudioManager.playButtonSound();
-        if (!equippedNow) {
-          this.toggleCosmeticEquip(cos);
-          equippedNow = true;
-          this.showToast(`已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`);
-          onContinue();
-        }
-      },
-      { fontSize: 26 },
-    );
-    equipBtn.position.set(-140, 260);
-
-    const contBtn = createStorybookCtaPill(
-      '继续',
-      220,
-      74,
-      'orange',
-      () => {
-        AudioManager.playButtonSound();
-        onContinue();
-      },
-      { fontSize: 26 },
-    );
-    contBtn.position.set(140, 260);
-    stage.addChild(equipBtn, contBtn);
-
-    let t = 0;
-    const spin = (dt: number): void => {
-      if (stage.destroyed) {
-        this.removeTransientTicker(spin);
-        return;
-      }
-      t += dt;
-      rays.rotation += dt * 0.45;
-      const pop = t < 0.25 ? 0.6 + 0.44 * (1 - Math.pow(1 - t / 0.25, 3)) : 1 + Math.sin(t * 3.2) * 0.03;
-      thumb.scale.set(pop);
-    };
-    this.addTransientTicker(spin);
-    this.skipCeremonyHandler = () => {
-      this.removeTransientTicker(spin);
-      onContinue();
-    };
-  }
-
-  /** Act V: 单抽 / 十连 统一品阶框庆典结算屏（2×5 清晰阵列 + 汇总统计 + 一键再抽） */
-  private showSummaryResultOverlay(drops: readonly GachaResolvedDrop[], isTenPull: boolean): void {
+  /**
+   * Act IV/V：全屏星光舞台 + 手绘节庆飘带 + 3D 翻牌手绘雕花品阶卡（彻底告别白底丑文字框！）
+   */
+  private showStarryCardStage(
+    drops: readonly GachaResolvedDrop[],
+    isTenPull: boolean,
+    instantFlip: boolean,
+  ): void {
     this.clearCeremony();
     this.ceremonyActive = true;
+    this.gmButtonRoot.visible = false;
     const W = Game.logicWidth;
     const H = Game.logicHeight;
     const isCompact = H < 1420;
 
-    const dim = createFullBleedDim(0.8);
+    // 1. 深邃星光夜幕（零白色丑大框！）+ 旋转金色庆典光束 + 闪烁星粒
+    const dim = createFullBleedDim(0.84);
     dim.eventMode = 'static';
     this.ceremonyLayer.addChild(dim);
 
-    const stage = new PIXI.Container();
-    stage.position.set(W / 2, Math.round(H * 0.5));
-    this.ceremonyLayer.addChild(stage);
+    const stageRays = new PIXI.Container();
+    stageRays.position.set(W / 2, Math.round(H * 0.48));
+    const rg = new PIXI.Graphics();
+    const highest: GachaRarity = drops.some((d) => d.rarity === 'SSR')
+      ? 'SSR'
+      : drops.some((d) => d.rarity === 'SR')
+        ? 'SR'
+        : 'R';
+    for (let i = 0; i < 18; i += 1) {
+      const a0 = (i / 18) * Math.PI * 2;
+      const a1 = a0 + 0.085;
+      rg.beginFill(RARITY_THEMES[highest].glow, 0.11);
+      rg.moveTo(0, 0);
+      rg.lineTo(Math.cos(a0) * 560, Math.sin(a0) * 560);
+      rg.lineTo(Math.cos(a1) * 560, Math.sin(a1) * 560);
+      rg.closePath();
+      rg.endFill();
+    }
+    stageRays.addChild(rg);
+    this.ceremonyLayer.addChild(stageRays);
 
-    const panelW = isTenPull ? 706 : 540;
-    const panelH = isTenPull ? (isCompact ? 780 : 840) : 640;
+    const stageFxLayer = new PIXI.Container();
+    this.ceremonyLayer.addChild(stageFxLayer);
 
-    const board = new PIXI.Graphics();
-    board.beginFill(0x4a2208, 0.35);
-    board.drawRoundedRect(-panelW / 2 + 4, -panelH / 2 + 8, panelW, panelH, 34);
-    board.endFill();
-    board.beginFill(0xfff7e6, 0.98);
-    board.lineStyle(6, 0x8c5224, 1);
-    board.drawRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 32);
-    board.endFill();
-    stage.addChild(board);
+    // 璀璨金色四角星屑点缀全屏星幕（氛围感拉满、零干扰卡面！）
+    const starSeeds = [
+      { x: 0.10, y: 0.14, r: 9, c: 0xffe46b },
+      { x: 0.88, y: 0.16, r: 8, c: 0xfff5ba },
+      { x: 0.15, y: 0.28, r: 6, c: 0x9ef0ff },
+      { x: 0.86, y: 0.27, r: 7, c: 0xffb3d9 },
+      { x: 0.08, y: 0.72, r: 8, c: 0xffe46b },
+      { x: 0.91, y: 0.70, r: 9, c: 0xffd26b },
+      { x: 0.22, y: 0.80, r: 6, c: 0xffffff },
+      { x: 0.78, y: 0.81, r: 6, c: 0xc29eff },
+    ];
+    for (const s of starSeeds) {
+      const sg = new PIXI.Graphics();
+      sg.beginFill(s.c, 0.85);
+      sg.moveTo(0, -s.r);
+      sg.lineTo(s.r * 0.28, -s.r * 0.28);
+      sg.lineTo(s.r, 0);
+      sg.lineTo(s.r * 0.28, s.r * 0.28);
+      sg.lineTo(0, s.r);
+      sg.lineTo(-s.r * 0.28, s.r * 0.28);
+      sg.lineTo(-s.r, 0);
+      sg.lineTo(-s.r * 0.28, -s.r * 0.28);
+      sg.closePath();
+      sg.endFill();
+      sg.position.set(Math.round(W * s.x), Math.round(H * s.y));
+      stageFxLayer.addChild(sg);
+    }
 
-    const headerTitle = new PIXI.Text(isTenPull ? '十连扭蛋大丰收！' : '扭蛋收获！', {
+    // 2. 顶部手绘珊瑚鎏金节庆飘带（gacha_ribbon_v3.png，纯美术横幅零丑字框！）
+    const ribbonY = Math.round(H * (isCompact ? 0.13 : 0.145));
+    const ribbonWrap = new PIXI.Container();
+    ribbonWrap.position.set(W / 2, ribbonY);
+    const rTex = TextureCache.get(GACHA_RIBBON_V3_KEY);
+    if (rTex && rTex.width > 2) {
+      const rsp = new PIXI.Sprite(rTex);
+      rsp.anchor.set(0.5);
+      rsp.scale.set((isTenPull ? 560 : 480) / rTex.width);
+      ribbonWrap.addChild(rsp);
+    }
+    const headerTitle = new PIXI.Text(isTenPull ? '十连大丰收' : '恭喜获得', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 38,
-      fill: 0xffe454,
+      fontSize: isTenPull ? 36 : 38,
+      fill: 0xfff8cf,
       fontWeight: '900',
-      stroke: 0x5c2b10,
-      strokeThickness: 7.5,
+      stroke: 0x6e1f08,
+      strokeThickness: 7,
       lineJoin: 'round',
     });
     headerTitle.anchor.set(0.5);
     headerTitle.resolution = 2;
-    headerTitle.position.set(0, -panelH / 2 + 44);
-    stage.addChild(headerTitle);
+    headerTitle.position.set(0, -6);
+    ribbonWrap.addChild(headerTitle);
+    this.ceremonyLayer.addChild(ribbonWrap);
 
-    // 汇总条
-    const totalTickets = drops.reduce((s, d) => s + d.ticketsGranted, 0);
-    const totalTokens = drops.reduce((s, d) => s + d.starTokensGranted, 0);
-    const newCount = drops.filter((d) => d.cosmeticGrant?.isNew).length;
-    const parts: string[] = [];
-    if (totalTickets > 0) parts.push(`万能券 +${totalTickets}`);
-    if (totalTokens > 0) parts.push(`星光果徽 +${totalTokens}`);
-    if (newCount > 0) parts.push(`新藏品 ×${newCount}`);
-    const sumTxt = new PIXI.Text(parts.join('  ·  ') || '已收入背包', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
-      fill: 0x803e14,
-      fontWeight: '900',
-    });
-    sumTxt.anchor.set(0.5);
-    sumTxt.resolution = 2;
-    sumTxt.position.set(0, -panelH / 2 + 94);
-    stage.addChild(sumTxt);
+    // 3. 极简纯图标化收获统计条（[券图]+13  [果徽图]+35  [皇冠]×2 — 零废话文字！）
+    const tallyBar = this.buildVisualTallyBar(drops);
+    tallyBar.position.set(W / 2, ribbonY + (isCompact ? 78 : 88));
+    this.ceremonyLayer.addChild(tallyBar);
 
-    if (isTenPull) {
-      // 2 行 × 5 列 统一品阶框卡片阵列
-      const cardW = 122;
-      const cardH = isCompact ? 186 : 204;
-      const gapX = 12;
-      const gapY = 18;
-      const totalGridW = 5 * cardW + 4 * gapX;
-      const startX = -totalGridW / 2 + cardW / 2;
-      const rowY0 = -panelH / 2 + 226;
-      drops.slice(0, 10).forEach((drop, idx) => {
-        const r = Math.floor(idx / 5);
-        const c = idx % 5;
-        const card = this.createDropResultCard(drop, cardW, cardH, true);
-        card.position.set(startX + c * (cardW + gapX), rowY0 + r * (cardH + gapY));
-        stage.addChild(card);
+    // 4. 手绘雕花品阶卡阵列（3D 水平翻牌 + 爆星粒子！）
+    const positions = this.computeStageCardPositions(isTenPull);
+    const cardW = isTenPull ? 136 : 300;
+    const cardH = isTenPull ? (isCompact ? 196 : 216) : 420;
+    const flipEntries: Array<{ card: PIXI.Container; drop: GachaResolvedDrop; x: number; y: number; delay: number; burstDone: boolean }> = [];
+
+    drops.slice(0, isTenPull ? 10 : 1).forEach((drop, idx) => {
+      const pos = positions[idx] ?? { x: W / 2, y: Math.round(H * 0.48) };
+      const card = this.createIllustratedDropCard(drop, cardW, cardH, isTenPull);
+      card.position.set(pos.x, pos.y);
+      if (!instantFlip) {
+        card.scale.set(0.02, 0.86);
+        card.alpha = 0;
+      }
+      this.ceremonyLayer.addChild(card);
+      flipEntries.push({
+        card,
+        drop,
+        x: pos.x,
+        y: pos.y,
+        delay: instantFlip ? 0 : idx * 0.065,
+        burstDone: instantFlip,
       });
-    } else if (drops[0]) {
-      // 单抽同系品阶大卡（严格统一品阶色系与大视觉展示）
-      const card = this.createDropResultCard(drops[0], 290, 320, false);
-      card.position.set(0, -10);
-      stage.addChild(card);
+    });
+
+    if (instantFlip) {
+      this.spawnConfettiBurst(stageFxLayer, W * 0.22, ribbonY + 30, RARITY_THEMES[highest].glow, 14);
+      this.spawnConfettiBurst(stageFxLayer, W * 0.78, ribbonY + 30, RARITY_THEMES[highest].glow, 14);
     }
 
-    // 底部双行动钮：确定 + 再来一次 / 再来十连
-    const btnY = panelH / 2 - 72;
+    // 5. 底部悬浮高光 3D 行动钮（直接悬浮在深邃星幕下沿，清爽通透！）
+    const btnY = H - (isCompact ? 86 : 122);
     const closeBtn = createStorybookCtaPill(
       '开心收下',
-      220,
-      74,
+      236,
+      78,
       'green',
       () => {
         AudioManager.playButtonSound();
@@ -1388,15 +1594,15 @@ export class GachaScene implements Scene {
         this.ceremonyActive = false;
         this.refreshAllUi();
       },
-      { fontSize: 25 },
+      { fontSize: 26 },
     );
-    closeBtn.position.set(-148, btnY);
+    closeBtn.position.set(W / 2 - 154, btnY);
 
     const againCost = isTenPull ? GACHA_TEN_PULL_COST : GACHA_PULL_COST;
     const againBtn = createStorybookCtaPill(
-      isTenPull ? `再十连 (${againCost})` : `再抽1次 (${againCost})`,
-      268,
-      74,
+      isTenPull ? `再十连 · ${againCost}` : `再抽1次 · ${againCost}`,
+      276,
+      78,
       'orange',
       () => {
         AudioManager.playButtonSound();
@@ -1405,13 +1611,147 @@ export class GachaScene implements Scene {
         if (isTenPull) this.triggerTenPull();
         else this.triggerSinglePull();
       },
-      { fontSize: 24 },
+      { fontSize: 25 },
     );
-    againBtn.position.set(132, btnY);
-    stage.addChild(closeBtn, againBtn);
+    againBtn.position.set(W / 2 + 138, btnY);
+    this.ceremonyLayer.addChild(closeBtn, againBtn);
+
+    // 单抽抽中藏品时，在卡片下方额外加一个直接「立即穿戴」快捷钮
+    if (!isTenPull && drops[0]?.cosmetic) {
+      const cos = drops[0].cosmetic;
+      const eq = this.isCosmeticEquipped(cos);
+      const eqBtn = createStorybookCtaPill(
+        eq ? '已穿戴 ✓' : '立即穿戴',
+        210,
+        58,
+        'green',
+        () => {
+          AudioManager.playButtonSound();
+          if (!this.isCosmeticEquipped(cos)) {
+            this.toggleCosmeticEquip(cos);
+            this.showToast(`已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`);
+            this.showStarryCardStage(drops, false, true);
+          }
+        },
+        { fontSize: 22 },
+      );
+      eqBtn.position.set(W / 2, Math.round(H * 0.48) + cardH / 2 + 44);
+      this.ceremonyLayer.addChild(eqBtn);
+    }
+
+    // 持续驱动星幕旋光 + 3D 翻牌弹跳 + SSR 微呼吸
+    let elapsed = 0;
+    const stageTick = (dt: number): void => {
+      if (stageRays.destroyed) {
+        this.removeTransientTicker(stageTick);
+        return;
+      }
+      elapsed += dt;
+      stageRays.rotation += dt * 0.35;
+
+      for (const entry of flipEntries) {
+        if (entry.card.destroyed) continue;
+        if (!instantFlip) {
+          const ft = elapsed - entry.delay;
+          if (ft <= 0) continue;
+          const dur = 0.28;
+          if (ft < dur) {
+            const p = ft / dur;
+            const ease = 1 - Math.pow(1 - p, 3);
+            // 3D 水平翻牌过冲弹出！
+            const sx = p < 0.7 ? ease * 1.12 : 1.12 - ((p - 0.7) / 0.3) * 0.12;
+            const sy = 0.86 + 0.14 * ease;
+            entry.card.alpha = Math.min(1, p * 3.5);
+            entry.card.scale.set(sx, sy);
+          } else {
+            entry.card.alpha = 1;
+            const breathe = entry.drop.rarity === 'SSR' ? 1.03 + Math.sin(elapsed * 4.2) * 0.025 : 1;
+            entry.card.scale.set(breathe);
+          }
+          if (!entry.burstDone && ft >= 0.08) {
+            entry.burstDone = true;
+            this.spawnConfettiBurst(
+              stageFxLayer,
+              entry.x,
+              entry.y,
+              RARITY_THEMES[entry.drop.rarity].glow,
+              entry.drop.rarity === 'SSR' ? 20 : entry.drop.rarity === 'SR' ? 12 : 6,
+            );
+          }
+        } else if (entry.drop.rarity === 'SSR') {
+          const breathe = 1.03 + Math.sin(elapsed * 4.2) * 0.022;
+          entry.card.scale.set(breathe);
+        }
+      }
+    };
+    this.addTransientTicker(stageTick);
   }
 
-  private createDropResultCard(
+  /** 纯图标化紧凑收获统计条（零长句子，一眼扫清本次总收获） */
+  private buildVisualTallyBar(drops: readonly GachaResolvedDrop[]): PIXI.Container {
+    const root = new PIXI.Container();
+    const totalTickets = drops.reduce((s, d) => s + d.ticketsGranted, 0);
+    const totalTokens = drops.reduce((s, d) => s + d.starTokensGranted, 0);
+    const newCount = drops.filter((d) => d.cosmeticGrant?.isNew).length;
+
+    const chips: Array<{ texKey: string; text: string; color: number }> = [];
+    if (totalTickets > 0) {
+      chips.push({ texKey: GACHA_UNIVERSAL_TICKET_ICON_KEY, text: `+${totalTickets}`, color: 0x8be2ff });
+    }
+    if (totalTokens > 0) {
+      chips.push({ texKey: GACHA_STAR_TOKEN_ICON_KEY, text: `+${totalTokens}`, color: 0xe6b8ff });
+    }
+    if (newCount > 0) {
+      chips.push({ texKey: GACHA_CAPSULE_SSR_ICON_KEY, text: `NEW ×${newCount}`, color: 0xffe45e });
+    }
+    if (chips.length === 0) return root;
+
+    const chipW = 132;
+    const gap = 14;
+    const totalW = chips.length * chipW + (chips.length - 1) * gap;
+    const startX = -totalW / 2 + chipW / 2;
+
+    chips.forEach((ch, idx) => {
+      const cRoot = new PIXI.Container();
+      cRoot.position.set(startX + idx * (chipW + gap), 0);
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0x281408, 0.72);
+      bg.lineStyle(2.2, ch.color, 0.85);
+      bg.drawRoundedRect(-chipW / 2, -20, chipW, 40, 20);
+      bg.endFill();
+      cRoot.addChild(bg);
+
+      const tex = TextureCache.get(ch.texKey);
+      if (tex && tex.width > 2) {
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5);
+        sp.scale.set(30 / Math.max(tex.width, tex.height));
+        sp.position.set(-chipW / 2 + 24, 0);
+        cRoot.addChild(sp);
+      }
+
+      const txt = new PIXI.Text(ch.text, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 20,
+        fill: ch.color,
+        fontWeight: '900',
+        stroke: 0x2a1004,
+        strokeThickness: 4,
+      });
+      txt.anchor.set(0, 0.5);
+      txt.resolution = 2;
+      txt.position.set(-chipW / 2 + 44, 0);
+      cRoot.addChild(txt);
+      root.addChild(cRoot);
+    });
+    return root;
+  }
+
+  /**
+   * 100% 手绘雕花品阶卡（card_r_v3 / card_sr_v3 / card_ssr_v3）：
+   * - 零代码白框、零冗余文字，只放超大赏品图 + 极简雕刻数字/角标 + 附赠微图标！
+   */
+  private createIllustratedDropCard(
     drop: GachaResolvedDrop,
     w: number,
     h: number,
@@ -1420,39 +1760,43 @@ export class GachaScene implements Scene {
     const theme = RARITY_THEMES[drop.rarity];
     const root = new PIXI.Container();
 
-    const bg = new PIXI.Graphics();
+    // 高品阶背后暖光晕
     if (drop.rarity !== 'R') {
-      bg.beginFill(theme.glow, 0.24);
-      bg.drawRoundedRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8, 20);
-      bg.endFill();
+      const aura = createSoftWarmAuraSprite(
+        Math.round(Math.max(w, h) * 1.18),
+        theme.glow,
+        drop.rarity === 'SSR' ? 0.78 : 0.56,
+      );
+      aura.blendMode = PIXI.BLEND_MODES.ADD;
+      root.addChild(aura);
     }
-    bg.beginFill(theme.bgFill, 1);
-    bg.lineStyle(drop.rarity === 'SSR' ? 4 : 3, theme.border, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
-    bg.endFill();
-    root.addChild(bg);
 
-    // 顶部品阶条
-    const pillW = Math.min(w - 14, compact ? 86 : 140);
-    const pillH = compact ? 22 : 30;
-    const pill = new PIXI.Graphics();
-    pill.beginFill(theme.badgeFill, 1);
-    pill.drawRoundedRect(-pillW / 2, -h / 2 + 8, pillW, pillH, pillH / 2);
-    pill.endFill();
-    const pillTxt = new PIXI.Text(drop.rarity, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: compact ? 13 : 18,
-      fill: 0xffffff,
-      fontWeight: '900',
-    });
-    pillTxt.anchor.set(0.5);
-    pillTxt.resolution = 2;
-    pillTxt.position.set(0, -h / 2 + 8 + pillH / 2);
-    root.addChild(pill, pillTxt);
+    // 1. 手绘雕花品阶卡底图（零 drawRoundedRect 丑框！）
+    const cardTex = TextureCache.get(theme.cardKey);
+    let actualCardW = w;
+    if (cardTex && cardTex.width > 2) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5);
+      // SSR 卡顶饰有皇家金冠，略微放大高度使卡体与 R/SR 齐宽；SR 卡略放宽使三阶卡行高齐整！
+      const wMul = drop.rarity === 'SR' ? 1.09 : 1.04;
+      const hMul = drop.rarity === 'SSR' ? 1.12 : 1.04;
+      const sc = Math.min((w * wMul) / cardTex.width, (h * hMul) / cardTex.height);
+      sp.scale.set(sc);
+      if (drop.rarity === 'SSR') sp.position.set(0, compact ? -5 : -10);
+      actualCardW = cardTex.width * sc;
+      root.addChild(sp);
+    }
+    const innerSafeW = actualCardW * 0.72;
 
-    // 主视觉图标
-    const iconY = compact ? -10 : -14;
-    const iconSize = compact ? 74 : 138;
+    // 2. 卡内超大赏品图标（视觉绝对主角！）
+    const iconY = drop.rarity === 'SSR'
+      ? (compact ? -10 : -18)
+      : (compact ? -18 : -32);
+    const iconSize = compact ? (drop.rarity === 'SSR' ? 72 : 78) : 174;
+    const innerAura = createSoftWarmAuraSprite(Math.round(iconSize * 1.25), theme.glow, drop.rarity === 'SSR' ? 0.52 : 0.34);
+    innerAura.position.set(0, iconY);
+    root.addChild(innerAura);
+
     if (drop.cosmetic) {
       const th = this.createCosmeticThumbNode(drop.cosmetic, iconSize);
       th.position.set(0, iconY);
@@ -1477,51 +1821,107 @@ export class GachaScene implements Scene {
       }
     }
 
-    // 名称与数量胶囊
-    let mainText = '';
-    let subText = '';
-    if (drop.cosmetic) {
-      mainText = drop.cosmetic.name;
-      if (drop.cosmeticGrant?.isNew) {
-        subText = drop.ticketsGranted > 0 ? `NEW! +${drop.ticketsGranted}券` : 'NEW 新解锁!';
-      } else if (drop.cosmeticGrant?.upgradedStar) {
-        subText = `升至${drop.cosmeticGrant.newStar}★ +${drop.starTokensGranted}徽`;
-      } else {
-        subText = `+${drop.starTokensGranted}果徽 +${drop.ticketsGranted}券`;
-      }
-    } else if (drop.isSuperBundle) {
-      mainText = '超级礼盒';
-      subText = `${drop.ticketsGranted}券 + ${drop.starTokensGranted}果徽`;
-    } else {
-      mainText = `万能券 ×${drop.ticketsGranted}`;
-      subText = drop.starTokensGranted > 0 ? `+${drop.starTokensGranted} 星光果徽` : '4玩法通用';
+    // 3. 极简雕刻核心标签（仅品名或 ×N，干净落于手绘内窗中下部，零压底框！）
+    const labelY = compact ? h * 0.175 : h * 0.195;
+    const primaryStr = drop.cosmetic
+      ? drop.cosmetic.name
+      : drop.isSuperBundle
+        ? `×${drop.ticketsGranted}`
+        : `×${drop.ticketsGranted}`;
+    const primaryTxt = new PIXI.Text(primaryStr, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: drop.cosmetic ? (compact ? 15 : 30) : (compact ? 24 : 44),
+      fill: drop.rarity === 'SSR' ? 0xffe44d : 0xffffff,
+      fontWeight: '900',
+      stroke: drop.rarity === 'SSR' ? 0x6b2606 : drop.rarity === 'SR' ? 0x4b1b85 : 0x1d5c32,
+      strokeThickness: compact ? 4.5 : 7,
+      lineJoin: 'round',
+    });
+    primaryTxt.anchor.set(0.5);
+    primaryTxt.resolution = 2;
+    if (primaryTxt.width > innerSafeW) primaryTxt.scale.set(innerSafeW / primaryTxt.width);
+    primaryTxt.position.set(0, labelY);
+    root.addChild(primaryTxt);
+
+    // 4. 副奖励纯图标微胶囊（仅当有额外星光果徽 / 附赠券 / 升星 / NEW 时才展示，严格缩进内窗下沿上方！）
+    const subY = compact ? h * 0.295 : h * 0.31;
+    if (drop.cosmetic && drop.cosmeticGrant?.isNew) {
+      const newBadge = new PIXI.Container();
+      const nb = new PIXI.Graphics();
+      const nw = compact ? 54 : 92;
+      const nh = compact ? 20 : 32;
+      nb.beginFill(0xe83b2c, 1);
+      nb.lineStyle(2, 0xffe885, 1);
+      nb.drawRoundedRect(-nw / 2, -nh / 2, nw, nh, nh / 2);
+      nb.endFill();
+      const nt = new PIXI.Text('NEW!', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 12 : 19,
+        fill: 0xfff8cc,
+        fontWeight: '900',
+      });
+      nt.anchor.set(0.5);
+      nt.resolution = 2;
+      newBadge.addChild(nb, nt);
+      newBadge.position.set(actualCardW * 0.32, -h * (drop.rarity === 'SSR' ? 0.27 : 0.36));
+      root.addChild(newBadge);
     }
 
-    const nameLabel = new PIXI.Text(mainText, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: compact ? 15 : 24,
-      fill: theme.textColor,
-      fontWeight: '900',
-    });
-    nameLabel.anchor.set(0.5);
-    nameLabel.resolution = 2;
-    if (nameLabel.width > w - 12) nameLabel.scale.set((w - 12) / nameLabel.width);
-    nameLabel.position.set(0, h / 2 - (compact ? 42 : 64));
-    root.addChild(nameLabel);
+    if (drop.starTokensGranted > 0) {
+      const bonusRow = new PIXI.Container();
+      bonusRow.position.set(0, subY);
+      const stTex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);
+      const bTxt = new PIXI.Text(`+${drop.starTokensGranted}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 15 : 24,
+        fill: 0x6b28a8,
+        fontWeight: '900',
+        stroke: 0xffffff,
+        strokeThickness: compact ? 3.5 : 5,
+      });
+      bTxt.anchor.set(0, 0.5);
+      bTxt.resolution = 2;
+      const icSz = compact ? 20 : 32;
+      const total = icSz + 4 + bTxt.width;
+      if (stTex) {
+        const sp = new PIXI.Sprite(stTex);
+        sp.anchor.set(0.5);
+        sp.scale.set(icSz / Math.max(stTex.width, stTex.height));
+        sp.position.set(-total / 2 + icSz / 2, 0);
+        bonusRow.addChild(sp);
+      }
+      bTxt.position.set(-total / 2 + icSz + 4, 0);
+      bonusRow.addChild(bTxt);
+      root.addChild(bonusRow);
+    } else if (drop.cosmetic && drop.ticketsGranted > 0) {
+      const bonusRow = new PIXI.Container();
+      bonusRow.position.set(0, subY);
+      const tTex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY);
+      const bTxt = new PIXI.Text(`+${drop.ticketsGranted}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 15 : 24,
+        fill: 0x1c6ea4,
+        fontWeight: '900',
+        stroke: 0xffffff,
+        strokeThickness: compact ? 3.5 : 5,
+      });
+      bTxt.anchor.set(0, 0.5);
+      bTxt.resolution = 2;
+      const icSz = compact ? 22 : 34;
+      const total = icSz + 4 + bTxt.width;
+      if (tTex) {
+        const sp = new PIXI.Sprite(tTex);
+        sp.anchor.set(0.5);
+        sp.scale.set(icSz / Math.max(tTex.width, tTex.height));
+        sp.position.set(-total / 2 + icSz / 2, 0);
+        bonusRow.addChild(sp);
+      }
+      bTxt.position.set(-total / 2 + icSz + 4, 0);
+      bonusRow.addChild(bTxt);
+      root.addChild(bonusRow);
+    }
 
-    const subLabel = new PIXI.Text(subText, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: compact ? 12 : 18,
-      fill: drop.cosmeticGrant?.isNew ? 0xd9431f : 0x7c4a20,
-      fontWeight: '800',
-    });
-    subLabel.anchor.set(0.5);
-    subLabel.resolution = 2;
-    if (subLabel.width > w - 10) subLabel.scale.set((w - 10) / subLabel.width);
-    subLabel.position.set(0, h / 2 - (compact ? 19 : 30));
-    root.addChild(subLabel);
-
-    // 藏品卡支持点击直接穿戴
+    // 藏品卡支持点击直接弹全屏聚光 / 穿戴！
     if (drop.cosmetic) {
       const cos = drop.cosmetic;
       root.eventMode = 'static';
@@ -1531,14 +1931,170 @@ export class GachaScene implements Scene {
       root.on('pointertap', () => {
         AudioManager.playButtonSound();
         this.toggleCosmeticEquip(cos);
-        this.showToast(`已切换「${cos.name}」穿戴状态`);
+        this.showToast(
+          this.isCosmeticEquipped(cos)
+            ? `已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`
+            : `已卸下「${cos.name}」`,
+        );
       });
     }
 
     return root;
   }
 
-  // ==================== 藏品图鉴与星光果徽兑换亭 ====================
+  /** Act IV: 新解锁跨玩法藏品全屏聚光大特写（手绘飘带 + 丝滑光晕 + 一键穿戴！） */
+  private showCosmeticSpotlight(drop: GachaResolvedDrop, onContinue: () => void): void {
+    this.clearCeremony();
+    this.gmButtonRoot.visible = false;
+    const cos = drop.cosmetic!;
+    const theme = RARITY_THEMES[cos.rarity];
+    const W = Game.logicWidth;
+    const H = Game.logicHeight;
+
+    const dim = createFullBleedDim(0.86);
+    dim.eventMode = 'static';
+    this.ceremonyLayer.addChild(dim);
+
+    const stage = new PIXI.Container();
+    stage.position.set(W / 2, Math.round(H * 0.48));
+    this.ceremonyLayer.addChild(stage);
+
+    const rays = new PIXI.Container();
+    const rg = new PIXI.Graphics();
+    for (let i = 0; i < 18; i += 1) {
+      const a0 = (i / 18) * Math.PI * 2;
+      const a1 = a0 + 0.085;
+      rg.beginFill(theme.glow, 0.13);
+      rg.moveTo(0, 0);
+      rg.lineTo(Math.cos(a0) * 480, Math.sin(a0) * 480);
+      rg.lineTo(Math.cos(a1) * 480, Math.sin(a1) * 480);
+      rg.closePath();
+      rg.endFill();
+    }
+    rays.addChild(rg);
+    stage.addChild(rays);
+
+    const aura = createSoftWarmAuraSprite(440, theme.glow, 0.82);
+    aura.blendMode = PIXI.BLEND_MODES.ADD;
+    stage.addChild(aura);
+
+    // 顶部手绘节庆飘带
+    const rTex = TextureCache.get(GACHA_RIBBON_V3_KEY);
+    if (rTex && rTex.width > 2) {
+      const rsp = new PIXI.Sprite(rTex);
+      rsp.anchor.set(0.5);
+      rsp.scale.set(470 / rTex.width);
+      rsp.position.set(0, -258);
+      stage.addChild(rsp);
+    }
+    const banner = new PIXI.Text(`新解锁 · ${theme.label}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 32,
+      fill: 0xfff8cf,
+      fontWeight: '900',
+      stroke: 0x6b2006,
+      strokeThickness: 7,
+      lineJoin: 'round',
+    });
+    banner.anchor.set(0.5);
+    banner.resolution = 2;
+    banner.position.set(0, -264);
+    stage.addChild(banner);
+
+    // 手绘卡托底 + 超大藏品主图
+    const cardTex = TextureCache.get(theme.cardKey);
+    if (cardTex && cardTex.width > 2) {
+      const csp = new PIXI.Sprite(cardTex);
+      csp.anchor.set(0.5);
+      csp.scale.set(310 / cardTex.height);
+      csp.position.set(0, -34);
+      stage.addChild(csp);
+    }
+
+    const thumb = this.createCosmeticThumbNode(cos, 196);
+    thumb.position.set(0, -44);
+    stage.addChild(thumb);
+
+    const nameTxt = new PIXI.Text(cos.name, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 36,
+      fill: 0xffffff,
+      fontWeight: '900',
+      stroke: 0x451e08,
+      strokeThickness: 7,
+    });
+    nameTxt.anchor.set(0.5);
+    nameTxt.resolution = 2;
+    nameTxt.position.set(0, 146);
+    stage.addChild(nameTxt);
+
+    const modeBadge = new PIXI.Text(`【${cos.modeLabel} 专属装扮】`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0xffe885,
+      fontWeight: '900',
+      stroke: 0x451e08,
+      strokeThickness: 4,
+    });
+    modeBadge.anchor.set(0.5);
+    modeBadge.resolution = 2;
+    modeBadge.position.set(0, 190);
+    stage.addChild(modeBadge);
+
+    let equippedNow = this.isCosmeticEquipped(cos);
+    const equipBtn = createStorybookCtaPill(
+      equippedNow ? '已穿戴 ✓' : '立即穿戴',
+      248,
+      76,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        if (!equippedNow) {
+          this.toggleCosmeticEquip(cos);
+          equippedNow = true;
+          this.showToast(`已穿戴「${cos.name}」，进${cos.modeLabel}即可看到！`);
+          onContinue();
+        }
+      },
+      { fontSize: 26 },
+    );
+    equipBtn.position.set(-140, 272);
+
+    const contBtn = createStorybookCtaPill(
+      '继续',
+      220,
+      76,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        onContinue();
+      },
+      { fontSize: 26 },
+    );
+    contBtn.position.set(140, 272);
+    stage.addChild(equipBtn, contBtn);
+
+    this.spawnConfettiBurst(stage, 0, -40, theme.glow, 30);
+
+    let t = 0;
+    const spin = (dt: number): void => {
+      if (stage.destroyed) {
+        this.removeTransientTicker(spin);
+        return;
+      }
+      t += dt;
+      rays.rotation += dt * 0.45;
+      const pop = t < 0.25 ? 0.55 + 0.49 * (1 - Math.pow(1 - t / 0.25, 3)) : 1 + Math.sin(t * 3.2) * 0.03;
+      thumb.scale.set(pop);
+    };
+    this.addTransientTicker(spin);
+    this.skipCeremonyHandler = () => {
+      this.removeTransientTicker(spin);
+      onContinue();
+    };
+  }
+
+  // ==================== 藏品图鉴与星光果徽兑换亭（手绘品阶卡装帧） ====================
 
   private openCollectionExchangeModal(): void {
     this.closeModal();
@@ -1546,58 +2102,71 @@ export class GachaScene implements Scene {
     const H = Game.logicHeight;
     const isCompact = H < 1420;
 
-    const dim = createFullBleedDim(0.76);
+    const dim = createFullBleedDim(0.8);
     dim.eventMode = 'static';
     dim.on('pointertap', () => this.closeModal());
     this.modalLayer.addChild(dim);
 
-    const panelW = 690;
-    const panelH = isCompact ? 980 : 1100;
+    const panelW = 696;
+    const panelH = isCompact ? 1000 : 1120;
     const panel = new PIXI.Container();
     panel.position.set(W / 2, Math.round(H * 0.51));
     panel.eventMode = 'static';
     panel.on('pointertap', (e) => e.stopPropagation());
     this.modalLayer.addChild(panel);
 
+    // 温暖绘本木框底板 + 顶部手绘飘带标题
     const bg = new PIXI.Graphics();
-    bg.beginFill(0x4a2208, 0.34);
-    bg.drawRoundedRect(-panelW / 2 + 4, -panelH / 2 + 8, panelW, panelH, 32);
+    bg.beginFill(0x3a1806, 0.42);
+    bg.drawRoundedRect(-panelW / 2 + 4, -panelH / 2 + 8, panelW, panelH, 34);
     bg.endFill();
-    bg.beginFill(0xfff8ea, 0.99);
-    bg.lineStyle(6, 0x8a5122, 1);
-    bg.drawRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 30);
+    bg.beginFill(0xc98342, 1);
+    bg.lineStyle(5, 0x5c2b10, 1);
+    bg.drawRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 32);
+    bg.endFill();
+    bg.lineStyle(0);
+    bg.beginFill(0xfff6e3, 1);
+    bg.drawRoundedRect(-panelW / 2 + 12, -panelH / 2 + 12, panelW - 24, panelH - 24, 24);
     bg.endFill();
     panel.addChild(bg);
+
+    const rTex = TextureCache.get(GACHA_RIBBON_V3_KEY);
+    if (rTex && rTex.width > 2) {
+      const rsp = new PIXI.Sprite(rTex);
+      rsp.anchor.set(0.5);
+      rsp.scale.set(450 / rTex.width);
+      rsp.position.set(0, -panelH / 2 + 4);
+      panel.addChild(rsp);
+    }
+
+    const title = new PIXI.Text('藏品与兑换亭', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 32,
+      fill: 0xfff8cf,
+      fontWeight: '900',
+      stroke: 0x6b2006,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+    });
+    title.anchor.set(0.5);
+    title.resolution = 2;
+    title.position.set(0, -panelH / 2 - 2);
+    panel.addChild(title);
 
     const closeBtn = createStorybookCloseButton(54, () => {
       AudioManager.playButtonSound();
       this.closeModal();
     });
-    closeBtn.position.set(panelW / 2 - 22, -panelH / 2 + 22);
+    closeBtn.position.set(panelW / 2 - 18, -panelH / 2 + 18);
     panel.addChild(closeBtn);
 
-    const title = new PIXI.Text('跨玩法藏品与兑换亭', {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 34,
-      fill: 0xffe454,
-      fontWeight: '900',
-      stroke: 0x5c2b10,
-      strokeThickness: 7,
-      lineJoin: 'round',
-    });
-    title.anchor.set(0.5);
-    title.resolution = 2;
-    title.position.set(0, -panelH / 2 + 42);
-    panel.addChild(title);
-
-    // 星光果徽余额 + 无限换万能券快捷条（零死货币出口！）
     const tokens = getStarTokenBalance();
     const topStrip = new PIXI.Container();
-    topStrip.position.set(0, -panelH / 2 + 104);
+    topStrip.position.set(0, -panelH / 2 + 96);
     const sbg = new PIXI.Graphics();
     sbg.beginFill(0xf4e8ff, 1);
     sbg.lineStyle(2.5, 0x9b66db, 0.85);
-    sbg.drawRoundedRect(-panelW / 2 + 24, -28, panelW - 48, 56, 20);
+    sbg.drawRoundedRect(-panelW / 2 + 28, -28, panelW - 56, 56, 20);
     sbg.endFill();
     topStrip.addChild(sbg);
 
@@ -1606,7 +2175,7 @@ export class GachaScene implements Scene {
       const sp = new PIXI.Sprite(stTex);
       sp.anchor.set(0.5);
       sp.scale.set(36 / Math.max(stTex.width, stTex.height));
-      sp.position.set(-panelW / 2 + 56, 0);
+      sp.position.set(-panelW / 2 + 58, 0);
       topStrip.addChild(sp);
     }
     const tokTxt = new PIXI.Text(`星光果徽：${tokens}`, {
@@ -1617,7 +2186,7 @@ export class GachaScene implements Scene {
     });
     tokTxt.anchor.set(0, 0.5);
     tokTxt.resolution = 2;
-    tokTxt.position.set(-panelW / 2 + 80, 0);
+    tokTxt.position.set(-panelW / 2 + 82, 0);
     topStrip.addChild(tokTxt);
 
     const buyTicketBtn = createStorybookCtaPill(
@@ -1638,18 +2207,17 @@ export class GachaScene implements Scene {
       },
       { fontSize: 18 },
     );
-    buyTicketBtn.position.set(panelW / 2 - 156, 0);
+    buyTicketBtn.position.set(panelW / 2 - 158, 0);
     topStrip.addChild(buyTicketBtn);
     panel.addChild(topStrip);
 
-    // 4 分类筛选标签（全部 / 捞水果 / 果切刀光 / 小熊店长）
     const tabs: Array<{ id: 'all' | 'bowl' | 'blade' | 'bear'; label: string }> = [
       { id: 'all', label: '全部 (12)' },
       { id: 'bowl', label: '捞水果 (4)' },
       { id: 'blade', label: '果切刀光 (4)' },
       { id: 'bear', label: '小熊头饰 (4)' },
     ];
-    const tabY = -panelH / 2 + 168;
+    const tabY = -panelH / 2 + 160;
     const tabW = 152;
     const tabGap = 10;
     const tabStartX = -((tabs.length * tabW + (tabs.length - 1) * tabGap) / 2) + tabW / 2;
@@ -1682,7 +2250,6 @@ export class GachaScene implements Scene {
       panel.addChild(tRoot);
     });
 
-    // 筛选后的藏品网格（3列布局，最多 4×3 = 12 格全展示无需滚动！）
     const filtered = COSMETIC_CATALOG.filter((c) => {
       if (this.exchangeTab === 'all') return true;
       if (this.exchangeTab === 'bowl') return c.category === 'bowlSoup' || c.category === 'bowlRim';
@@ -1691,10 +2258,10 @@ export class GachaScene implements Scene {
     });
 
     const cols = filtered.length <= 4 ? 2 : 3;
-    const cardW = cols === 2 ? 296 : 204;
-    const cardH = cols === 2 ? 268 : (isCompact ? 182 : 204);
-    const gapX = cols === 2 ? 24 : 14;
-    const gapY = cols === 2 ? 22 : 14;
+    const cardW = cols === 2 ? 290 : 204;
+    const cardH = cols === 2 ? 276 : (isCompact ? 188 : 210);
+    const gapX = cols === 2 ? 24 : 12;
+    const gapY = cols === 2 ? 22 : 12;
     const totalW = cols * cardW + (cols - 1) * gapX;
     const gx0 = -totalW / 2 + cardW / 2;
     const gy0 = tabY + 46 + cardH / 2;
@@ -1720,75 +2287,77 @@ export class GachaScene implements Scene {
     const theme = RARITY_THEMES[cos.rarity];
 
     const root = new PIXI.Container();
-    const bg = new PIXI.Graphics();
-    bg.beginFill(owned ? theme.bgFill : 0xf4eee2, 1);
-    bg.lineStyle(equipped ? 4 : 2.8, equipped ? 0x32a852 : owned ? theme.border : 0xc4b092, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 18);
-    bg.endFill();
-    root.addChild(bg);
+    // 使用手绘 SR/SSR 雕花卡片资源替代平淡代码白框！
+    const cardTex = TextureCache.get(theme.cardKey);
+    let actualCardW = w;
+    if (cardTex && cardTex.width > 2) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5);
+      const hMul = cos.rarity === 'SSR' ? 1.07 : 1.02;
+      const sc = Math.min((w * 1.02) / cardTex.width, (h * hMul) / cardTex.height);
+      sp.scale.set(sc);
+      if (cos.rarity === 'SSR') sp.position.set(0, -4);
+      sp.alpha = owned ? 1 : 0.82;
+      actualCardW = cardTex.width * sc;
+      root.addChild(sp);
+    }
+    const innerSafeW = actualCardW * 0.72;
 
-    // 左上品阶 + 右上玩法标
-    const tagL = new PIXI.Text(cos.rarity, {
+    // 顶星级 / 玩法标（避开 SSR 顶部金冠与雕花外框，干净落于内窗顶部！）
+    const topTag = new PIXI.Text(owned ? '★'.repeat(star) + '☆'.repeat(3 - star) : cos.modeLabel, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: large ? 15 : 13,
-      fill: theme.badgeFill,
+      fontSize: large ? 15 : 12,
+      fill: owned ? 0xffe44d : 0x7c4a20,
       fontWeight: '900',
+      stroke: owned ? 0x5c2606 : 0xffffff,
+      strokeThickness: 3,
     });
-    tagL.position.set(-w / 2 + 10, -h / 2 + 8);
-    tagL.resolution = 2;
+    topTag.anchor.set(0.5);
+    topTag.resolution = 2;
+    topTag.position.set(0, cos.rarity === 'SSR' ? -h * 0.24 : -h * 0.31);
+    root.addChild(topTag);
 
-    const tagR = new PIXI.Text(owned ? '★'.repeat(star) + '☆'.repeat(3 - star) : cos.modeLabel, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: large ? 15 : 13,
-      fill: owned ? 0xe08a0c : 0x8f6642,
-      fontWeight: '900',
-    });
-    tagR.anchor.set(1, 0);
-    tagR.position.set(w / 2 - 10, -h / 2 + 8);
-    tagR.resolution = 2;
-    root.addChild(tagL, tagR);
-
-    // 藏品视觉图
-    const thumbSize = large ? 112 : 76;
+    const thumbSize = large ? 96 : (cos.rarity === 'SSR' ? 60 : 66);
     const thumb = this.createCosmeticThumbNode(cos, thumbSize);
-    thumb.position.set(0, large ? -32 : -24);
-    thumb.alpha = owned ? 1 : 0.65;
+    thumb.position.set(0, cos.rarity === 'SSR' ? (large ? -14 : -9) : (large ? -22 : -15));
+    thumb.alpha = owned ? 1 : 0.76;
     root.addChild(thumb);
 
-    // 名称
     const nameTxt = new PIXI.Text(cos.name, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: large ? 22 : 16,
+      fontSize: large ? 19 : 14,
       fill: 0x542a0e,
       fontWeight: '900',
+      stroke: 0xffffff,
+      strokeThickness: 3,
     });
     nameTxt.anchor.set(0.5);
     nameTxt.resolution = 2;
-    if (nameTxt.width > w - 16) nameTxt.scale.set((w - 16) / nameTxt.width);
-    nameTxt.position.set(0, large ? 46 : 32);
+    if (nameTxt.width > innerSafeW) nameTxt.scale.set(innerSafeW / nameTxt.width);
+    nameTxt.position.set(0, large ? 46 : 29);
     root.addChild(nameTxt);
 
-    // 底部按钮：已拥有 → 穿戴/已穿戴；未拥有 → 星光果徽保底自选兑换
-    const bw = w - 26;
-    const bh = large ? 44 : 34;
-    const btnY = h / 2 - bh / 2 - 10;
+    const bw = Math.round(innerSafeW * 0.96);
+    const bh = large ? 38 : 28;
+    const btnY = h * 0.32;
     const canBuy = !owned && getStarTokenBalance() >= cos.exchangeCost;
     const btnLabel = equipped
       ? '已穿戴 ✓'
       : owned
-        ? '立即穿戴'
-        : `${cos.exchangeCost} 果徽兑换`;
-    const btnColor = equipped ? 0x38a852 : owned ? 0x2e95e8 : canBuy ? 0xe87b1a : 0xb8a38a;
+        ? '穿戴'
+        : `${cos.exchangeCost} 果徽`;
+    const btnColor = equipped ? 0x38a852 : owned ? 0x2e95e8 : canBuy ? 0xe87b1a : 0xaa957c;
 
     const btn = new PIXI.Container();
     btn.position.set(0, btnY);
     const bb = new PIXI.Graphics();
     bb.beginFill(btnColor, 1);
+    bb.lineStyle(2, 0xffffff, 0.85);
     bb.drawRoundedRect(-bw / 2, -bh / 2, bw, bh, bh / 2);
     bb.endFill();
     const bt = new PIXI.Text(btnLabel, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: large ? 18 : 14,
+      fontSize: large ? 17 : 13,
       fill: 0xffffff,
       fontWeight: '900',
     });
@@ -1797,7 +2366,7 @@ export class GachaScene implements Scene {
     btn.addChild(bb, bt);
     btn.eventMode = 'static';
     btn.cursor = 'pointer';
-    btn.hitArea = new PIXI.Rectangle(-bw / 2, -bh / 2, bw, bh);
+    btn.hitArea = new PIXI.Rectangle(-bw / 2 - 4, -bh / 2 - 4, bw + 8, bh + 8);
     attachStorybookPressScale(btn, 1);
     btn.on('pointertap', () => {
       AudioManager.playButtonSound();
@@ -1834,7 +2403,6 @@ export class GachaScene implements Scene {
         return root;
       }
     }
-    // 果切炫彩刀光：精致双色流光弯月斩击徽章（moveTo 起点防闭合弦线！）
     const pal = cos.bladePalette;
     const g = new PIXI.Graphics();
     const r = size * 0.44;
@@ -1854,7 +2422,6 @@ export class GachaScene implements Scene {
     g.lineStyle(Math.max(2.5, size * 0.05), pal?.secondaryColor ?? 0xffffff, 1);
     g.moveTo(Math.cos(bStart) * innerR, Math.sin(bStart) * innerR);
     g.arc(0, 0, innerR, bStart, bEnd);
-    // 星芒亮点
     g.lineStyle(0);
     g.beginFill(pal?.sparkColor ?? 0xffffff, 1);
     g.drawCircle(r * 0.34, -r * 0.34, Math.max(3, size * 0.068));
@@ -1885,22 +2452,16 @@ export class GachaScene implements Scene {
   }
 
   private getCapsuleTexture(rarity: GachaRarity): PIXI.Texture {
-    const key =
-      rarity === 'SSR'
-        ? GACHA_CAPSULE_SSR_ICON_KEY
-        : rarity === 'SR'
-          ? GACHA_CAPSULE_SR_ICON_KEY
-          : GACHA_CAPSULE_R_ICON_KEY;
-    return TextureCache.get(key) ?? PIXI.Texture.EMPTY;
+    return TextureCache.get(RARITY_THEMES[rarity].capsuleKey) ?? PIXI.Texture.EMPTY;
   }
 
   private drawChuteGlow(rarity: GachaRarity, alpha: number): void {
     this.chuteGlow.clear();
     const theme = RARITY_THEMES[rarity];
-    this.chuteGlow.beginFill(theme.glow, 0.52 * alpha);
-    this.chuteGlow.drawCircle(0, this.machineDispH * MACHINE_CHUTE_DY, 72);
+    this.chuteGlow.beginFill(theme.glow, 0.56 * alpha);
+    this.chuteGlow.drawCircle(0, this.machineDispH * MACHINE_CHUTE_DY, 74);
     this.chuteGlow.endFill();
-    this.chuteGlow.beginFill(0xffffff, 0.48 * alpha);
+    this.chuteGlow.beginFill(0xffffff, 0.5 * alpha);
     this.chuteGlow.drawCircle(0, this.machineDispH * MACHINE_CHUTE_DY, 36);
     this.chuteGlow.endFill();
   }
@@ -1915,17 +2476,17 @@ export class GachaScene implements Scene {
     const colors = [accent, 0xffe454, 0xff7597, 0x5be38c, 0x5cc4ff, 0xffffff];
     for (let i = 0; i < count; i += 1) {
       const p = new PIXI.Graphics();
-      p.beginFill(colors[i % colors.length]!, 0.95);
+      p.beginFill(colors[i % colors.length]!, 0.96);
       p.drawRoundedRect(-5, -3, 10, 6, 2);
       p.endFill();
       p.position.set(cx, cy);
       parent.addChild(p);
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
-      const spd = 220 + Math.random() * 260;
-      let vx = Math.cos(angle) * spd;
+      const spd = 200 + Math.random() * 260;
+      const vx = Math.cos(angle) * spd;
       let vy = Math.sin(angle) * spd - 140;
       let life = 0;
-      const dur = 0.65 + Math.random() * 0.28;
+      const dur = 0.6 + Math.random() * 0.3;
       const tick = (dt: number): void => {
         if (p.destroyed) {
           this.removeTransientTicker(tick);
@@ -1935,7 +2496,7 @@ export class GachaScene implements Scene {
         vy += 580 * dt;
         p.x += vx * dt;
         p.y += vy * dt;
-        p.rotation += 7 * dt;
+        p.rotation += 7.5 * dt;
         p.alpha = Math.max(0, 1 - life / dur);
         if (life >= dur) {
           this.removeTransientTicker(tick);
@@ -1952,8 +2513,8 @@ export class GachaScene implements Scene {
     const w = 112;
     const h = 44;
     const bg = new PIXI.Graphics();
-    bg.beginFill(0x2a1406, 0.72);
-    bg.lineStyle(2.5, 0xffe59c, 0.9);
+    bg.beginFill(0x2a1406, 0.76);
+    bg.lineStyle(2.5, 0xffe59c, 0.92);
     bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
     bg.endFill();
     const txt = new PIXI.Text('跳过 ▸', {
@@ -1982,6 +2543,7 @@ export class GachaScene implements Scene {
 
   private clearCeremony(): void {
     this.skipCeremonyHandler = null;
+    this.gmButtonRoot.visible = true;
     this.resetMachineTransform();
     destroyContainerChildren(this.ceremonyLayer);
   }
@@ -2041,13 +2603,15 @@ export class GachaScene implements Scene {
     const dt = Math.min(0.05, Game.ticker.deltaMS / 1000);
     this.animTime += dt;
 
-    // 活态待机舞台：缓慢暖阳射线 + 机身呼吸感 + 轻飘星尘
+    // 活态待机舞台 + 22 颗物理彩蛋持续运行
     this.bgRays.rotation += dt * 0.18;
     const auraPulse = 1 + Math.sin(this.animTime * 2.1) * 0.05;
     this.machineAuraSprite.scale.set(auraPulse);
     if (!this.ceremonyActive) {
-      this.machineStageRoot.y = this.machineBaseY + Math.sin(this.animTime * 2.0) * 3.2;
+      this.machineStageRoot.y = this.machineBaseY + Math.sin(this.animTime * 2.0) * 3.0;
     }
+    this.stepDomeBallPhysics(dt, this.domeChurnPower);
+
     for (const m of this.ambientMotes) {
       m.node.y = m.baseY + Math.sin(this.animTime * m.speed + m.phase) * 14;
       m.node.alpha = 0.45 + 0.45 * Math.sin(this.animTime * m.speed * 1.4 + m.phase);
