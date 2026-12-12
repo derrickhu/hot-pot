@@ -5,32 +5,97 @@ import {
   claimDailyAllClearChest,
   claimDailyQuest,
   claimTodayCheckIn,
+  DAILY_ALL_CLEAR_CHEST_REWARDS,
   getDailyActivitySummary,
   type CheckInDayView,
   type DailyActivityRewardItem,
+  type DailyActivitySummary,
   type DailyQuestId,
   type DailyQuestJumpTarget,
   type DailyQuestView,
 } from '@/game/DailyActivityState';
 import { createCoinIcon } from '@/gameobjects/CoinBar';
-import { createRewardIconNode } from '@/utils/gachaRewardIcons';
+import { createRewardIconNode, preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
+import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
   attachStorybookPressScale,
+  createSoftWarmAuraSprite,
   createStorybookButton,
   createStorybookCloseButton,
-  createStorybookNineSlice,
   getStorybookTexture,
   preloadStorybookUiKit,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
+import { TextureCache } from '@/utils/TextureCache';
 
 export interface DailyActivityOverlayCallbacks {
   readonly onRewardClaimed?: (coinsGranted: number, summaryLabel: string) => void;
   readonly onJumpToMode?: (target: DailyQuestJumpTarget) => void;
 }
 
+type DailyActivityTab = 'checkin' | 'quests';
+
 const FONT_FAMILY = STORYBOOK_FONT_FAMILY;
 
+const DAILY_V2_DIR = 'subpackages/gacha_assets/assets/images/daily_activity_v2';
+const DAILY_V2_ASSETS = {
+  boardBg: `${DAILY_V2_DIR}/daily_board_bg_v2.png`,
+  cardNormal: `${DAILY_V2_DIR}/daily_card_normal_v2.png`,
+  cardActive: `${DAILY_V2_DIR}/daily_card_active_v2.png`,
+  cardClaimed: `${DAILY_V2_DIR}/daily_card_claimed_v2.png`,
+  day7Banner: `${DAILY_V2_DIR}/daily_day7_banner_v2.png`,
+  tabActive: `${DAILY_V2_DIR}/daily_tab_active_v2.png`,
+  tabInactive: `${DAILY_V2_DIR}/daily_tab_inactive_v2.png`,
+  ctaGreen: `${DAILY_V2_DIR}/daily_cta_green_v2.png`,
+  sealCheck: `${DAILY_V2_DIR}/daily_seal_check_v2.png`,
+  questStrip: `${DAILY_V2_DIR}/daily_quest_strip_v2.png`,
+} as const;
+
+type DailyV2AssetKey = keyof typeof DAILY_V2_ASSETS;
+
+function dailyV2TexKey(key: DailyV2AssetKey): string {
+  return `daily_v2_${key}`;
+}
+
+function getDailyV2Tex(key: DailyV2AssetKey): PIXI.Texture | null {
+  const tex = TextureCache.get(dailyV2TexKey(key));
+  return tex && tex !== PIXI.Texture.EMPTY && tex.width > 2 ? tex : null;
+}
+
+let dailyV2PreloadPromise: Promise<void> | null = null;
+
+export function preloadDailyActivityV2Assets(): Promise<void> {
+  if (!dailyV2PreloadPromise) {
+    dailyV2PreloadPromise = (async () => {
+      await Promise.all([
+        loadGachaAssetsSubpackage(),
+        preloadStorybookUiKit(),
+        preloadGachaRewardIconTextures(),
+      ]);
+      await Promise.all(
+        (Object.keys(DAILY_V2_ASSETS) as DailyV2AssetKey[]).map((key) =>
+          TextureCache.load(dailyV2TexKey(key), DAILY_V2_ASSETS[key]),
+        ),
+      );
+    })().catch(() => {
+      dailyV2PreloadPromise = null;
+    });
+  }
+  return dailyV2PreloadPromise;
+}
+
+/** 任务短目标映射：精简为一目了然的 7–10 字重点行动句，零冗长说明 */
+const QUEST_CONCISE_GOAL: Record<DailyQuestId, string> = {
+  bowl_orders: '完成 12 盘鲜果订单',
+  side_mode: '玩 1 局限定或果切',
+  combo_or_shop: '3 次连击 / 过果茶店',
+};
+
+/**
+ * 每日福利 v2（一体化手绘夏日果店看板 · 七日签到 / 每日目标双页签）：
+ * - 全套专属手绘美术资源驱动，彻底淘汰 25+ 处程序绘制嵌套框；
+ * - 全部奖励直接以「真实大图标 + 粗体 ×N」呈现，砍掉冗余文字说明，突出核心行动焦点。
+ */
 export class DailyActivityOverlay extends PIXI.Container {
   private readonly dimBg = new PIXI.Graphics();
   private readonly cardRoot = new PIXI.Container();
@@ -40,7 +105,11 @@ export class DailyActivityOverlay extends PIXI.Container {
 
   private screenW: number;
   private screenH: number;
+  private activeTab: DailyActivityTab = 'checkin';
   private popTicker: (() => void) | null = null;
+  private pulseTicker: (() => void) | null = null;
+  private pulseClock = 0;
+  private pulseTargets: PIXI.Container[] = [];
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(screenW: number, screenH: number, callbacks: DailyActivityOverlayCallbacks = {}) {
@@ -69,13 +138,20 @@ export class DailyActivityOverlay extends PIXI.Container {
     this.addChild(this.toastLayer);
   }
 
-  open(): void {
+  open(initialTab?: DailyActivityTab): void {
     this.screenW = Game.logicWidth;
     this.screenH = Game.logicHeight;
+    const summary = getDailyActivitySummary();
+    if (initialTab) {
+      this.activeTab = initialTab;
+    } else {
+      const hasQuestClaimable = summary.quests.some((q) => q.claimable) || summary.allClearChestClaimable;
+      this.activeTab = !summary.canCheckInToday && hasQuestClaimable ? 'quests' : 'checkin';
+    }
     this.visible = true;
     this.renderModal();
     this.playPopIn();
-    void preloadStorybookUiKit().then(() => {
+    void preloadDailyActivityV2Assets().then(() => {
       if (this.visible) {
         this.renderModal();
       }
@@ -84,6 +160,7 @@ export class DailyActivityOverlay extends PIXI.Container {
 
   close(): void {
     this.stopPopIn();
+    this.stopPulse();
     this.clearToast();
     this.visible = false;
   }
@@ -123,6 +200,31 @@ export class DailyActivityOverlay extends PIXI.Container {
     this.dimBg.alpha = 1;
   }
 
+  private startPulse(): void {
+    this.stopPulse();
+    if (this.pulseTargets.length === 0) return;
+    this.pulseClock = 0;
+    const tick = (): void => {
+      this.pulseClock += Game.ticker.deltaMS / 1000;
+      const s = 1 + Math.sin(this.pulseClock * 4.2) * 0.032;
+      for (const target of this.pulseTargets) {
+        if (!target.destroyed) {
+          target.scale.set(s);
+        }
+      }
+    };
+    this.pulseTicker = tick;
+    Game.ticker.add(tick);
+  }
+
+  private stopPulse(): void {
+    if (this.pulseTicker) {
+      Game.ticker.remove(this.pulseTicker);
+      this.pulseTicker = null;
+    }
+    this.pulseTargets = [];
+  }
+
   private destroyChildren(target: PIXI.Container): void {
     const list = target.removeChildren();
     for (const c of list) {
@@ -135,7 +237,7 @@ export class DailyActivityOverlay extends PIXI.Container {
   private showToast(text: string): void {
     this.clearToast();
     const wrap = new PIXI.Container();
-    wrap.position.set(this.screenW / 2, Math.max(120, this.cardRoot.y - 432));
+    wrap.position.set(this.screenW / 2, Math.max(120, this.cardRoot.y - 448));
 
     const label = new PIXI.Text(text, {
       fontFamily: FONT_FAMILY,
@@ -149,7 +251,7 @@ export class DailyActivityOverlay extends PIXI.Container {
     label.anchor.set(0.5);
     label.resolution = 2;
 
-    const w = Math.max(296, Math.ceil(label.width + 52));
+    const w = Math.max(280, Math.ceil(label.width + 54));
     const h = 52;
     const bg = new PIXI.Graphics();
     bg.beginFill(0x522d18, 0.94);
@@ -176,272 +278,284 @@ export class DailyActivityOverlay extends PIXI.Container {
     const W = this.screenW;
     const H = this.screenH;
 
+    this.stopPulse();
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 20;
     this.dimBg.clear();
-    this.dimBg.beginFill(0x28160b, 0.56);
-    this.dimBg.drawRect(0, 0, W, H);
+    this.dimBg.beginFill(0x28160b, 0.58);
+    this.dimBg.drawRect(-bleedX, 0, W + bleedX * 2, H);
     this.dimBg.endFill();
 
     this.destroyChildren(this.contentLayer);
 
     const summary = getDailyActivitySummary();
-    const cardW = Math.min(646, W - 40);
-    const innerW = cardW - 64;
+    // 680x859 原画等比缩放至竖屏舒适黄金宽度（左右鲜果装饰完整透出，绝不顶边裁切）
+    const baseBoardW = 716;
+    const baseBoardH = 905;
+    const maxW = W - 16;
+    const maxH = H - Math.max(128, Game.safeTop + 76);
+    const fitScale = Math.min(1, maxW / baseBoardW, maxH / baseBoardH);
 
-    // 精准包裹全部区块内容，彻底消灭底部空余白板！
-    const gapX = 12;
-    const gapY = 10;
-    const cellW = Math.floor((innerW - gapX * 2) / 3);
-    const cellH = 122;
-    const day7H = 98;
-    const allClearH = 60;
-    const questRowH = 96;
-    const questGap = 10;
-    const questCount = summary.quests.length;
+    this.cardRoot.position.set(Math.round(W / 2), Math.round(H / 2 + 16));
 
-    const topPad = 56;
-    const sec1HeaderH = 38;
-    const gridH = cellH * 2 + gapY;
-    const questsTotalH = questCount * questRowH + Math.max(0, questCount - 1) * questGap;
-    const bottomPad = 30;
-    const idealCardH = topPad + sec1HeaderH + gridH + 12 + day7H + 16 + allClearH + 12 + questsTotalH + bottomPad;
-    const maxCardH = H - Math.max(120, Game.safeTop + 72);
-    const cardH = Math.min(idealCardH, maxCardH);
-    const layoutScale = cardH < idealCardH ? cardH / idealCardH : 1;
+    const stageWrap = new PIXI.Container();
+    stageWrap.scale.set(fitScale);
+    this.contentLayer.addChild(stageWrap);
 
-    this.cardRoot.position.set(Math.round(W / 2), Math.round(H / 2 + 12));
+    // 1. 一体化手绘夏日果店暖木看板底图（自带顶部拱形招牌、四季鲜果装饰角与柔和暖奶白留白画布）
+    const boardTex = getDailyV2Tex('boardBg');
+    if (boardTex) {
+      const boardSp = new PIXI.Sprite(boardTex);
+      boardSp.anchor.set(0.5);
+      boardSp.width = baseBoardW;
+      boardSp.height = baseBoardH;
+      stageWrap.addChild(boardSp);
+    } else {
+      const fallback = new PIXI.Graphics();
+      fallback.beginFill(0xfff9ec, 1);
+      fallback.lineStyle(12, 0xb86d35, 1);
+      fallback.drawRoundedRect(-276, -340, 552, 700, 34);
+      fallback.endFill();
+      stageWrap.addChild(fallback);
+    }
 
-    // 1. 暖木手绘粗墨线外框 + 水彩手账底纸（与游戏圈福利 1:1 同源画风）
-    const frame = createStorybookNineSlice(
-      'panelWoodFrame',
-      cardW,
-      cardH,
-      { left: 64, top: 64, right: 64, bottom: 64 },
-      { fill: 0xfff7e6, stroke: 0x522d18, radius: 34, strokeWidth: 6 },
-    );
-    this.contentLayer.addChild(frame);
-
-    // 2. 顶部手绘木质招牌匾额（替代廉价橙色高亮胶囊）
-    const plaqueW = Math.min(426, cardW - 110);
-    const plaqueH = 82;
-    const plaqueY = -cardH / 2 + 6;
-    const plaque = createStorybookNineSlice(
-      'titlePlaque',
-      plaqueW,
-      plaqueH,
-      { left: 64, top: 24, right: 64, bottom: 24 },
-      { fill: 0xfff5db, stroke: 0x522d18, radius: 26, strokeWidth: 6 },
-    );
-    plaque.position.set(0, plaqueY);
-    this.contentLayer.addChild(plaque);
-
-    const titleText = new PIXI.Text('每日签到 · 营业目标', {
+    // 2. 顶部手绘招牌大标题（贴合拱形暖木牌正中：仅 4 字强焦点！）
+    const titleText = new PIXI.Text('每日福利', {
       fontFamily: FONT_FAMILY,
-      fontSize: 30,
-      fill: 0xffe45c,
+      fontSize: 36,
+      fill: 0xffe454,
       fontWeight: '900',
-      stroke: 0x592c14,
-      strokeThickness: 6.5,
+      stroke: 0x5c2b10,
+      strokeThickness: 7.5,
       lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x4a200a,
+      dropShadowAlpha: 0.35,
+      dropShadowDistance: 3,
+      dropShadowBlur: 2,
     });
     titleText.anchor.set(0.5);
     titleText.resolution = 2;
-    titleText.position.set(0, plaqueY - 1);
-    this.contentLayer.addChild(titleText);
+    titleText.position.set(0, -378);
+    stageWrap.addChild(titleText);
 
-    // 3. 右上角手绘珊瑚红陶瓷关闭钮（与游戏圈福利红叉同款）
-    const closeBtn = createStorybookCloseButton(58, () => {
+    // 3. 右上角手绘珊瑚红陶瓷关闭钮
+    const closeBtn = createStorybookCloseButton(56, () => {
       AudioManager.playButtonSound();
       this.close();
     });
-    closeBtn.position.set(cardW / 2 - 14, -cardH / 2 + 12);
-    this.contentLayer.addChild(closeBtn);
+    closeBtn.position.set(270, -334);
+    stageWrap.addChild(closeBtn);
 
-    // 内容流容器（超矮屏时自动微缩不裁切）
-    const body = new PIXI.Container();
-    body.scale.set(layoutScale);
-    body.position.set(0, -cardH / 2 + topPad * layoutScale);
-    this.contentLayer.addChild(body);
+    // 4. 顶部手绘双书签页签（七日签到 / 每日目标）
+    const hasQuestClaimable = summary.quests.some((q) => q.claimable) || summary.allClearChestClaimable;
+    const tabsRow = this.createTopTabs(summary.canCheckInToday, hasQuestClaimable);
+    tabsRow.position.set(0, -258);
+    stageWrap.addChild(tabsRow);
 
-    let cursorY = 0;
+    // 5. 页签内容区（彻底消除两套系统硬塞一屏的拥挤与碎框！）
+    if (this.activeTab === 'checkin') {
+      this.buildCheckInTabContent(stageWrap, summary, hasQuestClaimable);
+    } else {
+      this.buildQuestsTabContent(stageWrap, summary);
+    }
 
-    // ================== 区块 1：七日循环打卡 ==================
-    const sec1Title = this.createSectionHeader('七日打卡礼', '断签不重置 · 满7天享大奖', innerW);
-    sec1Title.position.set(0, cursorY);
-    body.addChild(sec1Title);
-    cursorY += sec1HeaderH;
+    this.startPulse();
+  }
+
+  private createTopTabs(checkinDot: boolean, questDot: boolean): PIXI.Container {
+    const row = new PIXI.Container();
+    const tabW = 214;
+    const tabH = 56;
+    const buildTab = (id: DailyActivityTab, label: string, x: number, showDot: boolean): PIXI.Container => {
+      const isAct = this.activeTab === id;
+      const wrap = new PIXI.Container();
+      wrap.position.set(x, 0);
+      const tex = getDailyV2Tex(isAct ? 'tabActive' : 'tabInactive');
+      if (tex) {
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5);
+        sp.width = tabW;
+        sp.height = tabH;
+        wrap.addChild(sp);
+      } else {
+        const g = new PIXI.Graphics();
+        g.beginFill(isAct ? 0xffa629 : 0xe8d3af, 1);
+        g.drawRoundedRect(-tabW / 2, -tabH / 2, tabW, tabH, tabH / 2);
+        g.endFill();
+        wrap.addChild(g);
+      }
+
+      const txt = new PIXI.Text(label, {
+        fontFamily: FONT_FAMILY,
+        fontSize: isAct ? 25 : 23,
+        fill: isAct ? 0xfffef8 : 0x7c4a22,
+        fontWeight: '900',
+        stroke: 0x6b2f0b,
+        strokeThickness: isAct ? 5 : 0,
+        lineJoin: 'round',
+      });
+      txt.anchor.set(0.5);
+      txt.resolution = 2;
+      txt.position.set(0, -1);
+      wrap.addChild(txt);
+
+      if (showDot && !isAct) {
+        const dot = new PIXI.Graphics();
+        dot.beginFill(0xff3b2f, 1);
+        dot.lineStyle(2.5, 0xfffdf6, 1);
+        dot.drawCircle(tabW / 2 - 14, -tabH / 2 + 8, 9);
+        dot.endFill();
+        wrap.addChild(dot);
+      }
+
+      wrap.eventMode = 'static';
+      wrap.cursor = 'pointer';
+      wrap.hitArea = new PIXI.Rectangle(-tabW / 2, -tabH / 2, tabW, tabH);
+      attachStorybookPressScale(wrap, 1);
+      wrap.on('pointertap', () => {
+        if (this.activeTab === id) return;
+        AudioManager.playButtonSound();
+        this.activeTab = id;
+        this.renderModal();
+      });
+      return wrap;
+    };
+
+    row.addChild(
+      buildTab('checkin', '七日签到', -116, checkinDot),
+      buildTab('quests', '每日目标', 116, questDot),
+    );
+    return row;
+  }
+
+  /**
+   * 页签 1：七日签到 —— 3×2 手绘陶瓷大卡 + 第 7 天鎏金绸带大奖 + 底部超大主行动绿钮（全程纯图标+粗数字，零冗余废字）
+   */
+  private buildCheckInTabContent(
+    parent: PIXI.Container,
+    summary: DailyActivitySummary,
+    hasQuestClaimable: boolean,
+  ): void {
+    const cellW = 152;
+    const cellH = 156;
+    const gapX = 12;
+    const gapY = 12;
+    const gridTopY = -212;
 
     for (let i = 0; i < 6; i += 1) {
       const dayView = summary.checkInDays[i]!;
       const col = i % 3;
       const row = Math.floor(i / 3);
-      const card = this.createCheckInSmallCard(dayView, cellW, cellH);
-      const x = -innerW / 2 + col * (cellW + gapX) + cellW / 2;
-      const y = cursorY + row * (cellH + gapY) + cellH / 2;
+      const x = (col - 1) * (cellW + gapX);
+      const y = gridTopY + row * (cellH + gapY) + cellH / 2;
+      const card = this.createCheckInTile(dayView, cellW, cellH);
       card.position.set(x, y);
-      body.addChild(card);
+      parent.addChild(card);
     }
-    cursorY += gridH + 12;
 
-    // 第 7 天通栏手绘金蜜大奖横幅
+    // 第 7 天鎏金大奖绸带横幅（4 大奖励图标直接排布，零说明长句！）
     const day7View = summary.checkInDays[6]!;
-    const day7Card = this.createCheckInDay7Banner(day7View, innerW, day7H);
-    day7Card.position.set(0, cursorY + day7H / 2);
-    body.addChild(day7Card);
-    cursorY += day7H + 16;
+    const day7 = this.createDay7GrandRibbon(day7View, 488, 112);
+    day7.position.set(0, 182);
+    parent.addChild(day7);
 
-    // ================== 区块 2：今日目标 + 手绘全勤宝箱 ==================
-    const sec2Header = this.createAllClearQuestBar(
-      innerW,
-      allClearH,
-      summary.completedQuestCount,
-      summary.totalQuestCount,
-      summary.allClearChestClaimable,
-      summary.allClearChestClaimed,
-      summary.allClearChestLabel,
-    );
-    sec2Header.position.set(0, cursorY + allClearH / 2);
-    body.addChild(sec2Header);
-    cursorY += allClearH + 12;
-
-    summary.quests.forEach((quest, idx) => {
-      const row = this.createQuestRow(quest, innerW, questRowH);
-      row.position.set(0, cursorY + idx * (questRowH + questGap) + questRowH / 2);
-      body.addChild(row);
-    });
+    // 底部单一强焦点大行动钮（今日可签 → 超大苹果绿「立即签到」；已签 → 轻量状态或直达目标奖励）
+    const ctaY = 290;
+    if (summary.canCheckInToday) {
+      const isDay7 = summary.currentCycleDay === 7;
+      const bigCta = this.createBigGreenCta(isDay7 ? '领取第7天大奖' : '立即签到', 316, 86, () => {
+        this.handleClaimCheckIn();
+      });
+      bigCta.position.set(0, ctaY);
+      parent.addChild(bigCta);
+      this.pulseTargets.push(bigCta);
+    } else if (hasQuestClaimable) {
+      const goQuestCta = this.createBigGreenCta('领今日目标奖励', 316, 84, () => {
+        AudioManager.playButtonSound();
+        this.activeTab = 'quests';
+        this.renderModal();
+      });
+      goQuestCta.position.set(0, ctaY);
+      parent.addChild(goQuestCta);
+      this.pulseTargets.push(goQuestCta);
+    } else {
+      const donePill = new PIXI.Container();
+      donePill.position.set(0, ctaY);
+      const tex = getDailyV2Tex('tabInactive');
+      if (tex) {
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5);
+        sp.width = 286;
+        sp.height = 64;
+        donePill.addChild(sp);
+      }
+      const txt = new PIXI.Text('今日已签 · 明日继续', {
+        fontFamily: FONT_FAMILY,
+        fontSize: 22,
+        fill: 0x7c4b24,
+        fontWeight: '900',
+      });
+      txt.anchor.set(0.5);
+      txt.resolution = 2;
+      donePill.addChild(txt);
+      parent.addChild(donePill);
+    }
   }
 
-  private createSectionHeader(title: string, subtitle: string, width: number): PIXI.Container {
-    const root = new PIXI.Container();
-
-    // 手账风格暖木圆点装饰 + 分隔虚线感底线
-    const deco = new PIXI.Graphics();
-    deco.beginFill(0xf0852e, 1);
-    deco.lineStyle(2.5, 0x522d18, 1);
-    deco.drawCircle(-width / 2 + 10, 15, 6);
-    deco.endFill();
-    root.addChild(deco);
-
-    const t = new PIXI.Text(title, {
-      fontFamily: FONT_FAMILY,
-      fontSize: 23,
-      fill: 0x5a2f15,
-      fontWeight: '900',
-    });
-    t.anchor.set(0, 0.5);
-    t.resolution = 2;
-    t.position.set(-width / 2 + 24, 15);
-    root.addChild(t);
-
-    const sub = new PIXI.Text(subtitle, {
-      fontFamily: FONT_FAMILY,
-      fontSize: 15,
-      fill: 0x99653a,
-      fontWeight: '800',
-    });
-    sub.anchor.set(1, 0.5);
-    sub.resolution = 2;
-    sub.position.set(width / 2 - 4, 16);
-    root.addChild(sub);
-    return root;
-  }
-
-  private createRewardPreviewIcon(item: DailyActivityRewardItem, size: number): PIXI.Container {
-    return createRewardIconNode(item, size, () => createCoinIcon(Math.round(size * 0.48)));
-  }
-
-  private createCheckInSmallCard(dayView: CheckInDayView, w: number, h: number): PIXI.Container {
+  private createCheckInTile(dayView: CheckInDayView, w: number, h: number): PIXI.Container {
     const root = new PIXI.Container();
     const isClaimable = dayView.status === 'claimable';
     const isClaimed = dayView.status === 'claimed';
 
-    // 手绘 9-Slice 粗墨线打卡小卡
-    const cardBg = createStorybookNineSlice(
-      isClaimable ? 'cardHighlight' : isClaimed ? 'cardClaimed' : 'cardParchment',
-      w,
-      h,
-      { left: 28, top: 28, right: 28, bottom: 28 },
-      {
-        fill: isClaimable ? 0xffefc2 : isClaimed ? 0xefe4cd : 0xfffcf4,
-        stroke: isClaimable ? 0xc75d16 : 0x7a4a24,
-        radius: 18,
-      },
-    );
-    root.addChild(cardBg);
-
-    // 顶部暖木/珊瑚手账标签条（内收留白，避免压到外框圆角墨线）
-    const tabG = new PIXI.Graphics();
-    const tabW = w - 28;
-    const tabH = 24;
-    const tabY = -h / 2 + 10;
-    tabG.beginFill(isClaimable ? 0xf27324 : isClaimed ? 0xb59c7d : 0xe8c796, 1);
-    tabG.lineStyle(2, isClaimable ? 0x732d0c : 0x7a4a24, 0.55);
-    tabG.drawRoundedRect(-tabW / 2, tabY, tabW, tabH, 12);
-    tabG.endFill();
-    root.addChild(tabG);
-
-    const dayLabel = new PIXI.Text(isClaimable ? `第${dayView.day}天 · 可签` : `第 ${dayView.day} 天`, {
-      fontFamily: FONT_FAMILY,
-      fontSize: 15,
-      fill: isClaimable || isClaimed ? 0xfffef8 : 0x5c3214,
-      fontWeight: '900',
-      stroke: 0x732d0c,
-      strokeThickness: isClaimable ? 3 : 0,
-    });
-    dayLabel.anchor.set(0.5);
-    dayLabel.resolution = 2;
-    dayLabel.position.set(0, tabY + tabH / 2);
-    root.addChild(dayLabel);
-
-    // 图标柔和奶白托碟（让道具图标饱满居中、绝不空荡漂浮）
-    const dish = new PIXI.Graphics();
-    dish.beginFill(isClaimable ? 0xfffef4 : 0xf7ead0, isClaimed ? 0.55 : 0.92);
-    dish.lineStyle(2, isClaimable ? 0xf0ab48 : 0xe3cca6, 0.7);
-    dish.drawCircle(0, 4, 27);
-    dish.endFill();
-    root.addChild(dish);
-
-    const primaryReward = dayView.rewards[0]!;
-    const icon = this.createRewardPreviewIcon(primaryReward, 48);
-    icon.position.set(0, 4);
-    icon.alpha = isClaimed ? 0.55 : 1;
-    root.addChild(icon);
-
-    const rewardTxt = new PIXI.Text(
-      isClaimed ? '已签到' : isClaimable ? '点击签到' : dayView.shortRewardLabel,
-      {
-        fontFamily: FONT_FAMILY,
-        fontSize: 16,
-        fill: isClaimed ? 0x458b3c : isClaimable ? 0xc4470c : 0x5c3416,
-        fontWeight: '900',
-      },
-    );
-    rewardTxt.anchor.set(0.5);
-    rewardTxt.resolution = 2;
-    if (rewardTxt.width > w - 32) {
-      rewardTxt.scale.set((w - 32) / rewardTxt.width);
+    // 今日可签柔和暖光晕
+    if (isClaimable) {
+      const glow = createSoftWarmAuraSprite(Math.max(w, h) * 1.18, 0xffd04a, 0.55);
+      root.addChild(glow);
     }
-    rewardTxt.position.set(0, h / 2 - 20);
-    root.addChild(rewardTxt);
 
-    // 已签盖章印记（手账风圆印章）
+    // 专属手绘 3 态瓷砖卡（零 drawRoundedRect！）
+    const cardTex = getDailyV2Tex(isClaimable ? 'cardActive' : isClaimed ? 'cardClaimed' : 'cardNormal');
+    if (cardTex) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      root.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(isClaimable ? 0xffe99c : isClaimed ? 0xe8e0cf : 0xfffcf4, 1);
+      g.drawRoundedRect(-w / 2, -h / 2, w, h, 16);
+      g.endFill();
+      root.addChild(g);
+    }
+
+    // 顶部极简日期标签（只写「第X天」，绝不堆砌废字！）
+    const dayTxt = new PIXI.Text(`第${dayView.day}天`, {
+      fontFamily: FONT_FAMILY,
+      fontSize: 19,
+      fill: isClaimable ? 0xfffef6 : isClaimed ? 0x6b6457 : 0x6b3a16,
+      fontWeight: '900',
+      stroke: 0x7a2e08,
+      strokeThickness: isClaimable ? 3.5 : 0,
+      lineJoin: 'round',
+    });
+    dayTxt.anchor.set(0.5);
+    dayTxt.resolution = 2;
+    dayTxt.position.set(0, -h / 2 + 19);
+    root.addChild(dayTxt);
+
+    // 中心 100% 图形化奖励展台（单件超大展示；多件并排或错落成束，配粗体 ×N 重点数字！）
+    const rewardCluster = this.createRewardCluster(dayView.rewards, w - 16, h - 46);
+    rewardCluster.position.set(0, 14);
+    rewardCluster.alpha = isClaimed ? 0.5 : 1;
+    root.addChild(rewardCluster);
+
+    // 已签盖上手绘翡翠对勾印章（零「已签到」碎字！）
     if (isClaimed) {
-      const stampWrap = new PIXI.Container();
-      stampWrap.position.set(w / 2 - 22, 6);
-      stampWrap.rotation = -0.18;
-      const stamp = new PIXI.Graphics();
-      stamp.beginFill(0x4cb848, 0.95);
-      stamp.lineStyle(2.5, 0xfffdf6, 1);
-      stamp.drawCircle(0, 0, 14);
-      stamp.endFill();
-      const check = new PIXI.Text('✓', {
-        fontFamily: FONT_FAMILY,
-        fontSize: 17,
-        fill: 0xffffff,
-        fontWeight: '900',
-      });
-      check.anchor.set(0.5);
-      stampWrap.addChild(stamp, check);
-      root.addChild(stampWrap);
+      const seal = this.createCheckSeal(62);
+      seal.position.set(0, 14);
+      seal.rotation = -0.14;
+      root.addChild(seal);
     }
 
     if (isClaimable) {
@@ -449,144 +563,239 @@ export class DailyActivityOverlay extends PIXI.Container {
       root.cursor = 'pointer';
       root.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
       attachStorybookPressScale(root, 1);
-      root.on('pointertap', () => {
-        this.handleClaimCheckIn();
-      });
+      root.on('pointertap', () => this.handleClaimCheckIn());
     }
 
     return root;
   }
 
-  private createCheckInDay7Banner(dayView: CheckInDayView, w: number, h: number): PIXI.Container {
+  /**
+   * 图形化奖励簇渲染器：彻底替代小字长句，按 1 / 2 / 3 件自动排版大图标 + 粗体 ×N！
+   */
+  private createRewardCluster(
+    rewards: readonly DailyActivityRewardItem[],
+    maxW: number,
+    _maxH: number,
+  ): PIXI.Container {
+    const wrap = new PIXI.Container();
+    const count = rewards.length;
+
+    if (count === 1) {
+      const item = rewards[0]!;
+      const icon = this.createRewardIcon(item, 66);
+      icon.position.set(0, -10);
+      const qty = this.createQtyLabel(`×${item.count}`, 25, item.kind === 'coins');
+      qty.position.set(0, 36);
+      wrap.addChild(icon, qty);
+      return wrap;
+    }
+
+    if (count === 2) {
+      const spacing = Math.min(62, maxW * 0.46);
+      rewards.forEach((item, idx) => {
+        const cx = (idx === 0 ? -0.5 : 0.5) * spacing;
+        const icon = this.createRewardIcon(item, 52);
+        icon.position.set(cx, -8);
+        const qty = this.createQtyLabel(`×${item.count}`, 20, item.kind === 'coins');
+        qty.position.set(cx, 32);
+        wrap.addChild(icon, qty);
+      });
+      return wrap;
+    }
+
+    // 3 件礼包：舒展品字排布，图标与 ×N 数字零挤压重叠
+    const positions = [
+      { x: -38, y: -15 },
+      { x: 38, y: -15 },
+      { x: 0, y: 28 },
+    ];
+    rewards.slice(0, 3).forEach((item, idx) => {
+      const pos = positions[idx]!;
+      const icon = this.createRewardIcon(item, 42);
+      icon.position.set(pos.x, pos.y);
+      const qty = this.createQtyLabel(`×${item.count}`, 16, item.kind === 'coins');
+      qty.position.set(pos.x + 16, pos.y + 16);
+      wrap.addChild(icon, qty);
+    });
+    return wrap;
+  }
+
+  private createDay7GrandRibbon(dayView: CheckInDayView, w: number, h: number): PIXI.Container {
     const root = new PIXI.Container();
     const isClaimable = dayView.status === 'claimable';
     const isClaimed = dayView.status === 'claimed';
 
-    const bg = createStorybookNineSlice(
-      isClaimed ? 'cardClaimed' : 'day7Banner',
-      w,
-      h,
-      isClaimed ? { left: 28, top: 28, right: 28, bottom: 28 } : { left: 60, top: 24, right: 60, bottom: 24 },
-      { fill: 0xffe494, stroke: 0x522d18, radius: 22, strokeWidth: 5 },
-    );
-    root.addChild(bg);
+    if (isClaimable) {
+      const glow = createSoftWarmAuraSprite(w * 0.85, 0xffd54a, 0.45);
+      glow.scale.set(1.2, 0.42);
+      root.addChild(glow);
+    }
 
-    // 左上角暖红手绘缎带角标
-    const badge = new PIXI.Graphics();
-    badge.beginFill(0xe54d2b, 1);
-    badge.lineStyle(3, 0x592412, 1);
-    badge.drawRoundedRect(-w / 2 + 16, -h / 2 + 12, 114, 30, 15);
-    badge.endFill();
-    const badgeTxt = new PIXI.Text('第7天大奖', {
+    const tex = getDailyV2Tex('day7Banner');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      if (isClaimed) sp.alpha = 0.72;
+      root.addChild(sp);
+    }
+
+    // 左侧强视觉焦点：避让左端红绸尾端，落稳在鎏金横幅洁净区
+    const leftTitle = new PIXI.Text('第7天', {
       fontFamily: FONT_FAMILY,
-      fontSize: 16,
-      fill: 0xfff8df,
+      fontSize: 24,
+      fill: 0xfffef4,
       fontWeight: '900',
-      stroke: 0x6e200e,
-      strokeThickness: 3,
+      stroke: 0x8a2c0c,
+      strokeThickness: 5.5,
+      lineJoin: 'round',
     });
-    badgeTxt.anchor.set(0.5);
-    badgeTxt.resolution = 2;
-    badgeTxt.position.set(-w / 2 + 73, -h / 2 + 27);
-    root.addChild(badge, badgeTxt);
+    leftTitle.anchor.set(0.5);
+    leftTitle.resolution = 2;
+    leftTitle.position.set(-w / 2 + 122, -16);
 
-    const desc = new PIXI.Text(dayView.shortRewardLabel, {
+    const leftSub = new PIXI.Text('超级大奖', {
       fontFamily: FONT_FAMILY,
-      fontSize: 22,
-      fill: 0x5c2b10,
+      fontSize: 21,
+      fill: 0xb8350e,
       fontWeight: '900',
-      stroke: 0xfffaf0,
+      stroke: 0xfff7dc,
       strokeThickness: 4,
       lineJoin: 'round',
     });
-    desc.anchor.set(0, 0.5);
-    desc.resolution = 2;
-    desc.position.set(-w / 2 + 20, 18);
-    root.addChild(desc);
+    leftSub.anchor.set(0.5);
+    leftSub.resolution = 2;
+    leftSub.position.set(-w / 2 + 122, 18);
+    root.addChild(leftTitle, leftSub);
 
-    if (isClaimable) {
-      const btn = createStorybookButton('领大奖', 132, 52, 'orange', 21);
-      btn.position.set(w / 2 - 82, 0);
-      btn.on('pointertap', () => this.handleClaimCheckIn());
-      root.addChild(btn);
-    } else if (isClaimed) {
-      const doneTxt = new PIXI.Text('✓ 本轮已领', {
-        fontFamily: FONT_FAMILY,
-        fontSize: 20,
-        fill: 0x458b3c,
-        fontWeight: '900',
-      });
-      doneTxt.anchor.set(1, 0.5);
-      doneTxt.resolution = 2;
-      doneTxt.position.set(w / 2 - 24, 0);
-      root.addChild(doneTxt);
-    } else {
-      const iconsWrap = new PIXI.Container();
-      dayView.rewards.slice(0, 3).forEach((item, idx) => {
-        const halo = new PIXI.Graphics();
-        halo.beginFill(0xfffef6, 0.88);
-        halo.lineStyle(2.5, 0xc78028, 0.65);
-        halo.drawCircle(idx * 50, 0, 26);
-        halo.endFill();
-        iconsWrap.addChild(halo);
+    // 右侧直接排布全部 4 个真实大奖励图标 + 粗体 ×N（零圆框、零说明文字！）
+    const startX = -w / 2 + 212;
+    const stepX = 72;
+    dayView.rewards.slice(0, 4).forEach((item, idx) => {
+      const rx = startX + idx * stepX;
+      const icon = this.createRewardIcon(item, 56);
+      icon.position.set(rx, -10);
+      icon.alpha = isClaimed ? 0.55 : 1;
+      const qty = this.createQtyLabel(`×${item.count}`, 21, item.kind === 'coins');
+      qty.position.set(rx, 30);
+      qty.alpha = isClaimed ? 0.6 : 1;
+      root.addChild(icon, qty);
+    });
 
-        const ic = this.createRewardPreviewIcon(item, 46);
-        ic.position.set(idx * 50, 0);
-        iconsWrap.addChild(ic);
-      });
-      iconsWrap.position.set(w / 2 - 140, 1);
-      root.addChild(iconsWrap);
+    if (isClaimed) {
+      const seal = this.createCheckSeal(68);
+      seal.position.set(w / 2 - 58, 0);
+      seal.rotation = -0.12;
+      root.addChild(seal);
+    } else if (isClaimable) {
+      root.eventMode = 'static';
+      root.cursor = 'pointer';
+      root.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+      attachStorybookPressScale(root, 1);
+      root.on('pointertap', () => this.handleClaimCheckIn());
     }
 
     return root;
   }
 
-  private createAllClearQuestBar(
-    w: number,
-    h: number,
-    done: number,
-    total: number,
-    claimable: boolean,
-    claimed: boolean,
-    rewardLabel: string,
-  ): PIXI.Container {
+  /**
+   * 页签 2：每日目标 —— 顶部鎏金全勤宝箱丝带 + 3 条极简手绘任务带（零重框、零长句、图标先导）
+   */
+  private buildQuestsTabContent(parent: PIXI.Container, summary: DailyActivitySummary): void {
+    // 1. 顶部全勤宝箱总览横幅
+    const chestBanner = this.createAllClearChestBanner(summary, 488, 114);
+    chestBanner.position.set(0, -148);
+    parent.addChild(chestBanner);
+
+    // 2. 三条极简手绘暖奶任务横带
+    const rowW = 482;
+    const rowH = 104;
+    const rowGap = 16;
+    const firstRowY = -20;
+    summary.quests.forEach((quest, idx) => {
+      const row = this.createCleanQuestStrip(quest, rowW, rowH);
+      row.position.set(0, firstRowY + idx * (rowH + rowGap));
+      parent.addChild(row);
+    });
+
+    // 底部安静刷新提示（极低存在感，不抢焦点）
+    const foot = new PIXI.Text('每日 00:00 重置目标', {
+      fontFamily: FONT_FAMILY,
+      fontSize: 16,
+      fill: 0xa3784e,
+      fontWeight: '800',
+    });
+    foot.anchor.set(0.5);
+    foot.resolution = 2;
+    foot.position.set(0, 308);
+    parent.addChild(foot);
+  }
+
+  private createAllClearChestBanner(summary: DailyActivitySummary, w: number, h: number): PIXI.Container {
     const root = new PIXI.Container();
+    const claimable = summary.allClearChestClaimable;
+    const claimed = summary.allClearChestClaimed;
 
-    const barBg = createStorybookNineSlice(
-      claimable ? 'cardHighlight' : 'cardParchment',
-      w,
-      h,
-      { left: 26, top: 20, right: 26, bottom: 20 },
-      { fill: claimable ? 0xfff0be : 0xf6e6c8, stroke: 0x7a4a24, radius: 18, strokeWidth: 3.5 },
-    );
-    root.addChild(barBg);
+    const tex = getDailyV2Tex('day7Banner');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      if (claimed) sp.alpha = 0.72;
+      root.addChild(sp);
+    }
 
-    // 手绘全勤宝箱小图标
+    // 左侧手绘大宝箱图标（稳嵌鎏金区内部，不压左端红绸折角）
     const chestTex = getStorybookTexture('dailyChestIcon');
-    let titleLeftX = -w / 2 + 18;
     if (chestTex) {
       const chest = new PIXI.Sprite(chestTex);
       chest.anchor.set(0.5);
-      chest.scale.set(44 / Math.max(chestTex.width, chestTex.height));
-      chest.position.set(-w / 2 + 34, -1);
+      chest.scale.set(70 / Math.max(chestTex.width, chestTex.height));
+      chest.position.set(-w / 2 + 104, -2);
+      if (claimable) {
+        const aura = createSoftWarmAuraSprite(104, 0xffe466, 0.7);
+        aura.position.copyFrom(chest.position);
+        root.addChild(aura);
+        this.pulseTargets.push(chest);
+      }
       root.addChild(chest);
-      titleLeftX = -w / 2 + 62;
     }
 
-    const title = new PIXI.Text(`今日目标 (${done}/${total})`, {
+    // 中间：粗体「全勤宝箱 0/3」 + 3 颗进度圆珠（一眼看懂！）
+    const title = new PIXI.Text(`全勤宝箱  ${summary.completedQuestCount}/${summary.totalQuestCount}`, {
       fontFamily: FONT_FAMILY,
-      fontSize: 20,
-      fill: 0x5a2f15,
+      fontSize: 22,
+      fill: 0x632d0e,
       fontWeight: '900',
+      stroke: 0xfff8e0,
+      strokeThickness: 3.5,
+      lineJoin: 'round',
     });
     title.anchor.set(0, 0.5);
     title.resolution = 2;
-    title.position.set(titleLeftX, 0);
+    title.position.set(-w / 2 + 150, -16);
     root.addChild(title);
 
+    const pips = new PIXI.Graphics();
+    const pipW = 44;
+    const pipH = 12;
+    for (let i = 0; i < summary.totalQuestCount; i += 1) {
+      const px = -w / 2 + 150 + i * (pipW + 8);
+      const py = 14;
+      const done = i < summary.completedQuestCount;
+      pips.beginFill(done ? 0x54c23e : 0xdcb87c, 1);
+      pips.lineStyle(2, 0x733b14, 0.65);
+      pips.drawRoundedRect(px, py, pipW, pipH, pipH / 2);
+      pips.endFill();
+    }
+    root.addChild(pips);
+
+    // 右侧：可领出按钮 / 已领盖绿章 / 未满直接展示宝箱双奖励大图标！
     if (claimable) {
-      const btn = createStorybookButton(`领全勤礼 ${rewardLabel}`, 228, 44, 'orange', 17);
-      btn.position.set(w / 2 - 128, 0);
+      const btn = createStorybookButton('领宝箱', 118, 54, 'orange', 22);
+      btn.position.set(w / 2 - 80, 0);
       btn.on('pointertap', () => {
         AudioManager.playBadgeUnlockSound();
         const res = claimDailyAllClearChest();
@@ -597,142 +806,119 @@ export class DailyActivityOverlay extends PIXI.Container {
         }
       });
       root.addChild(btn);
+      this.pulseTargets.push(btn);
+    } else if (claimed) {
+      const seal = this.createCheckSeal(66);
+      seal.position.set(w / 2 - 64, 0);
+      seal.rotation = -0.14;
+      root.addChild(seal);
     } else {
-      const rightTxt = new PIXI.Text(
-        claimed ? '✓ 全勤宝箱已开启' : `全勤奖：${rewardLabel}`,
-        {
-          fontFamily: FONT_FAMILY,
-          fontSize: 16,
-          fill: claimed ? 0x458b3c : 0xb35212,
-          fontWeight: '900',
-        },
-      );
-      rightTxt.anchor.set(1, 0.5);
-      rightTxt.resolution = 2;
-      rightTxt.position.set(w / 2 - 18, 0);
-      root.addChild(rightTxt);
+      DAILY_ALL_CLEAR_CHEST_REWARDS.forEach((item, idx) => {
+        const rx = w / 2 - 116 + idx * 62;
+        const ic = this.createRewardIcon(item, 48);
+        ic.position.set(rx, -10);
+        const qty = this.createQtyLabel(`×${item.count}`, 19, item.kind === 'coins');
+        qty.position.set(rx, 26);
+        root.addChild(ic, qty);
+      });
     }
 
     return root;
   }
 
-  private createQuestRow(quest: DailyQuestView, w: number, h: number): PIXI.Container {
+  private createCleanQuestStrip(quest: DailyQuestView, w: number, h: number): PIXI.Container {
     const root = new PIXI.Container();
-    const bg = createStorybookNineSlice(
-      quest.claimable ? 'cardHighlight' : quest.claimed ? 'cardClaimed' : 'cardParchment',
-      w,
-      h,
-      { left: 28, top: 24, right: 28, bottom: 24 },
-      {
-        fill: quest.claimable ? 0xfff5d1 : 0xfffcf4,
-        stroke: quest.claimable ? 0xc75d16 : 0x7a4a24,
-        radius: 20,
-      },
-    );
-    root.addChild(bg);
 
-    // 左侧手绘暖木边圆托盘 + 饱满奖励图标
-    const medalX = -w / 2 + 44;
-    const medal = new PIXI.Graphics();
-    medal.beginFill(0xfff9ea, 1);
-    medal.lineStyle(3, 0x8f592c, 0.75);
-    medal.drawCircle(medalX, 0, 30);
-    medal.endFill();
-    root.addChild(medal);
+    // 轻盈暖奶手绘横带（无厚重黑棕方框！）
+    const stripTex = getDailyV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      if (quest.claimable) {
+        sp.tint = 0xfff0b8;
+      } else if (quest.claimed) {
+        sp.alpha = 0.72;
+      }
+      root.addChild(sp);
+    }
 
-    const showcaseReward = quest.rewards.find((r) => r.kind !== 'coins') ?? quest.rewards[0]!;
-    const icon = this.createRewardPreviewIcon(showcaseReward, 50);
-    icon.position.set(medalX, 0);
-    root.addChild(icon);
+    // 左侧：直接展示真实奖励大图标 + 粗体 ×N（彻底去掉圆框与奖励文字！）
+    const rewardX = -w / 2 + 56;
+    if (quest.rewards.length === 1) {
+      const item = quest.rewards[0]!;
+      const ic = this.createRewardIcon(item, 56);
+      ic.position.set(rewardX, -10);
+      const qty = this.createQtyLabel(`×${item.count}`, 21, item.kind === 'coins');
+      qty.position.set(rewardX, 27);
+      root.addChild(ic, qty);
+    } else {
+      quest.rewards.slice(0, 2).forEach((item, idx) => {
+        const rx = rewardX + (idx === 0 ? -24 : 24);
+        const ic = this.createRewardIcon(item, 44);
+        ic.position.set(rx, -10);
+        const qty = this.createQtyLabel(`×${item.count}`, 18, item.kind === 'coins');
+        qty.position.set(rx, 24);
+        root.addChild(ic, qty);
+      });
+    }
 
-    const textLeft = -w / 2 + 86;
-    const title = new PIXI.Text(`${quest.title} `, {
+    // 中部：仅 1 行大字重点目标 + 1 条饱满进度条（删净冗余标题与啰嗦长描述！）
+    const textLeft = -w / 2 + 116;
+    const goalText = new PIXI.Text(QUEST_CONCISE_GOAL[quest.id] ?? quest.title, {
       fontFamily: FONT_FAMILY,
-      fontSize: 20,
+      fontSize: 21,
       fill: 0x522a12,
       fontWeight: '900',
     });
-    title.anchor.set(0, 0.5);
-    title.resolution = 2;
-    title.position.set(textLeft, -23);
-    root.addChild(title);
+    goalText.anchor.set(0, 0.5);
+    goalText.resolution = 2;
+    goalText.position.set(textLeft, -18);
+    root.addChild(goalText);
 
-    const rewardBadge = new PIXI.Text(quest.rewardLabel, {
-      fontFamily: FONT_FAMILY,
-      fontSize: 16,
-      fill: 0xd45910,
-      fontWeight: '900',
-    });
-    rewardBadge.anchor.set(0, 0.5);
-    rewardBadge.resolution = 2;
-    rewardBadge.position.set(textLeft + title.width + 4, -23);
-    root.addChild(rewardBadge);
-
-    const desc = new PIXI.Text(quest.desc, {
-      fontFamily: FONT_FAMILY,
-      fontSize: 15,
-      fill: 0x825834,
-      fontWeight: '800',
-    });
-    desc.anchor.set(0, 0.5);
-    desc.resolution = 2;
-    desc.position.set(textLeft, 2);
-    root.addChild(desc);
-
-    // 手绘粗墨线进度槽（替代细线条条）
-    const barW = 230;
+    const barW = 168;
     const barH = 18;
-    const barX = textLeft;
-    const barY = 26;
+    const barY = 18;
     const ratio = Math.min(1, quest.progress / Math.max(1, quest.target));
-    const barGfx = new PIXI.Graphics();
-    barGfx.beginFill(0xe9d6b3, 1);
-    barGfx.lineStyle(2.5, 0x734420, 0.85);
-    barGfx.drawRoundedRect(barX, barY - barH / 2, barW, barH, barH / 2);
-    barGfx.endFill();
+    const barG = new PIXI.Graphics();
+    barG.beginFill(0xe9d4b0, 1);
+    barG.drawRoundedRect(textLeft, barY - barH / 2, barW, barH, barH / 2);
+    barG.endFill();
     if (ratio > 0) {
-      const fillW = Math.max(barH - 4, (barW - 4) * ratio);
-      barGfx.lineStyle(0);
-      barGfx.beginFill(quest.completed ? 0x59c441 : 0xffa026, 1);
-      barGfx.drawRoundedRect(barX + 2, barY - barH / 2 + 2, fillW, barH - 4, (barH - 4) / 2);
-      barGfx.endFill();
-      barGfx.beginFill(0xffffff, 0.36);
-      barGfx.drawRoundedRect(barX + 6, barY - barH / 2 + 4, Math.max(6, fillW - 8), 4, 2);
-      barGfx.endFill();
+      const fw = Math.max(barH - 2, (barW - 4) * ratio);
+      barG.beginFill(quest.completed ? 0x52c23e : 0xff9b24, 1);
+      barG.drawRoundedRect(textLeft + 2, barY - barH / 2 + 2, fw, barH - 4, (barH - 4) / 2);
+      barG.endFill();
     }
-    root.addChild(barGfx);
+    root.addChild(barG);
 
     const progTxt = new PIXI.Text(`${quest.progress}/${quest.target}`, {
       fontFamily: FONT_FAMILY,
-      fontSize: 14,
-      fill: 0x6b3f1c,
+      fontSize: 17,
+      fill: 0x7a4822,
       fontWeight: '900',
     });
     progTxt.anchor.set(0, 0.5);
     progTxt.resolution = 2;
-    progTxt.position.set(barX + barW + 8, barY);
+    progTxt.position.set(textLeft + barW + 8, barY);
     root.addChild(progTxt);
 
-    // 右侧手绘 3D 釉面行动按钮
-    const btnX = w / 2 - 74;
+    // 右侧：行动钮 / 已领手绘绿章
+    const btnX = w / 2 - 68;
     if (quest.claimable) {
-      const btn = createStorybookButton('领取', 118, 50, 'orange', 20);
+      const btn = createStorybookButton('领取', 106, 50, 'orange', 21);
       btn.position.set(btnX, 0);
       btn.on('pointertap', () => this.handleClaimQuest(quest.id));
       root.addChild(btn);
+      this.pulseTargets.push(btn);
     } else if (quest.claimed) {
-      const done = new PIXI.Text('✓ 已完成', {
-        fontFamily: FONT_FAMILY,
-        fontSize: 19,
-        fill: 0x458b3c,
-        fontWeight: '900',
-      });
-      done.anchor.set(0.5);
-      done.resolution = 2;
-      done.position.set(btnX, 0);
-      root.addChild(done);
+      const seal = this.createCheckSeal(56);
+      seal.position.set(btnX, 0);
+      seal.rotation = -0.14;
+      root.addChild(seal);
     } else {
-      const goBtn = createStorybookButton('去完成', 118, 50, 'green', 20);
+      const goBtn = createStorybookButton('去完成', 106, 50, 'green', 20);
       goBtn.position.set(btnX, 0);
       goBtn.on('pointertap', () => {
         AudioManager.playButtonSound();
@@ -743,6 +929,83 @@ export class DailyActivityOverlay extends PIXI.Container {
     }
 
     return root;
+  }
+
+  private createBigGreenCta(label: string, w: number, h: number, onTap: () => void): PIXI.Container {
+    const wrap = new PIXI.Container();
+    const tex = getDailyV2Tex('ctaGreen');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      wrap.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0x46bd2d, 1);
+      g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      g.endFill();
+      wrap.addChild(g);
+    }
+
+    const txt = new PIXI.Text(label, {
+      fontFamily: FONT_FAMILY,
+      fontSize: 30,
+      fill: 0xfffef8,
+      fontWeight: '900',
+      stroke: 0x1e5c10,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    txt.position.set(0, -3);
+    wrap.addChild(txt);
+
+    wrap.eventMode = 'static';
+    wrap.cursor = 'pointer';
+    wrap.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+    attachStorybookPressScale(wrap, 1);
+    wrap.on('pointertap', onTap);
+    return wrap;
+  }
+
+  private createCheckSeal(size: number): PIXI.Container {
+    const wrap = new PIXI.Container();
+    const tex = getDailyV2Tex('sealCheck');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = size;
+      sp.height = size;
+      wrap.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0x49c144, 1);
+      g.drawCircle(0, 0, size / 2);
+      g.endFill();
+      wrap.addChild(g);
+    }
+    return wrap;
+  }
+
+  private createRewardIcon(item: DailyActivityRewardItem, size: number): PIXI.Container {
+    return createRewardIconNode(item, size, () => createCoinIcon(Math.round(size * 0.48)));
+  }
+
+  private createQtyLabel(text: string, fontSize: number, isGold: boolean): PIXI.Text {
+    const t = new PIXI.Text(text, {
+      fontFamily: FONT_FAMILY,
+      fontSize,
+      fill: isGold ? 0xffe85c : 0xfffef6,
+      fontWeight: '900',
+      stroke: isGold ? 0x6e310a : 0x522a12,
+      strokeThickness: Math.max(4, Math.round(fontSize * 0.24)),
+      lineJoin: 'round',
+    });
+    t.anchor.set(0.5);
+    t.resolution = 2;
+    return t;
   }
 
   private handleClaimCheckIn(): void {
