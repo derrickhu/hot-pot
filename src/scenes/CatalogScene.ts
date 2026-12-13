@@ -974,6 +974,7 @@ export class CatalogScene implements Scene {
       ...GACHA_BOWL_RIM_UNLOCKS.map((u) => ({
         kind: 'rim' as const,
         key: u.key,
+        cosmeticId: `cos_rim_${u.key}`,
         label: u.label,
         levelNumber: 0,
         isGachaExclusive: true,
@@ -984,6 +985,7 @@ export class CatalogScene implements Scene {
       ...GACHA_BOWL_SOUP_UNLOCKS.map((u) => ({
         kind: 'soup' as const,
         key: u.key,
+        cosmeticId: `cos_soup_${u.key}`,
         label: u.label,
         levelNumber: 0,
         isGachaExclusive: true,
@@ -1129,6 +1131,27 @@ export class CatalogScene implements Scene {
         const lb = this.createCellLabel(entry.label, true, 16);
         lb.position.set(0, innerTop + innerH * 0.64);
         cell.addChild(lb);
+
+        // 已拥有扭蛋藏品右上角展示清爽无框金星（2★微光 / 3★流金典藏一目了然）
+        if (entry.cosmeticId) {
+          const prog = getCosmeticProgress(entry.cosmeticId);
+          if (prog && prog.star >= 1) {
+            const starStr = '★'.repeat(prog.star);
+            const starBadge = new PIXI.Text(starStr, {
+              fontFamily: STORYBOOK_FONT_FAMILY,
+              fontSize: prog.star >= 3 ? 14 : 13,
+              fill: prog.star >= 3 ? 0xffd84a : prog.star === 2 ? 0xffe885 : 0xf2cb74,
+              fontWeight: '900',
+              stroke: 0x6b3208,
+              strokeThickness: 3,
+              lineJoin: 'round',
+            });
+            starBadge.anchor.set(1, 0.5);
+            starBadge.resolution = 2;
+            starBadge.position.set(innerW / 2 - 4, innerTop + 12);
+            cell.addChild(starBadge);
+          }
+        }
 
         const pillW = 114;
         const pillH = 30;

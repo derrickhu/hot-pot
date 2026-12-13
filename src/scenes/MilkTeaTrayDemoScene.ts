@@ -23,7 +23,13 @@ import { Haptics } from '@/core/Haptics';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
-import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
+import {
+  getEquippedBearHatId,
+  getEquippedBearHatStar,
+  getEquippedShopkeeperId,
+  getEquippedShopkeeperStar,
+} from '@/game/CosmeticCollectionState';
+import { CosmeticStarAura } from '@/gameobjects/CosmeticStarAura';
 import {
   consumeUniversalToolTicket,
   getUniversalToolTicketCount,
@@ -320,6 +326,7 @@ export class MilkTeaTrayDemoScene implements Scene {
   private bgSprite: PIXI.Sprite | null = null;
   private readonly shopkeeperWrap = new PIXI.Container();
   private readonly shopkeeperInner = new PIXI.Container();
+  private readonly shopkeeperStarAura = new CosmeticStarAura();
   private readonly shopkeeperSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly shopkeeperHatLayer = new PIXI.Container();
   private shopkeeperPhase = 0;
@@ -475,6 +482,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       this.shopkeeperWrap.y = this.shopkeeperBaseY + breath * 1.8;
       this.shopkeeperWrap.rotation = Math.sin(this.shopkeeperPhase * 1.45) * 0.016;
       this.shopkeeperWrap.scale.set(1 - breath * 0.008, 1 + breath * 0.012);
+      this.shopkeeperStarAura.update(dt);
     }
     if (this.dragState && !this.dragState.snap) {
       this.dragWobblePhase += dt;
@@ -517,7 +525,7 @@ export class MilkTeaTrayDemoScene implements Scene {
 
     // 同步复用首页 5 只丑萌店长 + 20 组已校准帽饰，稳坐于果茶店窗口后方、点单木吧台之后
     this.shopkeeperSprite.anchor.set(0.5, 1);
-    this.shopkeeperInner.addChild(this.shopkeeperSprite, this.shopkeeperHatLayer);
+    this.shopkeeperInner.addChild(this.shopkeeperStarAura, this.shopkeeperSprite, this.shopkeeperHatLayer);
     this.shopkeeperWrap.addChild(this.shopkeeperInner);
     this.shopkeeperWrap.zIndex = 1;
     this.shopkeeperWrap.visible = false;
@@ -698,6 +706,14 @@ export class MilkTeaTrayDemoScene implements Scene {
       const hatTopRelBear = hatY - Math.round(hatTex.height * sc * 0.72);
       hatExtraTop = Math.max(0, -hatTopRelBear - h);
     }
+
+    this.shopkeeperStarAura.configure({
+      mode: 'mascot',
+      star: Math.max(getEquippedShopkeeperStar(), getEquippedBearHatStar()),
+      width: w,
+      height: h,
+      centerY: -h * 0.5,
+    });
 
     // 自适应窗口净空限高：确保店长与高帽都完整落于「果茶店 Lv.X」胶囊下方与木点单吧台之间，绝不越界遮挡
     const availTopY = gameTopBarY(Game.safeTop) + 34;

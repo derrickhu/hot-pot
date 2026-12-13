@@ -26,6 +26,8 @@ import {
   resolveEffectiveBowlRimKey,
   resolveEffectiveBowlSoupKey,
 } from '@/game/BowlSkinState';
+import { getBowlCosmeticStar } from '@/game/CosmeticCollectionState';
+import { CosmeticStarAura } from '@/gameobjects/CosmeticStarAura';
 import { computeBowlClearCoinReward } from '@/config/economy';
 import {
   BOWL_THEMES,
@@ -630,6 +632,7 @@ export class BowlScene implements Scene {
   private currentSoupKey: BowlSoupKey = DEFAULT_BOWL_SOUP_KEY;
   /** 碗内叠放顺序（自下而上）：水晶碗沿 → 汤 → 程序兜底汤 */
   private readonly bowlStack = new PIXI.Container();
+  private readonly bowlStarAura = new CosmeticStarAura();
   private readonly plateOrderRefPoint = new PIXI.Point(98, Game.safeTop + 150);
   private readonly orderProgressRoot = new PIXI.Container();
   private readonly orderProgressTrack = new PIXI.Graphics();
@@ -1363,6 +1366,8 @@ export class BowlScene implements Scene {
     this.soupInnerRimShadow.eventMode = 'none';
     this.bowlStack.addChild(this.soupInnerRimShadow);
     this.bowlStack.addChild(this.rimSprite);
+    this.bowlStarAura.position.set(this.bowlCenter.x, this.bowlCenter.y);
+    this.bowlStack.addChild(this.bowlStarAura);
     this.bowlStack.addChild(this.soupProcedural);
     this.prepareSoupDisplacement();
     this.bowlStack.addChild(this.soupDisplacementSprite);
@@ -1765,6 +1770,14 @@ export class BowlScene implements Scene {
       const rimHalfH = this.rimSprite.visible ? this.rimSprite.height / 2 : this.bowlRadiusY;
       this.redrawBowlGroundingShadow(rimHalfW, rimHalfH);
       this.redrawSoupInnerRimShadow(this.soupSprite.width / 2, this.soupSprite.height / 2);
+      this.bowlStarAura.position.set(this.bowlCenter.x, this.bowlCenter.y);
+      this.bowlStarAura.configure({
+        mode: 'bowl',
+        star: getBowlCosmeticStar(rimKey, soupKey),
+        width: rimHalfW * 2,
+        height: rimHalfH * 2,
+        centerY: 0,
+      });
     } else {
       this.soupSprite.visible = false;
       this.soupFlowLayer.visible = false;
@@ -2203,6 +2216,7 @@ export class BowlScene implements Scene {
     this.submergedWaterFilter?.step(dt, 0.003 + waveBoost * 0.6);
     this.liquidFlow.update(dt, this.shuffleDepthSwapSec > 0);
     this.bowlWaterlineFxLayer.update(dt);
+    this.bowlStarAura.update(dt);
 
     const overlaySprite = this.soupSurfaceOverlaySprite as SoupSurfaceSprite;
     if (this.soupSurfaceOverlaySprite.parent) {

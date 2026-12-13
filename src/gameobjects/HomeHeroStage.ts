@@ -15,7 +15,14 @@ import {
 } from '@/config/cosmetics';
 import { getBowlLevelIndex } from '@/game/BowlProgress';
 import { resolveEffectiveBowlRimKey, resolveEffectiveBowlSoupKey } from '@/game/BowlSkinState';
-import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
+import {
+  getBowlCosmeticStar,
+  getEquippedBearHatId,
+  getEquippedBearHatStar,
+  getEquippedShopkeeperId,
+  getEquippedShopkeeperStar,
+} from '@/game/CosmeticCollectionState';
+import { CosmeticStarAura } from '@/gameobjects/CosmeticStarAura';
 import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
 import {
   loadBowlSubpackage,
@@ -88,6 +95,7 @@ export class HomeHeroStage extends PIXI.Container {
   private readonly callbacks: HomeHeroStageCallbacks;
   private readonly bearWrap = new PIXI.Container();
   private readonly bearShadow = new PIXI.Graphics();
+  private readonly bearStarAura = new CosmeticStarAura();
   private readonly bearSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly bearHatLayer = new PIXI.Container();
   private readonly speechBubble = new PIXI.Container();
@@ -99,6 +107,7 @@ export class HomeHeroStage extends PIXI.Container {
   private readonly bowlBaseLayer = new PIXI.Container();
   private readonly bowlFruitsLayer = new PIXI.Container();
   private readonly bowlRimOverlayLayer = new PIXI.Container();
+  private readonly bowlStarAura = new CosmeticStarAura();
   private readonly bowlGlintLayer = new PIXI.Graphics();
   private readonly wardrobePill = new PIXI.Container();
   private readonly burstLayer = new PIXI.Container();
@@ -124,9 +133,9 @@ export class HomeHeroStage extends PIXI.Container {
     super();
     this.callbacks = callbacks;
 
-    // 1. 前台萌宠店长（锚定底部中心，稳稳坐落木窗台齐平零悬空）
+    // 1. 前台萌宠店长（锚定底部中心，稳稳坐落木窗台齐平零悬空；2★/3★星级光效轻盈衬底零遮挡）
     this.bearSprite.anchor.set(0.5, 1);
-    this.bearWrap.addChild(this.bearShadow, this.bearSprite, this.bearHatLayer);
+    this.bearWrap.addChild(this.bearShadow, this.bearStarAura, this.bearSprite, this.bearHatLayer);
     this.bearWrap.eventMode = 'static';
     this.bearWrap.cursor = 'pointer';
     this.bearWrap.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
@@ -145,6 +154,7 @@ export class HomeHeroStage extends PIXI.Container {
       this.bowlBaseLayer,
       this.bowlFruitsLayer,
       this.bowlRimOverlayLayer,
+      this.bowlStarAura,
       this.bowlGlintLayer,
     );
     this.bowlRoot.addChild(this.bowlHalo, this.bowlShadow, this.bowlBodyWrap);
@@ -234,6 +244,9 @@ export class HomeHeroStage extends PIXI.Container {
     const hatTexKey = hatDef ? (hatDef.textureKey ?? `home_bear_hat_${hatDef.targetKey}`) : '';
     const hatTex = hatTexKey ? TextureCache.get(hatTexKey) : null;
 
+    const mascotStar = Math.max(getEquippedShopkeeperStar(), getEquippedBearHatStar());
+    const bowlStar = getBowlCosmeticStar(rimKey, soupKey);
+
     const sig = [
       this.bearDisplayH,
       this.bowlDiameter,
@@ -241,6 +254,8 @@ export class HomeHeroStage extends PIXI.Container {
       rimKey,
       soupKey,
       hatId ?? 'none',
+      mascotStar,
+      bowlStar,
       mascotTex ? 1 : 0,
       hatTex ? 1 : 0,
       rimTex ? 1 : 0,
@@ -252,8 +267,8 @@ export class HomeHeroStage extends PIXI.Container {
     }
     this.lastSignature = sig;
 
-    this.rebuildBear(mascotDef, mascotTex, hatId, hatTex);
-    this.rebuildBowl(rimKey, soupKey, rimTex, soupTex);
+    this.rebuildBear(mascotDef, mascotTex, hatId, hatTex, mascotStar);
+    this.rebuildBowl(rimKey, soupKey, rimTex, soupTex, bowlStar);
     this.rebuildWardrobePill();
 
     // 若玩家刚抽中/切换新前台动物店长且贴图尚未载入，异步补载后原地无闪热替换
@@ -308,6 +323,7 @@ export class HomeHeroStage extends PIXI.Container {
     bearTex: PIXI.Texture | null | undefined,
     hatId: BearHatSkinId | null,
     hatTex: PIXI.Texture | null | undefined,
+    mascotStar: number,
   ): void {
     const h = Math.round(this.bearDisplayH * mascotDef.displayHeightMul);
     let w = Math.round(h * 0.85);
@@ -353,6 +369,15 @@ export class HomeHeroStage extends PIXI.Container {
       this.bearHatExtraTop = Math.max(0, -hatTopRelBear - h);
     }
 
+    // 2★ 微光星点 / 3★ 流金典藏光晕（零每帧分配、不遮挡五官）
+    this.bearStarAura.configure({
+      mode: 'mascot',
+      star: mascotStar,
+      width: w,
+      height: h,
+      centerY: -h * 0.5,
+    });
+
     // 气泡永远悬浮于店长头顶/帽顶之上的晴空区域（预留跳跃峰值余量），绝不遮挡耳朵、高帽或招牌 Logo
     const bubbleY = Math.max(
       352,
@@ -366,6 +391,7 @@ export class HomeHeroStage extends PIXI.Container {
     soupKey: BowlSoupKey,
     rimTex: PIXI.Texture | null | undefined,
     soupTex: PIXI.Texture | null | undefined,
+    bowlStar: number,
   ): void {
     const size = this.bowlDiameter;
     const r = size * 0.5;
@@ -457,8 +483,15 @@ export class HomeHeroStage extends PIXI.Container {
       });
     }
 
-    // 5. 保持手绘果汤原始水润光泽，不额外叠加程序绘制白线弧
+    // 5. 保持手绘果汤原始水润光泽，不额外叠加程序绘制白线弧；仅 2★/3★ 典藏碗沿外缘点缀星辉
     this.bowlGlintLayer.clear();
+    this.bowlStarAura.configure({
+      mode: 'bowl',
+      star: bowlStar,
+      width: size,
+      height: size,
+      centerY: 0,
+    });
   }
 
   private drawStyledSoupFallback(parent: PIXI.Container, radius: number, soupKey: BowlSoupKey): void {
@@ -609,6 +642,8 @@ export class HomeHeroStage extends PIXI.Container {
     this.bearWrap.scale.set(1 - breath * 0.012 - jumpStretch * 0.5, 1 + breath * 0.022 + jumpStretch);
     this.bearWrap.rotation = Math.sin(this.clock * 1.25) * 0.018;
     this.bearWrap.pivot.y = -this.bearJumpY;
+    this.bearStarAura.update(safeDt);
+    this.bowlStarAura.update(safeDt);
 
     // 2. 气泡柔和弹出与渐隐
     if (this.speechTimer > 0) {

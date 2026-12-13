@@ -265,6 +265,8 @@ export class GachaScene implements Scene {
   private ceremonyActive = false;
   private skipCeremonyHandler: (() => void) | null = null;
   private exchangeTab: 'daily' | 'shopkeeper' | 'bear' | 'bowl' | 'blade' = 'daily';
+  private exchangeScrollY = 0;
+  private exchangeDragging = false;
   private shopRefreshAdBusy = false;
 
   constructor() {
@@ -1129,9 +1131,9 @@ export class GachaScene implements Scene {
     this.previewDockRoot.addChild(poolRibbon);
 
     const featured: Array<{ kind: 'ticket' | 'cosmetic'; cosmeticId?: string; label: string }> = [
-      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_pelican', label: '大嘴鹈鹕' },
-      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_derpy_frog', label: '大眼呆蛙' },
-      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_giraffe', label: '歪脖长颈鹿' },
+      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_night_heron', label: '缩脖夜师傅' },
+      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_axolotl', label: '六角恐龙' },
+      { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_alpaca', label: '爆炸羊驼' },
       { kind: 'cosmetic', cosmeticId: 'cos_shopkeeper_tibetan_fox', label: '方脸藏狐' },
     ];
     const slotW = 96;
@@ -2195,6 +2197,24 @@ export class GachaScene implements Scene {
       dupTxt.resolution = 2;
       dupTxt.position.set(0, subY);
       root.addChild(dupTxt);
+    } else if (drop.cosmetic && drop.cosmeticGrant?.isNew && (drop.cosmeticGrant.preservedShards ?? 0) > 0) {
+      const preserved = drop.cosmeticGrant.preservedShards;
+      const keepTxt = new PIXI.Text(
+        compact ? `余${preserved}片留升星` : `已有 ${preserved} 碎片自动留作升星`,
+        {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: compact ? 13 : 20,
+          fill: 0x9bffa8,
+          fontWeight: '900',
+          stroke: 0x154d1e,
+          strokeThickness: compact ? 3.5 : 4.5,
+        },
+      );
+      keepTxt.anchor.set(0.5);
+      keepTxt.resolution = 2;
+      if (keepTxt.width > w * 0.96) keepTxt.scale.set((w * 0.96) / keepTxt.width);
+      keepTxt.position.set(0, subY);
+      root.addChild(keepTxt);
     } else if (isPureTokens) {
       const tokenName = new PIXI.Text('星光果徽', {
         fontFamily: STORYBOOK_FONT_FAMILY,
@@ -2676,6 +2696,9 @@ export class GachaScene implements Scene {
       attachStorybookPressScale(tRoot, 1);
       tRoot.on('pointertap', () => {
         AudioManager.playButtonSound();
+        if (this.exchangeTab !== tb.id) {
+          this.exchangeScrollY = 0;
+        }
         this.exchangeTab = tb.id;
         this.openCollectionExchangeModal();
       });
@@ -2741,20 +2764,123 @@ export class GachaScene implements Scene {
       return c.category === 'bearHat';
     });
 
+    // 无框精简一行星级微光说明（直击玩家「升星有什么用」疑问）
+    const starPerkHint = new PIXI.Text(
+      filtered.length > 4
+        ? '2★微光特效 · 3★流金光环 · 上下滑动查看全部'
+        : '2★解锁微光特效 · 3★流金光环 · 满星溢出转果徽',
+      {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15,
+        fill: 0x87542b,
+        fontWeight: '900',
+      },
+    );
+    starPerkHint.anchor.set(0.5);
+    starPerkHint.resolution = 2;
+    starPerkHint.position.set(0, -174);
+    panel.addChild(starPerkHint);
+
     const cellW = 248;
     const cellH = 242;
     const gapX = 18;
     const gapY = 14;
     const gx0 = -(cellW + gapX) / 2;
-    const gy0 = -44;
+
+    const viewTop = -156;
+    const viewH = 514;
+    const rows = Math.ceil(filtered.length / 2);
+    const contentH = rows * cellH + Math.max(0, rows - 1) * gapY + 12;
+    const maxScroll = Math.max(0, contentH - viewH);
+    this.exchangeScrollY = Math.max(0, Math.min(maxScroll, this.exchangeScrollY));
+    this.exchangeDragging = false;
+
+    const viewport = new PIXI.Container();
+    viewport.position.set(0, viewTop);
+    const mask = new PIXI.Graphics();
+    mask.beginFill(0xffffff);
+    mask.drawRect(-274, 0, 548, viewH);
+    mask.endFill();
+    viewport.addChild(mask);
+
+    const listWrap = new PIXI.Container();
+    listWrap.mask = mask;
+    viewport.addChild(listWrap);
 
     filtered.forEach((cos, idx) => {
       const r = Math.floor(idx / 2);
       const c = idx % 2;
       const cell = this.createCollectionCard(cos, cellW, cellH);
-      cell.position.set(gx0 + c * (cellW + gapX), gy0 + r * (cellH + gapY));
-      panel.addChild(cell);
+      cell.position.set(gx0 + c * (cellW + gapX), 116 + r * (cellH + gapY));
+      listWrap.addChild(cell);
     });
+
+    listWrap.y = -this.exchangeScrollY;
+
+    // 当该分类超过 4 件（如 7 位动物店长）时，启用丝滑纵向拖拽滚动 + 精致暖木滚动条
+    if (maxScroll > 0) {
+      const trackH = viewH - 28;
+      const trackY = 14;
+      const thumbH = Math.max(48, Math.round(trackH * (viewH / contentH)));
+      const scrollTrack = new PIXI.Graphics();
+      scrollTrack.beginFill(0xdcc39c, 0.55);
+      scrollTrack.drawRoundedRect(263, trackY, 6, trackH, 3);
+      scrollTrack.endFill();
+      viewport.addChild(scrollTrack);
+
+      const scrollThumb = new PIXI.Graphics();
+      const redrawThumb = (): void => {
+        const ratio = maxScroll > 0 ? this.exchangeScrollY / maxScroll : 0;
+        const ty = trackY + Math.round((trackH - thumbH) * ratio);
+        scrollThumb.clear();
+        scrollThumb.beginFill(0xb07036, 0.9);
+        scrollThumb.drawRoundedRect(262.5, ty, 7, thumbH, 3.5);
+        scrollThumb.endFill();
+      };
+      redrawThumb();
+      viewport.addChild(scrollThumb);
+
+      viewport.eventMode = 'static';
+      viewport.hitArea = new PIXI.Rectangle(-274, 0, 548, viewH);
+      let pointerDown = false;
+      let startGlobalY = 0;
+      let startScrollY = 0;
+      let movedDist = 0;
+
+      viewport.on('pointerdown', (e: PIXI.FederatedPointerEvent) => {
+        pointerDown = true;
+        startGlobalY = e.global.y;
+        startScrollY = this.exchangeScrollY;
+        movedDist = 0;
+        this.exchangeDragging = false;
+      });
+      viewport.on('globalpointermove', (e: PIXI.FederatedPointerEvent) => {
+        if (!pointerDown) return;
+        const dy = (e.global.y - startGlobalY) / Math.max(0.2, fitScale);
+        movedDist = Math.max(movedDist, Math.abs(dy));
+        if (movedDist > 8) {
+          this.exchangeDragging = true;
+        }
+        this.exchangeScrollY = Math.max(0, Math.min(maxScroll, startScrollY - dy));
+        listWrap.y = -this.exchangeScrollY;
+        redrawThumb();
+      });
+      const endDrag = (): void => {
+        if (!pointerDown) return;
+        pointerDown = false;
+        if (movedDist > 8) {
+          setTimeout(() => {
+            this.exchangeDragging = false;
+          }, 60);
+        } else {
+          this.exchangeDragging = false;
+        }
+      };
+      viewport.on('pointerup', endDrag);
+      viewport.on('pointerupoutside', endDrag);
+    }
+
+    panel.addChild(viewport);
   }
 
   private async handleRefreshDailyShopByAd(): Promise<void> {
@@ -2795,7 +2921,7 @@ export class GachaScene implements Scene {
   ): PIXI.Container {
     const row = new PIXI.Container();
     if (isMaxStar) {
-      const maxTxt = new PIXI.Text('已满星 · 溢出自动转果徽', {
+      const maxTxt = new PIXI.Text('3★流金满星 · 溢出转果徽', {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: 13.5,
         fill: 0xb86812,
@@ -2982,6 +3108,7 @@ export class GachaScene implements Scene {
     btn.hitArea = new PIXI.Rectangle(-bw / 2 - 4, -bh / 2 - 4, bw + 8, bh + 8);
     attachStorybookPressScale(btn, 1);
     btn.on('pointertap', () => {
+      if (this.exchangeDragging) return;
       AudioManager.playButtonSound();
       if (readyAction) {
         this.handleSynthesizeOrStarUp(cos);
@@ -3072,6 +3199,7 @@ export class GachaScene implements Scene {
       discWrap.cursor = 'pointer';
       discWrap.hitArea = new PIXI.Circle(0, 0, 62);
       discWrap.on('pointertap', () => {
+        if (this.exchangeDragging) return;
         AudioManager.playButtonSound();
         this.toggleCosmeticEquip(cos);
         const nowEq = this.isCosmeticEquipped(cos);
@@ -3194,6 +3322,7 @@ export class GachaScene implements Scene {
     btn.hitArea = new PIXI.Rectangle(-bw / 2 - 4, -bh / 2 - 4, bw + 8, bh + 8);
     attachStorybookPressScale(btn, 1);
     btn.on('pointertap', () => {
+      if (this.exchangeDragging) return;
       AudioManager.playButtonSound();
       if (canSynthesize || canStarUp) {
         this.handleSynthesizeOrStarUp(cos);

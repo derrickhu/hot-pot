@@ -32,7 +32,7 @@ import {
   type FruitSliceCoinRewardResult,
 } from '@/game/FruitSliceCoinRewards';
 import { getFruitBladePalette } from '@/config/cosmetics';
-import { getEquippedFruitBladeId } from '@/game/CosmeticCollectionState';
+import { getEquippedFruitBladeId, getEquippedFruitBladeStar } from '@/game/CosmeticCollectionState';
 import {
   computeFruitSliceLayout,
   getSkyFruitMaxYAtX,
@@ -2985,6 +2985,7 @@ export class FruitSliceEndlessScene implements Scene {
     );
 
     const bladePalette = getFruitBladePalette(getEquippedFruitBladeId());
+    const bladeStar = getEquippedFruitBladeStar();
     spawnPainterlySliceVfx(
       this.effectLayer,
       this.vfxFrames,
@@ -2996,6 +2997,7 @@ export class FruitSliceEndlessScene implements Scene {
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
       bladePalette,
+      bladeStar,
     );
 
     const keys = [fruitId, `${fruitId}__b2`];

@@ -147,6 +147,7 @@ export function spawnPainterlySliceVfx(
   addTicker: TickerRegister,
   removeTicker: TickerRegister,
   bladePalette?: FruitBladeStylePalette | null,
+  bladeStar = 1,
 ): void {
   if (!frames) {
     return;
@@ -220,7 +221,8 @@ export function spawnPainterlySliceVfx(
   slashCore.alpha = 1;
   slashWrap.addChild(slashUnder, slashCore);
 
-  const slashBaseScale = isMegaFever ? 1.56 : 1.12 + Math.min(0.24, combo * 0.04);
+  const starBoost = bladePalette && bladeStar >= 3 ? 1.12 : bladePalette && bladeStar >= 2 ? 1.06 : 1;
+  const slashBaseScale = (isMegaFever ? 1.56 : 1.12 + Math.min(0.24, combo * 0.04)) * starBoost;
   slashWrap.scale.set(slashBaseScale * 0.58, slashBaseScale * 0.92);
   layer.addChild(slashWrap);
 
@@ -248,22 +250,31 @@ export function spawnPainterlySliceVfx(
   };
   addTicker(slashTick);
 
-  // 3. 闪耀四角星芒点缀（浓金描底 + 亮白星心，在亮底也清晰闪烁）
+  // 3. 闪耀四角星芒点缀（浓金描底 + 亮白星心；2★ 刀光星芒轻度提亮，3★ 刀光追加对称流金星辉）
   const starWrap = new PIXI.Container();
   starWrap.position.set(x + (Math.random() - 0.5) * 24, y - 10);
   const starUnder = new PIXI.Sprite(frames.starCluster);
   starUnder.anchor.set(0.5);
-  starUnder.tint = 0xe87b12;
+  starUnder.tint = bladePalette && bladeStar >= 2 ? bladePalette.primaryColor : 0xe87b12;
   starUnder.scale.set(1.1);
   starUnder.alpha = 0.85;
   const starCore = new PIXI.Sprite(frames.starCluster);
   starCore.anchor.set(0.5);
-  starCore.tint = 0xfffce0;
+  starCore.tint = bladePalette && bladeStar >= 3 ? 0xffe46b : bladePalette && bladeStar >= 2 ? bladePalette.sparkColor : 0xfffce0;
   starWrap.addChild(starUnder, starCore);
+  if (bladePalette && bladeStar >= 3) {
+    const twinStar = new PIXI.Sprite(frames.starCluster);
+    twinStar.anchor.set(0.5);
+    twinStar.tint = 0xfff8cf;
+    twinStar.scale.set(0.62);
+    twinStar.position.set(34, -22);
+    starWrap.addChild(twinStar);
+  }
   starWrap.scale.set(0.22);
   layer.addChild(starWrap);
 
-  const starTarget = isMegaFever ? 0.94 : 0.58;
+  const starScaleMul = bladePalette && bladeStar >= 3 ? 1.24 : bladePalette && bladeStar >= 2 ? 1.14 : 1;
+  const starTarget = (isMegaFever ? 0.94 : 0.58) * starScaleMul;
   let starT = 0;
   const starDur = isMegaFever ? 0.54 : 0.38;
   const starTick = (): void => {

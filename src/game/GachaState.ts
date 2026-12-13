@@ -7,7 +7,7 @@ import {
   type GachaReward,
 } from '@/config/economy';
 import { GACHA_STATE_KEY } from '@/config/CloudConfig';
-import { SR_COSMETICS, SSR_COSMETICS, type CosmeticDef } from '@/config/cosmetics';
+import { getRequiredShardsForNextStage, SR_COSMETICS, SSR_COSMETICS, type CosmeticDef } from '@/config/cosmetics';
 import { PersistService } from '@/core/PersistService';
 import {
   addStarTokens,
@@ -162,6 +162,24 @@ export function pullGachaTen(): GachaBatchPullResult {
       hitSSRInBatch = true;
     } else {
       pullsSinceRare += 1;
+    }
+  }
+
+  // 若同一轮十连中先抽到某藏品碎片、后又直出该藏品整件解锁 1★，统一刷新前序碎片卡的目标门槛为 2★（避免显示过期「可合成 10/10」）
+  const newlyUnlockedIds = new Set<string>(newCosmetics.map((c) => c.id));
+  if (newlyUnlockedIds.size > 0) {
+    for (let i = 0; i < drops.length; i += 1) {
+      const d = drops[i]!;
+      if (d.shardCosmetic && newlyUnlockedIds.has(d.shardCosmetic.id)) {
+        const nextReq = getRequiredShardsForNextStage(d.shardCosmetic.rarity, 1);
+        const curShards = d.shardProgressAfter ?? 0;
+        drops[i] = {
+          ...d,
+          shardRequired: nextReq,
+          readyToSynthesize: false,
+          readyToStarUp: nextReq > 0 && curShards >= nextReq,
+        };
+      }
     }
   }
 

@@ -81,6 +81,7 @@ export interface CosmeticGrantResult {
   readonly prevStar: number;
   readonly newStar: number;
   readonly upgradedStar: boolean;
+  readonly preservedShards: number;
   readonly duplicateShards: number;
   readonly duplicateStarTokens: number;
   readonly bonusTickets: number;
@@ -433,12 +434,15 @@ export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult 
     starTokens: state.starTokens + duplicateStarTokens,
   };
   writeState(next);
+  const preservedShards = isNew ? (shardsMap[cosmetic.id] ?? 0) : 0;
+
   return {
     cosmetic,
     isNew,
     prevStar,
     newStar,
     upgradedStar: false,
+    preservedShards,
     duplicateShards,
     duplicateStarTokens,
     bonusTickets: 0,
@@ -791,4 +795,43 @@ export function toggleEquippedShopkeeperId(shopkeeperId: ShopkeeperSkinId): Shop
     return setEquippedShopkeeperId(DEFAULT_SHOPKEEPER_ID);
   }
   return setEquippedShopkeeperId(shopkeeperId);
+}
+
+/** 读取当前前台店长藏品星级（默认免费卡皮巴拉返回 0，不触发扭蛋星光） */
+export function getEquippedShopkeeperStar(): number {
+  const id = getEquippedShopkeeperId();
+  if (id === DEFAULT_SHOPKEEPER_ID) return 0;
+  const def = getShopkeeperMascotDef(id);
+  return def.cosmeticId ? getCosmeticStar(def.cosmeticId) : 0;
+}
+
+/** 读取当前穿戴店长头饰的藏品星级（未戴返回 0） */
+export function getEquippedBearHatStar(): number {
+  const hatId = getEquippedBearHatId();
+  if (!hatId) return 0;
+  const def = COSMETIC_CATALOG.find((c) => c.category === 'bearHat' && c.targetKey === hatId);
+  return def ? getCosmeticStar(def.id) : 0;
+}
+
+/** 读取当前装备果切刀光的藏品星级（未装返回 0） */
+export function getEquippedFruitBladeStar(): number {
+  const bladeId = getEquippedFruitBladeId();
+  if (!bladeId) return 0;
+  const def = COSMETIC_CATALOG.find((c) => c.category === 'fruitBlade' && c.targetKey === bladeId);
+  return def ? getCosmeticStar(def.id) : 0;
+}
+
+/** 读取指定碗沿/汤底组合对应的最高扭蛋藏品星级（非扭蛋基础碗返回 0） */
+export function getBowlCosmeticStar(rimKey: string, soupKey: string): number {
+  const state = readCosmeticCollectionState();
+  let maxStar = 0;
+  for (const cos of COSMETIC_CATALOG) {
+    if (
+      (cos.category === 'bowlRim' && cos.targetKey === rimKey)
+      || (cos.category === 'bowlSoup' && cos.targetKey === soupKey)
+    ) {
+      maxStar = Math.max(maxStar, state.starsById[cos.id] ?? 0);
+    }
+  }
+  return maxStar;
 }

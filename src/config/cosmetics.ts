@@ -8,7 +8,10 @@ export type ShopkeeperSkinId =
   | 'pelican'
   | 'derpy_frog'
   | 'giraffe'
-  | 'tibetan_fox';
+  | 'tibetan_fox'
+  | 'night_heron'
+  | 'axolotl'
+  | 'alpaca';
 
 export interface ShopkeeperMascotDef {
   readonly id: ShopkeeperSkinId;
@@ -221,6 +224,90 @@ export const SHOPKEEPER_MASCOT_CATALOG: readonly ShopkeeperMascotDef[] = [
       '看透红尘了，就等你通关发工资。',
     ],
   },
+  {
+    id: 'night_heron',
+    cosmeticId: 'cos_shopkeeper_night_heron',
+    name: '缩脖夜师傅',
+    shortTitle: '企鹅代餐夜鹭',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_night_heron.png`,
+    textureKey: 'shopkeeper_night_heron',
+    displayHeightMul: 0.96,
+    hatXRatio: 0.08,
+    hatYRatioByHat: {
+      bear_fruit_crown: -0.90,
+      bear_straw_hat: -0.89,
+      bear_chef_hat: -0.89,
+      bear_beret: -0.90,
+    },
+    hatWidthMul: 0.62,
+    hatRotOffset: 0.06,
+    greetingsWithHat: [
+      '戴帽也改变不了本师傅缩脖摸鱼的气质。',
+      '盯——帽子挺暖和，继续捞你的鲜果吧。',
+      '企鹅戴帽你见过没？今天算让你见着了。',
+    ],
+    greetingsDefault: [
+      '别问，问就是企鹅代餐，站桩勿扰。',
+      '脖子？上班不配长脖子，先捞水果吧。',
+      '盯——我就站这看你连胜，一动不动。',
+    ],
+  },
+  {
+    id: 'axolotl',
+    cosmeticId: 'cos_shopkeeper_axolotl',
+    name: '呆呆六角恐龙',
+    shortTitle: '傻乐美西螈',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_axolotl.png`,
+    textureKey: 'shopkeeper_axolotl',
+    displayHeightMul: 0.92,
+    hatXRatio: 0,
+    hatYRatioByHat: {
+      bear_fruit_crown: -0.84,
+      bear_straw_hat: -0.835,
+      bear_chef_hat: -0.835,
+      bear_beret: -0.845,
+    },
+    hatWidthMul: 0.44,
+    hatRotOffset: 0,
+    greetingsWithHat: [
+      '戴上帽子感觉智商涨了 0.5，嘿嘿！',
+      '头顶暖呼呼的，鳃毛都跟着晃起来啦~',
+      '虽然没想明白，但戴新帽必须夸你厉害！',
+    ],
+    greetingsDefault: [
+      '嘿嘿…大脑正在缓冲，先捞颗水果压压惊~',
+      '脑干离家出走中，但祝你今天一把过！',
+      '微笑就完事了，烦恼追不上空脑袋~',
+    ],
+  },
+  {
+    id: 'alpaca',
+    cosmeticId: 'cos_shopkeeper_alpaca',
+    name: '爆炸头羊驼',
+    shortTitle: '傲娇卷毛驼',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_alpaca.png`,
+    textureKey: 'shopkeeper_alpaca',
+    displayHeightMul: 1.0,
+    hatXRatio: -0.01,
+    hatYRatioByHat: {
+      bear_fruit_crown: -0.90,
+      bear_straw_hat: -0.885,
+      bear_chef_hat: -0.89,
+      bear_beret: -0.90,
+    },
+    hatWidthMul: 0.64,
+    hatRotOffset: -0.04,
+    greetingsWithHat: [
+      '发型可贵，帽子价更高，不许弄乱我卷毛！',
+      '嚼嚼嚼…戴着顶帽子我就是全场最拽的驼。',
+      '看在送我新帽子的份上，今天绝不呸你！',
+    ],
+    greetingsDefault: [
+      '嚼嚼嚼…你这手速，本驼勉强给个好评。',
+      '别惹我，再点我可要对你“呸”了啊！',
+      '吃着薄荷叶看你捞水果，挺下饭的。',
+    ],
+  },
 ];
 
 export function getShopkeeperMascotDef(id: ShopkeeperSkinId): ShopkeeperMascotDef {
@@ -307,6 +394,32 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
     imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_derpy_frog.png`,
     textureKey: 'shopkeeper_derpy_frog',
     accentColor: 0x5dc43d,
+  },
+  {
+    id: 'cos_shopkeeper_axolotl',
+    name: '呆呆六角恐龙',
+    rarity: 'SR',
+    category: 'shopkeeper',
+    modeLabel: '首页前台',
+    desc: '樱花粉六根羽毛腮须傻乐萌宠，脑干缺失级治愈前台店长',
+    exchangeCost: SR_EXCHANGE_STAR_TOKENS,
+    targetKey: 'axolotl',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_axolotl.png`,
+    textureKey: 'shopkeeper_axolotl',
+    accentColor: 0xf47da0,
+  },
+  {
+    id: 'cos_shopkeeper_alpaca',
+    name: '爆炸头羊驼',
+    rarity: 'SR',
+    category: 'shopkeeper',
+    modeLabel: '首页前台',
+    desc: '蓬松卷毛斜眼叼薄荷叶，随时准备开呸的傲娇戏精店长',
+    exchangeCost: SR_EXCHANGE_STAR_TOKENS,
+    targetKey: 'alpaca',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_alpaca.png`,
+    textureKey: 'shopkeeper_alpaca',
+    accentColor: 0x4caea4,
   },
   {
     id: 'cos_soup_starry_berry',
@@ -425,6 +538,19 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
     imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_tibetan_fox.png`,
     textureKey: 'shopkeeper_tibetan_fox',
     accentColor: 0xc93d46,
+  },
+  {
+    id: 'cos_shopkeeper_night_heron',
+    name: '缩脖夜师傅',
+    rarity: 'SSR',
+    category: 'shopkeeper',
+    modeLabel: '首页前台',
+    desc: '人气爆棚黑冠夜鹭企鹅代餐，红眼缩脖站桩镇店之宝',
+    exchangeCost: SSR_EXCHANGE_STAR_TOKENS,
+    targetKey: 'night_heron',
+    imagePath: `${HOME_V2_IMAGES_ROOT}/shopkeeper_night_heron.png`,
+    textureKey: 'shopkeeper_night_heron',
+    accentColor: 0x3b5878,
   },
   {
     id: 'cos_soup_peach_sparkle',
