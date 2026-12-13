@@ -60,12 +60,7 @@ import {
 } from '@/services/MatrixCrossPromoService';
 import { RANK_BOARD_BOWL } from '@/services/RankService';
 import { warmupFriendRankContext } from '@/utils/friendRanking';
-import {
-  BOWL_TUTORIAL_HAND_ASSET,
-  BOWL_TUTORIAL_HAND_TEXTURE_KEY,
-} from '@/gameobjects/BowlTutorialOverlay';
-import { loadBowlSubpackage, loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
-import { isFirstLevelTutorialDone } from '@/utils/tutorialState';
+import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
   createStorybookRibbonBadge,
   getStorybookModalV2Tex,
@@ -262,10 +257,6 @@ export class HomeScene implements Scene {
   });
   private playCtaW = 500;
   private playCtaH = 148;
-  private readonly firstPlayGuideWrap = new PIXI.Container();
-  private readonly firstPlayGuideRipple = new PIXI.Graphics();
-  private readonly firstPlayGuideHand = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private firstPlayGuideBaseScale = 1;
 
   /** 底部 5 格手绘导航底栏 */
   private readonly footerNavBg = new PIXI.Container();
@@ -433,7 +424,6 @@ export class HomeScene implements Scene {
       });
     }
     this.applyAllArtAndLayout();
-    this.refreshFirstPlayGuideHand();
     this.scheduleHomeTimer(() => this.gameClubWelfareOverlay.layout(), 0);
     this.scheduleHomeTimer(() => this.gameClubWelfareOverlay.layout(), 160);
     this.scheduleHomeTimer(() => {
@@ -519,20 +509,6 @@ export class HomeScene implements Scene {
       this.playCtaSheen.x = -travel / 2 + p * travel;
     } else {
       this.playCtaSheen.visible = false;
-    }
-
-    // 3b. 纯新号（0 通关）非阻塞导流小手轻点大绿主钮
-    if (this.firstPlayGuideWrap.visible) {
-      const phase = (this.clock * 1.15) % 1;
-      const press = phase < 0.28 ? Math.sin((phase / 0.28) * Math.PI) : 0;
-      this.firstPlayGuideHand.scale.set(this.firstPlayGuideBaseScale * (1 - press * 0.12));
-      this.firstPlayGuideHand.position.set(10, 8 + press * 8);
-      this.firstPlayGuideRipple.clear();
-      const rp = Math.max(0, Math.min(1, (phase - 0.1) / 0.65));
-      if (rp > 0 && rp < 1) {
-        this.firstPlayGuideRipple.lineStyle(3.2 * (1 - rp * 0.4), 0xffe97d, (1 - rp) * 0.78);
-        this.firstPlayGuideRipple.drawCircle(0, 0, 12 + rp * 38);
-      }
     }
 
     // 4. 免费礼包可领态轻盈跳动
@@ -1002,40 +978,11 @@ export class HomeScene implements Scene {
       this.playCtaSubText,
     );
 
-    // 纯新号非阻塞轻导流小手（停靠在主钮右下方边缘，不挡字、不锁屏）
-    this.firstPlayGuideWrap.eventMode = 'none';
-    this.firstPlayGuideWrap.visible = false;
-    this.firstPlayGuideHand.anchor.set(0.18, 0.72);
-    this.firstPlayGuideWrap.addChild(this.firstPlayGuideRipple, this.firstPlayGuideHand);
-    this.playEntryRoot.addChild(this.firstPlayGuideWrap);
-
     attachStorybookPressScale(this.playEntryRoot, 1);
     this.playEntryRoot.on('pointertap', () => {
       AudioManager.playButtonSound();
       void this.enterBowlWithLoading();
     });
-  }
-
-  private refreshFirstPlayGuideHand(): void {
-    const show = getMaxUnlockedBowlLevelIndex() === 0 && !isFirstLevelTutorialDone();
-    this.firstPlayGuideWrap.visible = show;
-    if (!show) return;
-    this.firstPlayGuideWrap.position.set(Math.round(this.playCtaW * 0.34), Math.round(this.playCtaH * 0.14));
-    const applyTex = (tex?: PIXI.Texture | null): void => {
-      if (!tex || tex === PIXI.Texture.EMPTY || tex.width <= 4 || this.container.destroyed) return;
-      this.firstPlayGuideHand.texture = tex;
-      this.firstPlayGuideBaseScale = 96 / Math.max(tex.width, tex.height);
-      this.firstPlayGuideHand.scale.set(this.firstPlayGuideBaseScale);
-    };
-    const cached = TextureCache.get(BOWL_TUTORIAL_HAND_TEXTURE_KEY);
-    if (cached) {
-      applyTex(cached);
-      return;
-    }
-    void loadBowlSubpackage()
-      .then(() => TextureCache.load(BOWL_TUTORIAL_HAND_TEXTURE_KEY, BOWL_TUTORIAL_HAND_ASSET))
-      .then((tex) => applyTex(tex))
-      .catch(() => {});
   }
 
   private applyHeroPlayCtaArt(): void {

@@ -8,6 +8,13 @@ import { Platform } from '@/core/PlatformService';
 import { PublishHub } from '@/core/PublishHub';
 import { SceneManager } from '@/core/SceneManager';
 import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
+import {
+  getMaxUnlockedBowlBadgeLevelNumber,
+  getMaxUnlockedBowlLevelIndex,
+  hasBowlProgressRecord,
+  markBowlProgressStarted,
+  setBowlLevelIndex,
+} from '@/game/BowlProgress';
 import { CloudSyncManager } from '@/managers/CloudSyncManager';
 import { BowlScene } from '@/scenes/BowlScene';
 import { CatalogScene } from '@/scenes/CatalogScene';
@@ -17,6 +24,7 @@ import { GachaScene } from '@/scenes/GachaScene';
 import { HomeScene } from '@/scenes/HomeScene';
 import { LeaderboardScene } from '@/scenes/LeaderboardScene';
 import { MilkTeaTrayDemoScene } from '@/scenes/MilkTeaTrayDemoScene';
+import { isFirstLevelTutorialDone } from '@/utils/tutorialState';
 import { setupWechatShare } from '@/utils/wechatShare';
 
 async function main(): Promise<void> {
@@ -84,13 +92,45 @@ async function main(): Promise<void> {
     SceneManager.register(catalogScene);
     SceneManager.register(leaderboardScene);
     SceneManager.register(milkTeaTrayDemoScene);
-    loadingOverlay.setProgress(0.88, '正在进入主界面...');
-    await SceneManager.prepare('home');
-    loadingOverlay.setProgress(1, '开始捞水果');
-    analytics.trackBootMilestone('home_ready');
+    // 纯新号首次进入：跳过首页直接进入第 1 关并触发局内双洞新手指引，同时后台预热主城
+    const isFirstTimeDirectBowl =
+      !hasBowlProgressRecord()
+      && getMaxUnlockedBowlLevelIndex() === 0
+      && getMaxUnlockedBowlBadgeLevelNumber() === 0
+      && !isFirstLevelTutorialDone();
 
-    SceneManager.switchTo('home');
+    let enteredDirectBowl = false;
+    if (isFirstTimeDirectBowl) {
+      try {
+        markBowlProgressStarted();
+        setBowlLevelIndex(0);
+        loadingOverlay.setProgress(0.86, '正在进入第 1 关...');
+        await SceneManager.prepare('bowl');
+        loadingOverlay.setProgress(1, '开始捞水果');
+        analytics.trackBootMilestone('home_ready', undefined, { entry_scene: 'bowl_l1_direct' });
+        SceneManager.switchTo('bowl');
+        enteredDirectBowl = true;
+      } catch (directErr) {
+        console.warn('[main] direct L1 boot failed, falling back to home', directErr);
+      }
+    }
+
+    if (!enteredDirectBowl) {
+      loadingOverlay.setProgress(0.88, '正在进入主界面...');
+      await SceneManager.prepare('home');
+      loadingOverlay.setProgress(1, '开始捞水果');
+      analytics.trackBootMilestone('home_ready', undefined, { entry_scene: 'home' });
+      SceneManager.switchTo('home');
+    }
+
     await loadingOverlay.fadeOut(280);
+
+    if (enteredDirectBowl) {
+      // 玩家在体验第 1 关期间静默预热主城资源，点返回首页 0 等待
+      void SceneManager.prepare('home').catch((err) => {
+        console.warn('[main] background home prewarm failed', err);
+      });
+    }
 
     // 启动揭幕后 1 帧发起微信官方隐私授权预检（已同意静默通过，未同意弹微信官方指引）
     setTimeout(() => {

@@ -813,6 +813,7 @@ export class BowlScene implements Scene {
   private orderComboCount = 0;
   private lastOrderCompleteAtMs = 0;
   private texturePreloadPromise: Promise<void> | null = null;
+  private returningHome = false;
 
   constructor() {
     this.settingsOverlay = new SettingsPauseOverlay(Game.logicWidth, Game.logicHeight, {
@@ -825,7 +826,7 @@ export class BowlScene implements Scene {
       onHome: () => {
         this.hideToolHelpPanel();
         this.fruitLayer.eventMode = 'static';
-        SceneManager.switchTo('home');
+        this.navigateToHome();
       },
       onContinue: () => {
         this.hideToolHelpPanel();
@@ -854,6 +855,7 @@ export class BowlScene implements Scene {
   }
 
   onEnter(): void {
+    this.returningHome = false;
     warmupRewardedAd();
     void preloadStorybookModalBoardsV2();
     this.syncGmButtonVisibility();
@@ -879,6 +881,20 @@ export class BowlScene implements Scene {
 
   prepare(): Promise<void> {
     return this.ensureTexturesPreloaded();
+  }
+
+  /** 安全返回主城：若由纯新号冷启直进第 1 关，先确保主城纹理准备完毕再切场 */
+  private navigateToHome(): void {
+    if (this.returningHome) return;
+    this.returningHome = true;
+    void SceneManager.prepare('home')
+      .catch((err) => {
+        console.warn('[BowlScene] prepare home before switch failed', err);
+      })
+      .finally(() => {
+        this.returningHome = false;
+        SceneManager.switchTo('home');
+      });
   }
 
   private ensureTexturesPreloaded(): Promise<void> {
@@ -1615,6 +1631,7 @@ export class BowlScene implements Scene {
     jobs.push(TextureCache.load(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY, BOWL_FAIL_REVIVE_PANEL_ASSET));
     jobs.push(TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH));
     jobs.push(loadSettingsButtonTexture());
+    jobs.push(preloadStorybookModalBoardsV2());
     await Promise.all(jobs);
     this.coinBar.refreshIcon();
     this.coinBar.refresh();
@@ -4264,7 +4281,7 @@ export class BowlScene implements Scene {
       onHome: () => {
         this.failSettlementOverlay.hide();
         this.fruitLayer.eventMode = 'static';
-        SceneManager.switchTo('home');
+        this.navigateToHome();
       },
     });
   }
@@ -4622,7 +4639,7 @@ export class BowlScene implements Scene {
         isAllClear: false,
         onHome: () => {
           this.levelClearOverlay.hide();
-          SceneManager.switchTo('home');
+          this.navigateToHome();
         },
         onNextLevel: () => {
           this.levelClearOverlay.hide();
@@ -4676,7 +4693,7 @@ export class BowlScene implements Scene {
         isAllClear: isLast,
         onHome: () => {
           this.levelClearOverlay.hide();
-          SceneManager.switchTo('home');
+          this.navigateToHome();
         },
         onNextLevel: () => {
           this.levelClearOverlay.hide();
@@ -4773,7 +4790,7 @@ export class BowlScene implements Scene {
         resetBowlClearStreak();
         this.reviveOverlay.hide();
         this.fruitLayer.eventMode = 'static';
-        SceneManager.switchTo('home');
+        this.navigateToHome();
       },
     });
   }
