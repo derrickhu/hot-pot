@@ -330,24 +330,24 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     }
     this.contentLayer.addChild(spotlight);
 
-    // 5. 精简高可读玩法要点区（零大段枯燥文字，2 枚清爽手绘色块胶囊 1 秒读懂！）
-    const innerW = Math.round(panelW * 0.76);
-    const rulesY = Math.round(panelH * 0.178);
+    // 5. 去框高质感玩法要点区（零程序椭圆框！图标 + 字号/字色强对比直接裸排在水晶纸面上）
+    const innerW = Math.round(panelW * 0.78);
+    const rulesY = Math.round(panelH * 0.176);
     if (isFrozen) {
-      this.mountDualRuleChips(
+      this.mountCleanRuleHighlights(
         innerW,
         rulesY,
-        '冻住的鲜果需要放进暂存碟解冻',
-        { icon: 'frost', text: '10秒自动融化', bg: 0xdff5ff, border: 0x4fb4de, fill: 0x16628c },
-        { icon: 'bolt', text: '完成订单加速破冰', bg: 0xfff1d2, border: 0xe69f34, fill: 0x9c4a0d },
+        '冻住的鲜果放进暂存碟即可解冻',
+        { icon: 'frost', lead: '10秒', leadColor: 0xd45b08, tail: '自动融化', tailColor: 0x1b638f },
+        { icon: 'bolt', lead: '交单', leadColor: 0x1772ab, tail: '加速破冰', tailColor: 0x6b4624 },
       );
     } else if (isIce) {
-      this.mountDualRuleChips(
+      this.mountCleanRuleHighlights(
         innerW,
         rulesY,
-        '晶莹冰块会占住暂存空位，注意绕开哦',
-        { icon: 'cube', text: '不可交付订单', bg: 0xdff5ff, border: 0x4fb4de, fill: 0x16628c },
-        { icon: 'warn', text: '勿误入暂存碟', bg: 0xffe8df, border: 0xe57554, fill: 0xa63218 },
+        '晶莹冰块会占住暂存空位，注意绕开',
+        { icon: 'cube', lead: '不可交单', leadColor: 0x16628c },
+        { icon: 'warn', lead: '勿入暂存碟', leadColor: 0xc4361a },
       );
     } else {
       const bodyTxt = new PIXI.Text(content.body, {
@@ -366,7 +366,7 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
       this.contentLayer.addChild(bodyTxt);
     }
 
-    // 6. 底部明快立体手绘按钮（「太棒了，开捞！▸」）
+    // 6. 底部明快立体手绘按钮（「太棒了，开始体验 ▸」）
     const btnLabel = content.buttonLabel && content.buttonLabel !== '我知道了'
       ? content.buttonLabel
       : '太棒了，开始体验 ▸';
@@ -382,117 +382,145 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     this.contentLayer.addChild(confirmBtn);
   }
 
-  private drawChipMiniIcon(kind: 'frost' | 'bolt' | 'cube' | 'warn'): PIXI.Graphics {
+  private drawRuleFeatureIcon(kind: 'frost' | 'bolt' | 'cube' | 'warn'): PIXI.Graphics {
     const g = new PIXI.Graphics();
     if (kind === 'frost') {
-      // 清晰六角冰晶雪花
-      g.lineStyle(2.2, 0x1d8bc4, 1);
+      g.lineStyle(2.6, 0x1d8bc4, 1);
       for (let i = 0; i < 3; i += 1) {
         const a = (i * Math.PI) / 3;
-        g.moveTo(Math.cos(a) * -8, Math.sin(a) * -8);
-        g.lineTo(Math.cos(a) * 8, Math.sin(a) * 8);
+        g.moveTo(Math.cos(a) * -10, Math.sin(a) * -10);
+        g.lineTo(Math.cos(a) * 10, Math.sin(a) * 10);
       }
       g.lineStyle(0);
       g.beginFill(0x52c4f2, 1);
-      g.drawCircle(0, 0, 3.2);
+      g.drawCircle(0, 0, 4);
       g.endFill();
       g.beginFill(0xffffff, 0.95);
-      g.drawCircle(0, 0, 1.4);
+      g.drawCircle(0, 0, 1.8);
       g.endFill();
     } else if (kind === 'bolt') {
-      // 明亮暖金闪电
       g.beginFill(0xffbe2e, 1);
-      g.lineStyle(1.8, 0x9c4a0d, 1);
-      g.drawPolygon([1, -9, -6, 1, 0, 1, -2, 9, 6, -1, 0, -1]);
+      g.lineStyle(2, 0x9c4a0d, 1);
+      g.drawPolygon([1.5, -11, -7.5, 1, 0, 1, -2.5, 11, 7.5, -1, 0, -1]);
       g.endFill();
     } else if (kind === 'cube') {
-      // 透亮迷你冰块
       g.beginFill(0x8ee4ff, 0.95);
-      g.lineStyle(2, 0x1f7db0, 1);
-      g.drawRoundedRect(-7.5, -7.5, 15, 15, 3.5);
+      g.lineStyle(2.2, 0x1f7db0, 1);
+      g.drawRoundedRect(-9, -9, 18, 18, 4.5);
       g.endFill();
       g.lineStyle(0);
-      g.beginFill(0xffffff, 0.85);
-      g.drawRoundedRect(-4.8, -5.2, 5.2, 2.8, 1.2);
+      g.beginFill(0xffffff, 0.88);
+      g.drawRoundedRect(-5.8, -6.2, 6.2, 3.2, 1.4);
       g.endFill();
     } else {
-      // 珊瑚警示三角徽标
       g.beginFill(0xf26744, 1);
-      g.lineStyle(1.8, 0x94240d, 1);
-      g.drawPolygon([0, -8.5, 8.5, 7, -8.5, 7]);
+      g.lineStyle(2, 0x94240d, 1);
+      g.drawPolygon([0, -10.5, 10.5, 8.5, -10.5, 8.5]);
       g.endFill();
       g.lineStyle(0);
       g.beginFill(0xffffff, 1);
-      g.drawRoundedRect(-1.2, -4, 2.4, 6.2, 1);
-      g.drawCircle(0, 4.4, 1.3);
+      g.drawRoundedRect(-1.5, -5, 3, 7.5, 1.2);
+      g.drawCircle(0, 5.4, 1.6);
       g.endFill();
     }
     return g;
   }
 
-  private mountDualRuleChips(
+  private mountCleanRuleHighlights(
     innerW: number,
     centerY: number,
     subtitle: string,
-    chip1: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; text: string; bg: number; border: number; fill: number },
-    chip2: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; text: string; bg: number; border: number; fill: number },
+    left: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; lead: string; leadColor: number; tail?: string; tailColor?: number },
+    right: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; lead: string; leadColor: number; tail?: string; tailColor?: number },
   ): void {
+    // 1. 清晰主短句（直接落在水晶画布上，无冗余边框）
     const sub = new PIXI.Text(subtitle, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 17,
-      fill: 0x5c4632,
-      fontWeight: '800',
+      fontSize: 18.5,
+      fill: 0x3b4e63,
+      fontWeight: '900',
     });
     sub.anchor.set(0.5);
     sub.resolution = 2;
-    sub.position.set(0, centerY - 30);
-    if (sub.width > innerW - 8) sub.scale.set((innerW - 8) / sub.width);
+    sub.position.set(0, centerY - 34);
+    if (sub.width > innerW - 10) sub.scale.set((innerW - 10) / sub.width);
     this.contentLayer.addChild(sub);
 
-    const makeChip = (cfg: typeof chip1, maxW: number): PIXI.Container => {
+    // 2. 极轻水彩冰晶菱星细分割线（确立视觉分区，零盒子感）
+    const divW = Math.min(innerW - 36, 300);
+    const divider = new PIXI.Graphics();
+    divider.lineStyle(1.6, 0x87cde6, 0.52);
+    divider.moveTo(-divW / 2, 0);
+    divider.lineTo(-12, 0);
+    divider.moveTo(12, 0);
+    divider.lineTo(divW / 2, 0);
+    divider.lineStyle(0);
+    divider.beginFill(0x52bce0, 0.88);
+    drawFourPointStar(divider, 6, 2.4);
+    divider.endFill();
+    divider.position.set(0, centerY - 11);
+    this.contentLayer.addChild(divider);
+
+    // 3. 左右双无框高亮要点（靠大图标 + 字号放大 + 暖冷色差形成焦点，零椭圆框！）
+    const buildItem = (cfg: typeof left, maxW: number): PIXI.Container => {
       const c = new PIXI.Container();
-      const icon = this.drawChipMiniIcon(cfg.icon);
-      const t = new PIXI.Text(cfg.text, {
+      const ic = this.drawRuleFeatureIcon(cfg.icon);
+      const lead = new PIXI.Text(cfg.lead, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 16.5,
-        fill: cfg.fill,
+        fontSize: cfg.tail ? 21 : 20,
+        fill: cfg.leadColor,
         fontWeight: '900',
       });
-      t.anchor.set(0, 0.5);
-      t.resolution = 2;
-      const iconSpan = 20;
-      const padX = 14;
-      const rawInnerW = iconSpan + 4 + t.width;
-      const cw = Math.min(maxW, Math.ceil(rawInnerW + padX * 2));
-      const ch = 40;
-      const availTextW = cw - padX * 2 - iconSpan - 4;
-      if (t.width > availTextW && availTextW > 10) {
-        t.scale.set(availTextW / t.width);
-      }
-      const actualInnerW = iconSpan + 4 + t.width;
-      const startX = -actualInnerW / 2;
-      icon.position.set(Math.round(startX + iconSpan / 2), 0);
-      t.position.set(Math.round(startX + iconSpan + 4), -0.5);
+      lead.anchor.set(0, 0.5);
+      lead.resolution = 2;
 
-      const g = new PIXI.Graphics();
-      g.beginFill(cfg.bg, 0.98);
-      g.lineStyle(2.4, cfg.border, 0.95);
-      g.drawRoundedRect(-cw / 2, -ch / 2, cw, ch, ch / 2);
-      g.endFill();
-      c.addChild(g, icon, t);
+      const tail = cfg.tail
+        ? new PIXI.Text(cfg.tail, {
+            fontFamily: STORYBOOK_FONT_FAMILY,
+            fontSize: 17.5,
+            fill: cfg.tailColor ?? 0x5c4632,
+            fontWeight: '800',
+          })
+        : null;
+      if (tail) {
+        tail.anchor.set(0, 0.5);
+        tail.resolution = 2;
+      }
+
+      const iconW = 24;
+      const gap1 = 6;
+      const gap2 = tail ? 3 : 0;
+      const contentW = iconW + gap1 + lead.width + gap2 + (tail ? tail.width : 0);
+      const scale = contentW > maxW ? maxW / contentW : 1;
+
+      const inner = new PIXI.Container();
+      const startX = -contentW / 2;
+      ic.position.set(startX + iconW / 2, 0);
+      lead.position.set(startX + iconW + gap1, -0.5);
+      inner.addChild(ic, lead);
+      if (tail) {
+        tail.position.set(startX + iconW + gap1 + lead.width + gap2, 0.5);
+        inner.addChild(tail);
+      }
+      inner.scale.set(scale);
+      c.addChild(inner);
       return c;
     };
 
-    const maxEach = Math.round((innerW - 10) / 2);
-    const c1 = makeChip(chip1, maxEach);
-    const c2 = makeChip(chip2, maxEach);
-    const gap = 10;
-    const w1 = c1.width;
-    const w2 = c2.width;
-    const totalW = w1 + gap + w2;
-    c1.position.set(Math.round(-totalW / 2 + w1 / 2), centerY + 14);
-    c2.position.set(Math.round(-totalW / 2 + w1 + gap + w2 / 2), centerY + 14);
-    this.contentLayer.addChild(c1, c2);
+    const eachMaxW = Math.round((innerW - 28) / 2);
+    const leftNode = buildItem(left, eachMaxW);
+    const rightNode = buildItem(right, eachMaxW);
+    const colOffset = Math.round(innerW * 0.255);
+    leftNode.position.set(-colOffset, centerY + 19);
+    rightNode.position.set(colOffset, centerY + 19);
+
+    // 中央淡冰蓝细竖线轻分隔
+    const vSep = new PIXI.Graphics();
+    vSep.lineStyle(1.6, 0x87cde6, 0.55);
+    vSep.moveTo(0, centerY + 8);
+    vSep.lineTo(0, centerY + 30);
+
+    this.contentLayer.addChild(leftNode, vSep, rightNode);
   }
 
   private buildSkyBlueCta(label: string, w: number, h: number, onTap: () => void): PIXI.Container {

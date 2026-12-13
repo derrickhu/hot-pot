@@ -247,7 +247,7 @@ export function buildPulsingReviveCta(
   return { wrap, sheen, badge, btnW: w };
 }
 
-/** 构造低对比冷灰次级按钮（避免抢走「看广告复活」的视觉主焦点） */
+/** 构造低对比手绘石质次级按钮（使用真实美术图 ctaStone，零程序椭圆框！） */
 export function buildMutedSlatePill(
   label: string,
   w: number,
@@ -256,23 +256,33 @@ export function buildMutedSlatePill(
   fontSize = 20,
 ): PIXI.Container {
   const btn = new PIXI.Container();
-  const g = new PIXI.Graphics();
-  g.beginFill(0xd4dce8, 0.94);
-  g.lineStyle(2.5, 0x8995ab, 0.95);
-  g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-  g.endFill();
-  btn.addChild(g);
+  const stoneTex = getStorybookModalV2Tex('ctaStone');
+  if (stoneTex) {
+    const sp = new PIXI.Sprite(stoneTex);
+    sp.anchor.set(0.5);
+    sp.width = w;
+    sp.height = h;
+    sp.tint = 0xdce4f2;
+    sp.alpha = 0.92;
+    btn.addChild(sp);
+  } else {
+    const g = new PIXI.Graphics();
+    g.beginFill(0xd4dce8, 0.92);
+    g.drawRoundedRect(-w / 2, -h / 2, w, h, 14);
+    g.endFill();
+    btn.addChild(g);
+  }
 
   const txt = new PIXI.Text(label, {
     fontFamily: STORYBOOK_FONT_FAMILY,
     fontSize,
-    fill: 0x4d576b,
+    fill: 0x3f4a5e,
     fontWeight: '900',
   });
   txt.anchor.set(0.5);
   txt.resolution = 2;
-  if (txt.width > w - 24) txt.scale.set((w - 24) / txt.width);
-  txt.position.set(0, -0.5);
+  if (txt.width > w - 26) txt.scale.set((w - 26) / txt.width);
+  txt.position.set(0, -1);
   btn.addChild(txt);
 
   btn.eventMode = 'static';
@@ -355,7 +365,7 @@ function drawRescueMiniIcon(kind: RescuePerkIconKind): PIXI.Graphics {
   return ic;
 }
 
-/** 暖金光晕「逆风救场增益卡」（在阴雨冷灰板上制造极强视觉跳脱反差） */
+/** 暖金手绘羊皮「逆风救场」增益展区（使用真实美术条带 questStrip + 裸排大图标高亮字，零程序嵌套框！） */
 export function buildGoldenRescueCard(opts: {
   width: number;
   height: number;
@@ -365,81 +375,80 @@ export function buildGoldenRescueCard(opts: {
   const { width: perkW, height: perkH, headerText, perks } = opts;
   const perkWrap = new PIXI.Container();
 
-  const warmAura = createSoftWarmAuraSprite(Math.round(perkW * 1.04), 0xffcf54, 0.36);
+  // 柔和暖金背光在冷灰木板上形成强烈温暖视觉反差
+  const warmAura = createSoftWarmAuraSprite(Math.round(perkW * 1.06), 0xffd252, 0.42);
   perkWrap.addChild(warmAura);
 
-  const perkBg = new PIXI.Graphics();
-  perkBg.beginFill(0x475266, 0.16);
-  perkBg.drawRoundedRect(-perkW / 2 + 2, -perkH / 2 + 5, perkW, perkH, 22);
-  perkBg.endFill();
-  perkBg.beginFill(0xfff9e6, 0.99);
-  perkBg.lineStyle(3.5, 0xf2a124, 1);
-  perkBg.drawRoundedRect(-perkW / 2, -perkH / 2, perkW, perkH, 20);
-  perkBg.endFill();
-  perkBg.lineStyle(0);
-  perkBg.beginFill(0xffe6a3, 0.84);
-  perkBg.drawRoundedRect(-perkW / 2 + 6, -perkH / 2 + 6, perkW - 12, 34, 14);
-  perkBg.endFill();
-  perkWrap.addChild(perkBg);
-
+  // 顶部裸排暖橙高光小标题（零程序顶条框）
   const perkHead = new PIXI.Text(headerText, {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 17,
-    fill: 0xa64a0a,
+    fontSize: 17.5,
+    fill: 0xb84a08,
     fontWeight: '900',
   });
   perkHead.anchor.set(0.5);
   perkHead.resolution = 2;
-  if (perkHead.width > perkW - 28) perkHead.scale.set((perkW - 28) / perkHead.width);
-  perkHead.position.set(0, -perkH / 2 + 23);
+  if (perkHead.width > perkW - 16) perkHead.scale.set((perkW - 16) / perkHead.width);
+  perkHead.position.set(0, -perkH / 2 + 12);
   perkWrap.addChild(perkHead);
 
+  // 下方承载区：直接复用真实手绘羊皮卷条美术图 questStrip（零 drawRoundedRect 套娃！）
+  const stripH = perkH - 36;
+  const stripY = 14;
+  const stripTex = getStorybookModalV2Tex('questStrip');
+  if (stripTex) {
+    const sp = new PIXI.Sprite(stripTex);
+    sp.anchor.set(0.5);
+    sp.width = perkW;
+    sp.height = stripH;
+    sp.position.set(0, stripY);
+    perkWrap.addChild(sp);
+  }
+
   const count = Math.max(1, Math.min(2, perks.length));
-  const tileGap = 12;
-  const tileW = count === 2 ? Math.floor((perkW - 26 - tileGap) / 2) : perkW - 28;
-  const tileH = perkH - 54;
-  const tileY = 18;
+  const colW = count === 2 ? Math.floor((perkW - 36) / 2) : perkW - 36;
 
   perks.slice(0, 2).forEach((p, idx) => {
     const tile = new PIXI.Container();
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xffffff, 0.96);
-    bg.lineStyle(2.2, 0xf2c268, 0.92);
-    bg.drawRoundedRect(-tileW / 2, -tileH / 2, tileW, tileH, 14);
-    bg.endFill();
-    tile.addChild(bg);
-
     const ic = drawRescueMiniIcon(p.iconKind);
-    ic.position.set(-tileW / 2 + 28, 0);
+    ic.position.set(-colW / 2 + 24, 0);
     tile.addChild(ic);
 
     const t = new PIXI.Text(p.title, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: count === 1 ? 21 : 18,
+      fontSize: count === 1 ? 21 : 18.5,
       fill: 0xd94f0e,
       fontWeight: '900',
     });
     t.anchor.set(0, 0.5);
     t.resolution = 2;
-    t.position.set(-tileW / 2 + 54, -11);
-    if (t.width > tileW - 64) t.scale.set((tileW - 64) / t.width);
+    t.position.set(-colW / 2 + 50, -11);
+    if (t.width > colW - 54) t.scale.set((colW - 54) / t.width);
 
     const s = new PIXI.Text(p.sub, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: count === 1 ? 15 : 13.5,
-      fill: 0x7c5a3c,
+      fill: 0x6b4a2e,
       fontWeight: '800',
     });
     s.anchor.set(0, 0.5);
     s.resolution = 2;
-    s.position.set(-tileW / 2 + 54, 13);
-    if (s.width > tileW - 64) s.scale.set((tileW - 64) / s.width);
+    s.position.set(-colW / 2 + 50, 12);
+    if (s.width > colW - 54) s.scale.set((colW - 54) / s.width);
 
     tile.addChild(t, s);
-    const tx = count === 2 ? (idx === 0 ? -(tileW / 2 + tileGap / 2) : tileW / 2 + tileGap / 2) : 0;
-    tile.position.set(Math.round(tx), tileY);
+    const tx = count === 2 ? (idx === 0 ? -(colW / 2 + 8) : colW / 2 + 8) : 0;
+    tile.position.set(Math.round(tx), stripY);
     perkWrap.addChild(tile);
   });
+
+  if (count === 2) {
+    const vSep = new PIXI.Graphics();
+    vSep.lineStyle(1.6, 0xd8a862, 0.55);
+    vSep.moveTo(0, stripY - stripH * 0.26);
+    vSep.lineTo(0, stripY + stripH * 0.26);
+    perkWrap.addChild(vSep);
+  }
 
   return perkWrap;
 }

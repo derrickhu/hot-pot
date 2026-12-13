@@ -287,51 +287,50 @@ export class BowlReviveOverlay extends PIXI.Container {
     progWrap.addChild(progTxt, bar);
     this.contentLayer.addChild(progWrap);
 
-    // 5. 高对比跳脱区：暖金阳光「逆风救场」权益卡（在冷灰面板上形成最强视觉反差！）
-    const perkW = Math.min(innerW - 4, 412);
-    const perkH = isCompact ? 136 : 152;
-    const perkY = Math.round(-panelH * 0.045);
+    // 5. 高对比跳脱区：暖金阳光「逆风救场」权益区（复用真实手绘羊皮条 questStrip + 裸排双大图标，零程序套娃框！）
+    const perkW = Math.min(innerW - 2, 412);
+    const perkH = isCompact ? 130 : 142;
+    const perkY = Math.round(-panelH * 0.042);
     const perkWrap = new PIXI.Container();
     perkWrap.position.set(0, perkY);
 
-    // 柔和暖金背光，瞬间把玩家注意力从阴雨灰色拉到复活希望区！
-    const warmAura = createSoftWarmAuraSprite(Math.round(perkW * 1.04), 0xffcf54, 0.34);
+    const warmAura = createSoftWarmAuraSprite(Math.round(perkW * 1.06), 0xffd252, 0.42);
     perkWrap.addChild(warmAura);
-
-    const perkBg = new PIXI.Graphics();
-    perkBg.beginFill(0x475266, 0.16);
-    perkBg.drawRoundedRect(-perkW / 2 + 2, -perkH / 2 + 5, perkW, perkH, 22);
-    perkBg.endFill();
-    perkBg.beginFill(0xfff9e6, 0.99);
-    perkBg.lineStyle(3.5, 0xf2a124, 1);
-    perkBg.drawRoundedRect(-perkW / 2, -perkH / 2, perkW, perkH, 20);
-    perkBg.endFill();
-    perkBg.lineStyle(0);
-    perkBg.beginFill(0xffe6a3, 0.82);
-    perkBg.drawRoundedRect(-perkW / 2 + 6, -perkH / 2 + 6, perkW - 12, 34, 14);
-    perkBg.endFill();
-    perkWrap.addChild(perkBg);
 
     const perkHead = new PIXI.Text('✦ 复活立刻获双倍救场增益 ✦', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: isCompact ? 16 : 18,
-      fill: 0xa64a0a,
+      fontSize: isCompact ? 16.5 : 18,
+      fill: 0xb84a08,
       fontWeight: '900',
     });
     perkHead.anchor.set(0.5);
     perkHead.resolution = 2;
-    perkHead.position.set(0, -perkH / 2 + 23);
+    perkHead.position.set(0, -perkH / 2 + 12);
     perkWrap.addChild(perkHead);
 
-    // 左右双视觉权益块：「+1 订单盘」 & 「清空暂存碟」
-    const halfCardW = Math.round((perkW - 36) / 2);
-    const halfCardH = perkH - 54;
-    const halfY = 17;
-    const leftPerk = this.buildRescuePerkTile(halfCardW, halfCardH, 'plate', '+1 订单盘', '多一路快速出餐');
-    leftPerk.position.set(-Math.round(halfCardW / 2 + 6), halfY);
-    const rightPerk = this.buildRescuePerkTile(halfCardW, halfCardH, 'clear', '清空暂存碟', '盘面瞬间腾空');
-    rightPerk.position.set(Math.round(halfCardW / 2 + 6), halfY);
-    perkWrap.addChild(leftPerk, rightPerk);
+    const stripH = perkH - 36;
+    const stripY = 14;
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = perkW;
+      sp.height = stripH;
+      sp.position.set(0, stripY);
+      perkWrap.addChild(sp);
+    }
+
+    // 左右双视觉权益块（无内框裸排在手绘羊皮条上 + 中央细淡竖线分隔）
+    const halfColW = Math.round((perkW - 36) / 2);
+    const leftPerk = this.buildRescuePerkTile(halfColW, stripH, 'plate', '+1 订单盘', '多一路快速出餐');
+    leftPerk.position.set(-Math.round(halfColW / 2 + 8), stripY);
+    const rightPerk = this.buildRescuePerkTile(halfColW, stripH, 'clear', '清空暂存碟', '盘面瞬间腾空');
+    rightPerk.position.set(Math.round(halfColW / 2 + 8), stripY);
+    const vSep = new PIXI.Graphics();
+    vSep.lineStyle(1.6, 0xd8a862, 0.55);
+    vSep.moveTo(0, stripY - stripH * 0.26);
+    vSep.lineTo(0, stripY + stripH * 0.26);
+    perkWrap.addChild(leftPerk, vSep, rightPerk);
     this.contentLayer.addChild(perkWrap);
 
     // 6. 全屏焦点主角：超大呼吸脉冲 + 流光扫过的翡翠绿「🎬 免费看广告复活」按钮！
@@ -505,21 +504,14 @@ export class BowlReviveOverlay extends PIXI.Container {
 
   private buildRescuePerkTile(
     w: number,
-    h: number,
+    _h: number,
     iconKind: 'plate' | 'clear',
     title: string,
     sub: string,
   ): PIXI.Container {
     const c = new PIXI.Container();
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xffffff, 0.96);
-    bg.lineStyle(2.2, 0xf2c268, 0.92);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 14);
-    bg.endFill();
-    c.addChild(bg);
-
     const ic = new PIXI.Graphics();
-    ic.position.set(-w / 2 + 28, 0);
+    ic.position.set(-w / 2 + 24, 0);
     if (iconKind === 'plate') {
       // 精致白瓷订单盘 + 金色「+1」亮点
       ic.beginFill(0xffe092, 0.45);
@@ -591,22 +583,32 @@ export class BowlReviveOverlay extends PIXI.Container {
 
   private buildMutedSlateButton(label: string, w: number, h: number, onTap: () => void): PIXI.Container {
     const btn = new PIXI.Container();
-    const g = new PIXI.Graphics();
-    g.beginFill(0xd4dce8, 0.94);
-    g.lineStyle(2.5, 0x8995ab, 0.95);
-    g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    g.endFill();
-    btn.addChild(g);
+    const stoneTex = getStorybookModalV2Tex('ctaStone');
+    if (stoneTex) {
+      const sp = new PIXI.Sprite(stoneTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      sp.tint = 0xdce4f2;
+      sp.alpha = 0.92;
+      btn.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0xd4dce8, 0.92);
+      g.drawRoundedRect(-w / 2, -h / 2, w, h, 14);
+      g.endFill();
+      btn.addChild(g);
+    }
 
     const txt = new PIXI.Text(label, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 20,
-      fill: 0x4d576b,
+      fill: 0x3f4a5e,
       fontWeight: '900',
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-    txt.position.set(0, -0.5);
+    txt.position.set(0, -1);
     btn.addChild(txt);
 
     btn.eventMode = 'static';

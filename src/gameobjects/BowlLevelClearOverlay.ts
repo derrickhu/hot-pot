@@ -408,26 +408,21 @@ export class BowlLevelClearOverlay extends PIXI.Container {
 
     // 可选连胜荣誉标签（清爽单行暖金胶囊，无多余大框）
     if (streak >= 2 && !isAllClear) {
-      const streakPill = new PIXI.Container();
-      streakPill.position.set(0, cursorY + 6);
+      const streakWrap = new PIXI.Container();
+      streakWrap.position.set(0, cursorY + 6);
       const stTxt = new PIXI.Text(`✦ ${streak} 连胜手感火热 ✦`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 18,
-        fill: 0xd1580e,
+        fontSize: 19,
+        fill: 0xd1550b,
         fontWeight: '900',
         stroke: 0xfff8e4,
-        strokeThickness: 3,
+        strokeThickness: 4,
+        lineJoin: 'round',
       });
       stTxt.anchor.set(0.5);
       stTxt.resolution = 2;
-      const pw = Math.ceil(stTxt.width + 32);
-      const pillBg = new PIXI.Graphics();
-      pillBg.beginFill(0xffebc2, 0.96);
-      pillBg.lineStyle(2, 0xe8a441, 0.9);
-      pillBg.drawRoundedRect(-pw / 2, -15, pw, 30, 15);
-      pillBg.endFill();
-      streakPill.addChild(pillBg, stTxt);
-      this.contentLayer.addChild(streakPill);
+      streakWrap.addChild(stTxt);
+      this.contentLayer.addChild(streakWrap);
       cursorY += streakBandH;
     }
 
@@ -764,16 +759,26 @@ export class BowlLevelClearOverlay extends PIXI.Container {
 
   private buildMasterPreviewBody(boardW: number, centerY: number, masterInfo: BowlMasterClearInfo): void {
     const cardW = boardW - 144;
-    const cardH = 128;
+    const cardH = 126;
     const wrap = new PIXI.Container();
     wrap.position.set(0, centerY - 6);
 
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xfff5db, 0.96);
-    bg.lineStyle(3, 0xe2a243, 0.95);
-    bg.drawRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 22);
-    bg.endFill();
-    wrap.addChild(bg);
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = cardW;
+      sp.height = cardH;
+      wrap.addChild(sp);
+    } else {
+      const div = new PIXI.Graphics();
+      div.lineStyle(1.6, 0xd8a862, 0.55);
+      div.moveTo(-cardW * 0.44, -cardH / 2 + 4);
+      div.lineTo(cardW * 0.44, -cardH / 2 + 4);
+      div.moveTo(-cardW * 0.44, cardH / 2 - 4);
+      div.lineTo(cardW * 0.44, cardH / 2 - 4);
+      wrap.addChild(div);
+    }
 
     const head = new PIXI.Text(`已攻克词条「${masterInfo.clearedAffixName}」· 排行榜已同步更新！`, {
       fontFamily: STORYBOOK_FONT_FAMILY,

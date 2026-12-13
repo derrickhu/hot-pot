@@ -533,8 +533,25 @@ export class SettingsPauseOverlay extends PIXI.Container {
     closeBtn.position.set(282, -242);
     this.homeContentRoot.addChild(closeBtn);
 
-    // 4. 局内快捷音频双开关条（音乐 / 音效，随时静音不离场）
+    // 4. 局内快捷音频双开关条（复用手绘羊皮卷条 questStrip + 中央淡木竖线，零程序圆角框！）
     const audioBarY = -132;
+    const barW = 448;
+    const barH = 68;
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = barW;
+      sp.height = barH;
+      sp.position.set(0, audioBarY);
+      this.homeContentRoot.addChild(sp);
+    }
+    const vSep = new PIXI.Graphics();
+    vSep.lineStyle(1.6, 0xc99c63, 0.55);
+    vSep.moveTo(0, audioBarY - 18);
+    vSep.lineTo(0, audioBarY + 18);
+    this.homeContentRoot.addChild(vSep);
+
     const makeMiniToggle = (
       label: string,
       iconKey: StorybookModalV2Key,
@@ -542,21 +559,15 @@ export class SettingsPauseOverlay extends PIXI.Container {
       onToggle: (v: boolean) => void,
     ): PIXI.Container => {
       const card = new PIXI.Container();
-      const cw = 216;
-      const ch = 64;
-      const bg = new PIXI.Graphics();
-      bg.beginFill(0xfff4d8, 0.96);
-      bg.lineStyle(2.4, 0xd4a46a, 0.9);
-      bg.drawRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
-      bg.endFill();
-      card.addChild(bg);
+      const cw = 212;
+      const ch = 62;
 
       const icTex = getStorybookModalV2Tex(iconKey);
       if (icTex) {
         const ic = new PIXI.Sprite(icTex);
         ic.anchor.set(0.5);
         ic.scale.set(36 / Math.max(icTex.width, icTex.height));
-        ic.position.set(-cw / 2 + 30, 0);
+        ic.position.set(-cw / 2 + 28, 0);
         card.addChild(ic);
       }
 
@@ -568,12 +579,12 @@ export class SettingsPauseOverlay extends PIXI.Container {
       });
       lbl.anchor.set(0, 0.5);
       lbl.resolution = 2;
-      lbl.position.set(-cw / 2 + 54, 0);
+      lbl.position.set(-cw / 2 + 52, 0);
       card.addChild(lbl);
 
       const tSp = new PIXI.Sprite(PIXI.Texture.EMPTY);
       tSp.anchor.set(0.5);
-      tSp.position.set(cw / 2 - 48, 0);
+      tSp.position.set(cw / 2 - 46, 0);
       const tTxt = new PIXI.Text('', {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: 15,
@@ -594,7 +605,7 @@ export class SettingsPauseOverlay extends PIXI.Container {
           tSp.height = 38;
         }
         tTxt.text = on ? '开' : '关';
-        tTxt.position.set(cw / 2 - 48 + (on ? -14 : 14), -1);
+        tTxt.position.set(cw / 2 - 46 + (on ? -14 : 14), -1);
       };
       redraw(state.value);
 
@@ -612,9 +623,9 @@ export class SettingsPauseOverlay extends PIXI.Container {
     };
 
     const musicChip = makeMiniToggle('音乐', 'iconMusic', this.musicOn, (on) => AudioManager.setMusicEnabled(on));
-    musicChip.position.set(-116, audioBarY);
+    musicChip.position.set(-112, audioBarY);
     const sfxChip = makeMiniToggle('音效', 'iconSfx', this.soundOn, (on) => AudioManager.setSoundEnabled(on));
-    sfxChip.position.set(116, audioBarY);
+    sfxChip.position.set(112, audioBarY);
     this.homeContentRoot.addChild(musicChip, sfxChip);
 
     // 5. 主次清晰的手绘立体果冻三行动钮

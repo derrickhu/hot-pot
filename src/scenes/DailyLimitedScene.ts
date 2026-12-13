@@ -2234,31 +2234,8 @@ export class DailyLimitedScene implements Scene {
     // 在推荐道具上方挂载小巧的「推荐破局」手绘提示签（位于独立 statusBadgeLayer，永不随 toolLayer 重建销毁）
     destroyContainerChildren(this.toolRescueCallout);
     const isCritical = this.currentDeadlock.severity === 'critical_deadlock';
-    const tagTxt = new PIXI.Text(isCritical ? '推荐破局' : '建议破局', {
-      fontFamily: FONT,
-      fontSize: 15,
-      fill: 0xfffef8,
-      fontWeight: '900',
-      stroke: 0x5c2010,
-      strokeThickness: 3,
-    });
-    tagTxt.anchor.set(0.5);
-    tagTxt.resolution = 2;
-    const tw = Math.ceil(tagTxt.width + 22);
-    const th = 26;
-    const tagBg = new PIXI.Graphics();
-    tagBg.beginFill(isCritical ? 0xeb4c3b : 0xf08c28, 1);
-    tagBg.lineStyle(2.5, 0x522210, 1);
-    tagBg.drawRoundedRect(-tw / 2, -th / 2, tw, th, th / 2);
-    tagBg.endFill();
-    tagBg.lineStyle(0);
-    tagBg.beginFill(isCritical ? 0xeb4c3b : 0xf08c28, 1);
-    tagBg.moveTo(-5, th / 2 - 2);
-    tagBg.lineTo(0, th / 2 + 5);
-    tagBg.lineTo(5, th / 2 - 2);
-    tagBg.closePath();
-    tagBg.endFill();
-    this.toolRescueCallout.addChild(tagBg, tagTxt);
+    const badge = createStorybookRibbonBadge(isCritical ? '推荐破局' : '建议破局', 106, 30, 13.5);
+    this.toolRescueCallout.addChild(badge);
     const baseCalloutY = view.root.y - this.layout.toolButtonH / 2 - 20;
     this.toolRescueCallout.position.set(view.root.x, baseCalloutY);
     this.toolRescueCallout.visible = true;

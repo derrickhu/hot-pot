@@ -128,34 +128,34 @@ export class BowlFailSettlementOverlay extends PIXI.Container {
     this.contentLayer.addChild(reason);
 
     const cardW = Math.round(panelW * 0.72);
-    const cardH = 104;
-    const statCard = new PIXI.Graphics();
-    statCard.beginFill(0xf2f5fa, 0.96);
-    statCard.lineStyle(2.5, 0x9aa6ba, 0.9);
-    statCard.drawRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 16);
-    statCard.endFill();
-    statCard.position.set(0, Math.round(-panelH * 0.01));
-    this.contentLayer.addChild(statCard);
+    const statY = Math.round(-panelH * 0.01);
+    const divLine = new PIXI.Graphics();
+    divLine.lineStyle(1.6, 0x9aa6ba, 0.55);
+    divLine.moveTo(-cardW * 0.42, statY - 46);
+    divLine.lineTo(cardW * 0.42, statY - 46);
+    divLine.moveTo(-cardW * 0.42, statY + 46);
+    divLine.lineTo(cardW * 0.42, statY + 46);
+    this.contentLayer.addChild(divLine);
 
-    const statLine1 = new PIXI.Text(`当前进度：${options.levelLabel}`, {
+    const statLine1 = new PIXI.Text(`${options.levelLabel}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
-      fill: 0x3d4759,
+      fontSize: 24,
+      fill: 0x354054,
       fontWeight: '900',
     });
     statLine1.anchor.set(0.5);
     statLine1.resolution = 2;
-    statLine1.position.set(0, Math.round(-panelH * 0.01) - 18);
+    statLine1.position.set(0, statY - 16);
 
     const statLine2 = new PIXI.Text(`距离过关仅剩 ${options.ordersRemaining} 盘订单`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 18,
+      fontSize: 19.5,
       fill: 0xc25418,
       fontWeight: '900',
     });
     statLine2.anchor.set(0.5);
     statLine2.resolution = 2;
-    statLine2.position.set(0, Math.round(-panelH * 0.01) + 18);
+    statLine2.position.set(0, statY + 18);
     this.contentLayer.addChild(statLine1, statLine2);
 
     const retryBtn = createStorybookCtaPill('再来一局 ▸', Math.min(cardW, 312), 68, 'orange', () => {
@@ -166,22 +166,34 @@ export class BowlFailSettlementOverlay extends PIXI.Container {
     this.contentLayer.addChild(retryBtn);
 
     const homeW = Math.min(cardW - 44, 232);
-    const homeH = 48;
+    const homeH = 50;
     const homeBtn = new PIXI.Container();
-    const hb = new PIXI.Graphics();
-    hb.beginFill(0xd4dce8, 0.94);
-    hb.lineStyle(2.5, 0x8995ab, 0.95);
-    hb.drawRoundedRect(-homeW / 2, -homeH / 2, homeW, homeH, homeH / 2);
-    hb.endFill();
+    const stoneTex = getStorybookModalV2Tex('ctaStone');
+    if (stoneTex) {
+      const sp = new PIXI.Sprite(stoneTex);
+      sp.anchor.set(0.5);
+      sp.width = homeW;
+      sp.height = homeH;
+      sp.tint = 0xdce4f2;
+      sp.alpha = 0.92;
+      homeBtn.addChild(sp);
+    } else {
+      const hb = new PIXI.Graphics();
+      hb.beginFill(0xd4dce8, 0.92);
+      hb.drawRoundedRect(-homeW / 2, -homeH / 2, homeW, homeH, 14);
+      hb.endFill();
+      homeBtn.addChild(hb);
+    }
     const ht = new PIXI.Text('返回首页', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 20,
-      fill: 0x4d576b,
+      fill: 0x3f4a5e,
       fontWeight: '900',
     });
     ht.anchor.set(0.5);
     ht.resolution = 2;
-    homeBtn.addChild(hb, ht);
+    ht.position.set(0, -1);
+    homeBtn.addChild(ht);
     homeBtn.position.set(0, Math.round(panelH * 0.318));
     homeBtn.eventMode = 'static';
     homeBtn.cursor = 'pointer';

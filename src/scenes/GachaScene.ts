@@ -1057,18 +1057,14 @@ export class GachaScene implements Scene {
     costTxt.anchor.set(0, 0.5);
     costTxt.resolution = 2;
 
-    const pillW = 36 + costTxt.width + 14;
-    const totalW = title.width + 14 + pillW;
+    const costSpan = 34 + costTxt.width;
+    const totalW = title.width + 16 + costSpan;
     const leftX = -totalW / 2;
     title.position.set(leftX + title.width / 2, -3);
 
-    const costPill = new PIXI.Graphics();
-    costPill.beginFill(0x3a1804, 0.28);
-    costPill.drawRoundedRect(leftX + title.width + 12, -20, pillW, 38, 19);
-    costPill.endFill();
-    coinIc.position.set(leftX + title.width + 32, -1);
-    costTxt.position.set(leftX + title.width + 50, -1);
-    root.addChild(costPill, title, coinIc, costTxt);
+    coinIc.position.set(leftX + title.width + 28, -1);
+    costTxt.position.set(leftX + title.width + 48, -1);
+    root.addChild(title, coinIc, costTxt);
 
     if (opts.ribbonTag) {
       const ribWrap = this.createPaintedRibbonTag(opts.ribbonTag, 174, 38, 14);
@@ -1776,43 +1772,48 @@ export class GachaScene implements Scene {
     }
     if (chips.length === 0) return root;
 
-    const chipW = 132;
-    const gap = 14;
+    const chipW = 128;
+    const gap = 18;
     const totalW = chips.length * chipW + (chips.length - 1) * gap;
     const startX = -totalW / 2 + chipW / 2;
 
     chips.forEach((ch, idx) => {
       const cRoot = new PIXI.Container();
       cRoot.position.set(startX + idx * (chipW + gap), 0);
-      const bg = new PIXI.Graphics();
-      bg.beginFill(0x281408, 0.72);
-      bg.lineStyle(2.2, ch.color, 0.85);
-      bg.drawRoundedRect(-chipW / 2, -20, chipW, 40, 20);
-      bg.endFill();
-      cRoot.addChild(bg);
 
       const tex = TextureCache.get(ch.texKey);
-      if (tex && tex.width > 2) {
-        const sp = new PIXI.Sprite(tex);
-        sp.anchor.set(0.5);
-        sp.scale.set(30 / Math.max(tex.width, tex.height));
-        sp.position.set(-chipW / 2 + 24, 0);
-        cRoot.addChild(sp);
-      }
-
       const txt = new PIXI.Text(ch.text, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 20,
+        fontSize: 22,
         fill: ch.color,
         fontWeight: '900',
         stroke: 0x2a1004,
-        strokeThickness: 4,
+        strokeThickness: 5,
+        lineJoin: 'round',
       });
       txt.anchor.set(0, 0.5);
       txt.resolution = 2;
-      txt.position.set(-chipW / 2 + 44, 0);
+
+      const iconW = tex && tex.width > 2 ? 32 : 0;
+      const span = iconW + (iconW > 0 ? 6 : 0) + txt.width;
+      if (tex && tex.width > 2) {
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5);
+        sp.scale.set(32 / Math.max(tex.width, tex.height));
+        sp.position.set(-span / 2 + 16, 0);
+        cRoot.addChild(sp);
+      }
+      txt.position.set(-span / 2 + iconW + (iconW > 0 ? 6 : 0), 0);
       cRoot.addChild(txt);
       root.addChild(cRoot);
+
+      if (idx < chips.length - 1) {
+        const dot = new PIXI.Graphics();
+        dot.beginFill(0xffe08a, 0.65);
+        dot.drawCircle(startX + idx * (chipW + gap) + chipW / 2 + gap / 2, 0, 3);
+        dot.endFill();
+        root.addChild(dot);
+      }
     });
     return root;
   }
@@ -2746,23 +2747,21 @@ export class GachaScene implements Scene {
     const root = new PIXI.Container();
     const w = 112;
     const h = 44;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x2a1406, 0.76);
-    bg.lineStyle(2.5, 0xffe59c, 0.92);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-    bg.endFill();
     const txt = new PIXI.Text('跳过 ▸', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
-      fill: 0xfff8dc,
+      fontSize: 22,
+      fill: 0xfff5d4,
       fontWeight: '900',
+      stroke: 0x2e1406,
+      strokeThickness: 5,
+      lineJoin: 'round',
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-    root.addChild(bg, txt);
+    root.addChild(txt);
     root.eventMode = 'static';
     root.cursor = 'pointer';
-    root.hitArea = new PIXI.Rectangle(-w / 2 - 6, -h / 2 - 6, w + 12, h + 12);
+    root.hitArea = new PIXI.Rectangle(-w / 2 - 8, -h / 2 - 8, w + 16, h + 16);
     attachStorybookPressScale(root, 1);
     root.on('pointertap', onSkip);
     return root;
