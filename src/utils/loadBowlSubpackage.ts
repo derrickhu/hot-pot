@@ -51,6 +51,40 @@ export function loadMilkTeaDemoSubpackage(): Promise<void> {
   return loadGameSubpackage('milk_tea_demo');
 }
 
+/**
+ * 与 game.json subpackages 1:1 对应的根目录映射：
+ * 供 TextureCache 在加载任意 `subpackages/<dir>/...` 图片前自动兜底拉齐对应分包，
+ * 彻底杜绝冷启动阶段某弹层构造函数提前抢载分包图导致微信端失败并长期缺图。
+ */
+const SUBPACKAGE_DIR_TO_NAME: Readonly<Record<string, string>> = {
+  bowl_game: 'bowl_game',
+  bowl_core: 'bowl_core',
+  bowl_themes: 'bowl_themes',
+  bowl_badges: 'bowl_badges',
+  catalog_assets: 'catalog_assets',
+  daily_limited: 'daily_limited',
+  daily_recipes: 'daily_recipes',
+  fruit_slice: 'fruit_slice',
+  gacha_assets: 'gacha_assets',
+  milk_tea_tray_demo: 'milk_tea_demo',
+};
+
+export function resolveSubpackageNameForAssetPath(src: string): string | null {
+  if (!src) return null;
+  const normalized = src.replace(/^\/+/, '');
+  if (!normalized.startsWith('subpackages/')) return null;
+  const rest = normalized.slice('subpackages/'.length);
+  const slashIdx = rest.indexOf('/');
+  const dir = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+  return SUBPACKAGE_DIR_TO_NAME[dir] ?? null;
+}
+
+export function ensureSubpackageForAssetPath(src: string): Promise<void> {
+  const pkgName = resolveSubpackageNameForAssetPath(src);
+  if (!pkgName) return Promise.resolve();
+  return loadGameSubpackage(pkgName);
+}
+
 export function loadGameSubpackage(name: string): Promise<void> {
   const api = typeof wx !== 'undefined' ? wx : null;
   const sub = api?.loadSubpackage;

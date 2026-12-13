@@ -1,21 +1,32 @@
 import * as PIXI from 'pixi.js';
+import { ensureSubpackageForAssetPath } from '@/utils/loadBowlSubpackage';
+
+/** 失败重试冷却窗口（ms）：防高频空转的同时，杜绝单次瞬时失败/分包未就绪永久拉黑整局贴图 */
+const LOAD_FAIL_COOLDOWN_MS = 3000;
 
 class TextureCacheClass {
   private cache = new Map<string, PIXI.Texture>();
-  private failed = new Set<string>();
+  private inflight = new Map<string, Promise<PIXI.Texture | null>>();
+  private failedUntil = new Map<string, number>();
 
   get(key: string): PIXI.Texture | null {
-    return this.cache.get(key) || null;
+    const tex = this.cache.get(key);
+    if (!tex) return null;
+    if (tex.baseTexture?.destroyed) {
+      this.cache.delete(key);
+      return null;
+    }
+    return tex;
   }
 
   unload(key: string): void {
     const texture = this.cache.get(key);
+    this.inflight.delete(key);
+    this.failedUntil.delete(key);
     if (!texture) {
-      this.failed.delete(key);
       return;
     }
     this.cache.delete(key);
-    this.failed.delete(key);
     try {
       texture.destroy(true);
     } catch (error) {
@@ -58,23 +69,47 @@ class TextureCacheClass {
   }
 
   async load(key: string, src: string): Promise<PIXI.Texture | null> {
-    if (this.cache.has(key)) {
-      return this.cache.get(key)!;
+    const cached = this.get(key);
+    if (cached) {
+      return cached;
     }
 
-    if (this.failed.has(key)) {
+    const pending = this.inflight.get(key);
+    if (pending) {
+      return pending;
+    }
+
+    const retryAt = this.failedUntil.get(key) ?? 0;
+    if (retryAt > Date.now()) {
       return null;
     }
 
-    const texture = await this.loadTextureFromSrc(src);
+    const job = (async (): Promise<PIXI.Texture | null> => {
+      try {
+        // 加载任意分包资源前自动保证对应微信分包已就绪，杜绝冷启动竞态导致贴图加载失败
+        await ensureSubpackageForAssetPath(src);
+      } catch (err) {
+        console.warn('[TextureCache] subpackage not ready for', src, err);
+        return null;
+      }
 
-    if (!texture) {
-      this.failed.add(key);
-      return null;
-    }
+      const texture = await this.loadTextureFromSrc(src);
+      if (!texture) {
+        this.failedUntil.set(key, Date.now() + LOAD_FAIL_COOLDOWN_MS);
+        return null;
+      }
 
-    this.cache.set(key, texture);
-    return texture;
+      this.failedUntil.delete(key);
+      this.cache.set(key, texture);
+      return texture;
+    })().finally(() => {
+      if (this.inflight.get(key) === job) {
+        this.inflight.delete(key);
+      }
+    });
+
+    this.inflight.set(key, job);
+    return job;
   }
 
   private loadTextureFromSrc(src: string): Promise<PIXI.Texture | null> {

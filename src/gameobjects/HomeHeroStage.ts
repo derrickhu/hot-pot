@@ -275,8 +275,8 @@ export class HomeHeroStage extends PIXI.Container {
     if (!mascotTex) {
       void loadGachaAssetsSubpackage()
         .then(() => TextureCache.load(mascotDef.textureKey, mascotDef.imagePath))
-        .then(() => {
-          if (!this.destroyed) {
+        .then((tex) => {
+          if (tex && !this.destroyed) {
             this.refreshVisuals(true);
           }
         })
@@ -288,8 +288,8 @@ export class HomeHeroStage extends PIXI.Container {
       const hatPath = hatDef.imagePath;
       void loadGachaAssetsSubpackage()
         .then(() => TextureCache.load(hatTexKey, hatPath))
-        .then(() => {
-          if (!this.destroyed) {
+        .then((tex) => {
+          if (tex && !this.destroyed) {
             this.refreshVisuals(true);
           }
         })
@@ -306,9 +306,9 @@ export class HomeHeroStage extends PIXI.Container {
             TextureCache.load(soupTexKey, BOWL_SOUP_ASSETS[soupKey]),
           ]),
         )
-        .then(() => {
+        .then(([loadedRim, loadedSoup]) => {
           this.bowlSkinLoadRequested = false;
-          if (!this.destroyed) {
+          if ((loadedRim || loadedSoup) && !this.destroyed) {
             this.refreshVisuals(true);
           }
         })

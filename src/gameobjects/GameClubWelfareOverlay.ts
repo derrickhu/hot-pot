@@ -22,6 +22,13 @@ import {
   type GameClubMetricsStatus,
 } from '@/services/GameClubService';
 import {
+  GACHA_STAR_TOKEN_ICON_KEY,
+  GACHA_STAR_TOKEN_ICON_PATH,
+  GACHA_UNIVERSAL_TICKET_ICON_KEY,
+  GACHA_UNIVERSAL_TICKET_ICON_PATH,
+} from '@/utils/gachaRewardIcons';
+import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
+import {
   createFullBleedDim,
   createStorybookRibbonBadge,
   getStorybookModalV2Tex,
@@ -34,10 +41,10 @@ import {
 } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
-const TICKET_ICON_KEY = 'home_v2_universal_ticket';
-const TICKET_ICON_PATH = 'subpackages/gacha_assets/assets/images/gacha_v2/universal_ticket_v2.png';
-const STAR_TOKEN_ICON_KEY = 'gacha_v2_star_token';
-const STAR_TOKEN_ICON_PATH = 'subpackages/gacha_assets/assets/images/gacha_v2/star_token_v2.png';
+const TICKET_ICON_KEY = GACHA_UNIVERSAL_TICKET_ICON_KEY;
+const TICKET_ICON_PATH = GACHA_UNIVERSAL_TICKET_ICON_PATH;
+const STAR_TOKEN_ICON_KEY = GACHA_STAR_TOKEN_ICON_KEY;
+const STAR_TOKEN_ICON_PATH = GACHA_STAR_TOKEN_ICON_PATH;
 
 /** 与 DailyActivityOverlay 100% 同源的暖橡木绘本大看板基准尺寸 */
 const BASE_BOARD_W = 716;
@@ -130,13 +137,14 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     }
   }
 
-  static preloadTextures(): Promise<void> {
-    return Promise.all([
+  static async preloadTextures(): Promise<void> {
+    await loadGachaAssetsSubpackage();
+    await Promise.all([
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
       TextureCache.load(TICKET_ICON_KEY, TICKET_ICON_PATH),
       TextureCache.load(STAR_TOKEN_ICON_KEY, STAR_TOKEN_ICON_PATH),
       preloadStorybookModalBoardsV2(),
-    ]).then(() => undefined);
+    ]);
   }
 
   destroy(options?: PIXI.IDestroyOptions | boolean): void {
@@ -156,6 +164,9 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     this.renderBoard();
     this.playPopIn();
     this.startAnimLoop();
+    if (!this.artReady || !TextureCache.get(STAR_TOKEN_ICON_KEY) || !TextureCache.get(TICKET_ICON_KEY)) {
+      void this.loadArt();
+    }
     void this.refreshStatus();
   }
 
