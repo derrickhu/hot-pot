@@ -566,7 +566,8 @@ function _drawRow(rowX, rowY, rowW, rowH, S, meta, item, rank, isSelf) {
   );
 
   var unit = meta.unit || '';
-  var valText = item.value + unit;
+  var isMasterBowl = state.tab === 'bowl' && item.value > 40;
+  var valText = isMasterBowl ? ('大师' + (item.value - 40) + '关') : (item.value + unit);
 
   CTX.textAlign = 'right';
   CTX.textBaseline = 'middle';
@@ -576,7 +577,7 @@ function _drawRow(rowX, rowY, rowW, rowH, S, meta, item, rank, isSelf) {
     rowY + rowH / 2,
     26 * S,
     '900',
-    '#d25a36',
+    isMasterBowl ? '#b85200' : '#d25a36',
     COLOR.TEXT_LIGHT,
     2 * S
   );

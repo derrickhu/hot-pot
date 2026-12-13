@@ -1,4 +1,5 @@
 import { BOWL_LEVEL_COUNT } from '@/config/bowlLevels';
+import { getMasterTourTotalClears } from '@/config/masterChallenge';
 import { BackendService } from '@/core/BackendService';
 import { getMaxUnlockedBowlBadgeLevelNumber } from '@/game/BowlProgress';
 import { getFruitSliceBestScore } from '@/game/FruitSliceProgress';
@@ -71,9 +72,16 @@ function shouldSkipRankUpload(): boolean {
   return shouldSkipBackend() || isRankUploadBlockedUser();
 }
 
-/** 排行榜口径：已通关关数；尚未通关任何关时返回 0（不上榜）。 */
+/**
+ * 排行榜口径：总计已通关关数（常规 1..40 关 + 通关全部常规关后的大师巡回累计突破场次）。
+ * 尚未通关任何关时返回 0（不上榜）；大师第 N 战通关上报为 40 + N，便于榜单自然降序排在 40 关之上。
+ */
 function getBowlClearedLevelForRank(): number {
-  return Math.min(BOWL_LEVEL_COUNT, Math.max(0, getMaxUnlockedBowlBadgeLevelNumber()));
+  const baseCleared = Math.min(BOWL_LEVEL_COUNT, Math.max(0, getMaxUnlockedBowlBadgeLevelNumber()));
+  if (baseCleared < BOWL_LEVEL_COUNT) {
+    return baseCleared;
+  }
+  return BOWL_LEVEL_COUNT + Math.max(0, getMasterTourTotalClears());
 }
 
 /**

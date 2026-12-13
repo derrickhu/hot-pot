@@ -457,12 +457,8 @@ export class HomeHeroStage extends PIXI.Container {
       });
     }
 
-    // 5. 液面柔和星光弧线高光
+    // 5. 保持手绘果汤原始水润光泽，不额外叠加程序绘制白线弧
     this.bowlGlintLayer.clear();
-    this.bowlGlintLayer.lineStyle(3.5, 0xffffff, 0.55);
-    this.bowlGlintLayer.arc(0, 0, size * 0.31, -2.55, -1.92);
-    this.bowlGlintLayer.lineStyle(2.5, 0xffffff, 0.42);
-    this.bowlGlintLayer.arc(0, 0, size * 0.25, 0.45, 0.92);
   }
 
   private drawStyledSoupFallback(parent: PIXI.Container, radius: number, soupKey: BowlSoupKey): void {
@@ -637,7 +633,7 @@ export class HomeHeroStage extends PIXI.Container {
       const idleBowl = Math.sin(this.clock * 1.8) * 0.008;
       this.bowlBodyWrap.scale.set(1 + idleBowl, 1 - idleBowl * 0.6);
     }
-    this.bowlGlintLayer.rotation = Math.sin(this.clock * 0.9) * 0.16;
+    // 保持果碗静雅自然，不再旋转程序白线弧
 
     const hopLift = this.bowlSquash * 10;
     for (const f of this.floatingFruits) {

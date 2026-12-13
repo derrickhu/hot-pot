@@ -3402,7 +3402,8 @@ export class BowlScene implements Scene {
     if (this.activeMasterChallenge) {
       this.renderMasterAffixHint(this.activeMasterChallenge);
     } else {
-      this.showLevelPassRateHint(getBowlLevelIndex() + 1);
+      // 保持局内果碗画面与新手引导 100% 清爽聚焦，不再弹出突兀的深棕「全国通关数据」悬浮框
+      this.hideLevelPassRateHint();
     }
     this.levelFruitIds = this.levelDef.fruitIds.slice();
     this.orderFruitIds = this.levelFruitIds.filter((id) => !NON_ORDER_FRUIT_IDS.has(id));
@@ -4531,6 +4532,8 @@ export class BowlScene implements Scene {
 
     if (masterRound) {
       const tourRes = advanceMasterTourStage();
+      // 大师巡回每突破一战即同步上报世界榜与微信好友榜（口径 40 + 大师总通关数）
+      submitCurrentBowlProgressRank();
       const nextMasterDef = getMasterChallengeDef(tourRes.nextStage);
       const streak = incrementBowlClearStreak();
       const baseBreakdown = computeBowlClearCoinReward({
@@ -4553,6 +4556,7 @@ export class BowlScene implements Scene {
         newSkinUnlocks: [],
         coinReward,
         passRate: null,
+        clearStreak: streak,
         masterClearInfo: {
           clearedStage: tourRes.clearedStage,
           clearedAffixName: masterRound.affixName,
@@ -4612,7 +4616,9 @@ export class BowlScene implements Scene {
         newFruitIds: introduced,
         newSkinUnlocks: skinUnlocks,
         coinReward,
-        passRate,
+        passRate: null,
+        clearedLevelNumber: this.levelDef.levelNumber,
+        clearStreak: streak,
         isLastLevel: isLast,
         isAllClear: isLast,
         onHome: () => {

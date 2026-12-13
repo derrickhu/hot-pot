@@ -124,8 +124,15 @@ interface AmbientMote {
 
 interface SideModeCardRefs {
   root: PIXI.Container;
+  cardShadow: PIXI.Graphics;
   bgSprite: PIXI.Sprite;
   bgFallback: PIXI.Graphics;
+  ctaPillBg: PIXI.Sprite;
+  ctaPillFallback: PIXI.Graphics;
+  ctaTexKey: 'ctaBlue' | 'ctaOrange' | 'ctaPurple';
+  ctaStrokeColor: number;
+  ctaFallbackFill: number;
+  unlocked: boolean;
   titleText: PIXI.Text;
   subText: PIXI.Text;
   lockVeil: PIXI.Graphics;
@@ -343,15 +350,15 @@ export class HomeScene implements Scene {
       },
     });
 
-    this.dailyCard = this.createSideModeCard('每日限定', 0x165e8a, () => {
+    this.dailyCard = this.createSideModeCard('每日限定', 'ctaBlue', 0x104770, 0x2f94db, () => {
       AudioManager.playButtonSound();
       void this.enterDailyLimitedWithLoading();
     });
-    this.sliceCard = this.createSideModeCard('果切挑战', 0x8f3e0c, () => {
+    this.sliceCard = this.createSideModeCard('果切挑战', 'ctaOrange', 0x6e2a06, 0xeb7a1c, () => {
       AudioManager.playButtonSound();
       void this.enterFruitSliceWithLoading();
     });
-    this.teaCard = this.createSideModeCard('果茶店', 0x6f2d75, () => {
+    this.teaCard = this.createSideModeCard('果茶店', 'ctaPurple', 0x4e185c, 0xa84eb8, () => {
       AudioManager.playButtonSound();
       void this.enterMilkTeaDemoWithLoading();
     });
@@ -1012,28 +1019,48 @@ export class HomeScene implements Scene {
 
   // ==================== 3 张立体手绘副玩法木牌卡 ====================
 
-  private createSideModeCard(title: string, titleColor: number, onTap: () => void): SideModeCardRefs {
+  private createSideModeCard(
+    title: string,
+    ctaTexKey: 'ctaBlue' | 'ctaOrange' | 'ctaPurple',
+    ctaStrokeColor: number,
+    ctaFallbackFill: number,
+    onTap: () => void,
+  ): SideModeCardRefs {
     const root = new PIXI.Container();
     root.eventMode = 'static';
     root.cursor = 'pointer';
 
+    // 立体浮雕接触投影，让 3 张副玩法卡明确「浮离吧台」、一目了然是可点击入口而非贴墙装饰框
+    const cardShadow = new PIXI.Graphics();
     const bgFallback = new PIXI.Graphics();
     const bgSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
     bgSprite.anchor.set(0.5);
 
-    const titleText = new PIXI.Text(title, {
+    const ctaPillFallback = new PIXI.Graphics();
+    const ctaPillBg = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    ctaPillBg.anchor.set(0.5);
+
+    const titleText = new PIXI.Text(`${title} ▸`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 23,
-      fill: titleColor,
+      fontSize: 19,
+      fill: 0xfffef8,
       fontWeight: '900',
+      stroke: ctaStrokeColor,
+      strokeThickness: 4.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: ctaStrokeColor,
+      dropShadowAlpha: 0.35,
+      dropShadowDistance: 1.5,
+      dropShadowBlur: 1,
     });
     titleText.anchor.set(0.5);
     titleText.resolution = 2;
 
     const subText = new PIXI.Text('', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 15,
-      fill: 0x8a5226,
+      fontSize: 14.5,
+      fill: 0x7c4820,
       fontWeight: '900',
     });
     subText.anchor.set(0.5);
@@ -1043,15 +1070,32 @@ export class HomeScene implements Scene {
     lockVeil.visible = false;
 
     const badgeContainer = new PIXI.Container();
-    root.addChild(bgFallback, bgSprite, lockVeil, titleText, subText, badgeContainer);
+    root.addChild(
+      cardShadow,
+      bgFallback,
+      bgSprite,
+      lockVeil,
+      ctaPillFallback,
+      ctaPillBg,
+      titleText,
+      subText,
+      badgeContainer,
+    );
 
     attachStorybookPressScale(root, 1);
     root.on('pointertap', onTap);
 
     return {
       root,
+      cardShadow,
       bgSprite,
       bgFallback,
+      ctaPillBg,
+      ctaPillFallback,
+      ctaTexKey,
+      ctaStrokeColor,
+      ctaFallbackFill,
+      unlocked: true,
       titleText,
       subText,
       lockVeil,
@@ -1071,6 +1115,13 @@ export class HomeScene implements Scene {
       const w = card.cardW;
       const h = card.cardH;
       const tex = TextureCache.get(key);
+
+      // 立体落地投影，赋予明确按钮浮起感
+      card.cardShadow.clear();
+      card.cardShadow.beginFill(0x3a1907, 0.32);
+      card.cardShadow.drawRoundedRect(-w / 2 + 5, -h / 2 + 10, w - 10, h - 4, 22);
+      card.cardShadow.endFill();
+
       card.bgFallback.clear();
       if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 4) {
         card.bgSprite.texture = tex;
@@ -1086,22 +1137,50 @@ export class HomeScene implements Scene {
         card.bgFallback.drawRoundedRect(-w / 2, -h / 2, w, h, 20);
         card.bgFallback.endFill();
       }
-      // 精准对齐卡片底部 38% 奶油留白区（两行舒适居中，底木沿留足呼吸边距）
-      card.titleText.position.set(0, Math.round(h * 0.215));
-      card.subText.position.set(0, Math.round(h * 0.345));
+
+      // 下方手绘彩色立体果冻胶囊入口钮（「每日限定 ▸」「果切挑战 ▸」「果茶店 ▸」）+ 清晰副标签
+      const pillW = Math.round(w - 42);
+      const pillH = 38;
+      const pillY = Math.round(h * 0.215);
+      const pillTex = getStorybookModalV2Tex(card.unlocked ? card.ctaTexKey : 'ctaStone');
+      card.ctaPillFallback.clear();
+      if (pillTex && pillTex.width > 4) {
+        card.ctaPillBg.texture = pillTex;
+        card.ctaPillBg.width = pillW;
+        card.ctaPillBg.height = pillH;
+        card.ctaPillBg.position.set(0, pillY);
+        card.ctaPillBg.visible = true;
+        card.ctaPillFallback.visible = false;
+      } else {
+        card.ctaPillBg.visible = false;
+        card.ctaPillFallback.visible = true;
+        card.ctaPillFallback.beginFill(card.unlocked ? card.ctaFallbackFill : 0x9b8c7c, 0.98);
+        card.ctaPillFallback.lineStyle(2.5, card.unlocked ? card.ctaStrokeColor : 0x5c4f42, 1);
+        card.ctaPillFallback.drawRoundedRect(-pillW / 2, pillY - pillH / 2, pillW, pillH, pillH / 2);
+        card.ctaPillFallback.endFill();
+      }
+
+      (card.titleText.style as PIXI.TextStyle).stroke = card.unlocked ? card.ctaStrokeColor : 0x52463a;
+      card.titleText.position.set(0, pillY - 1);
+      card.titleText.scale.set(1);
+      if (card.titleText.width > pillW - 18) {
+        card.titleText.scale.set((pillW - 18) / card.titleText.width);
+      }
+
+      card.subText.position.set(0, Math.round(h * 0.365));
       card.subText.scale.set(1);
-      const maxSubW = w - 36;
+      const maxSubW = w - 34;
       if (card.subText.width > maxSubW) {
         card.subText.scale.set(maxSubW / card.subText.width);
       }
 
       // 锁定轻纱仅覆盖木框内侧画面区，保留外围立体木框与铜钉温度
       card.lockVeil.clear();
-      card.lockVeil.beginFill(0x3a2414, 0.19);
+      card.lockVeil.beginFill(0x3a2414, 0.22);
       card.lockVeil.drawRoundedRect(-w / 2 + 15, -h / 2 + 15, w - 30, h - 30, 12);
       card.lockVeil.endFill();
 
-      card.root.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
+      card.root.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 10);
     }
   }
 
@@ -1135,12 +1214,14 @@ export class HomeScene implements Scene {
   private refreshSideModeCardStates(): void {
     // 1. 每日限定
     const dailyUnlocked = this.isDailyLimitedModeUnlocked();
+    this.dailyCard.unlocked = dailyUnlocked;
     this.dailyCard.lockVeil.visible = !dailyUnlocked;
-    this.dailyCard.root.alpha = dailyUnlocked ? 1 : 0.9;
+    this.dailyCard.root.alpha = dailyUnlocked ? 1 : 0.92;
+    this.dailyCard.titleText.text = dailyUnlocked ? '每日限定 ▸' : '每日限定';
     if (dailyUnlocked) {
       const drinkName = getDailyLimitedLevelForDate().drinkName;
       this.dailyCard.subText.text = drinkName;
-      (this.dailyCard.subText.style as PIXI.TextStyle).fill = 0xd95322;
+      (this.dailyCard.subText.style as PIXI.TextStyle).fill = 0x185c8a;
     } else {
       this.dailyCard.subText.text = `第${UNLOCK_LEVEL_DAILY_LIMITED}关解锁`;
       (this.dailyCard.subText.style as PIXI.TextStyle).fill = 0x7a6554;
@@ -1148,12 +1229,14 @@ export class HomeScene implements Scene {
 
     // 2. 果切挑战
     const sliceUnlocked = this.isFruitSliceModeUnlocked();
+    this.sliceCard.unlocked = sliceUnlocked;
     this.sliceCard.lockVeil.visible = !sliceUnlocked;
-    this.sliceCard.root.alpha = sliceUnlocked ? 1 : 0.9;
+    this.sliceCard.root.alpha = sliceUnlocked ? 1 : 0.92;
+    this.sliceCard.titleText.text = sliceUnlocked ? '果切挑战 ▸' : '果切挑战';
     if (sliceUnlocked) {
       const best = getFruitSliceBestScore();
       this.sliceCard.subText.text = best > 0 ? `最高 ${best}分` : '连切冲高分';
-      (this.sliceCard.subText.style as PIXI.TextStyle).fill = 0xd94518;
+      (this.sliceCard.subText.style as PIXI.TextStyle).fill = 0xc44812;
     } else {
       this.sliceCard.subText.text = `第${UNLOCK_LEVEL_FRUIT_SLICE}关解锁`;
       (this.sliceCard.subText.style as PIXI.TextStyle).fill = 0x7a6554;
@@ -1162,8 +1245,10 @@ export class HomeScene implements Scene {
     // 3. 果茶店
     if (MILK_TEA_DEMO_ENTRY_ENABLED) {
       const teaUnlocked = this.isMilkTeaModeUnlocked();
+      this.teaCard.unlocked = teaUnlocked;
       this.teaCard.lockVeil.visible = !teaUnlocked;
-      this.teaCard.root.alpha = teaUnlocked ? 1 : 0.9;
+      this.teaCard.root.alpha = teaUnlocked ? 1 : 0.92;
+      this.teaCard.titleText.text = teaUnlocked ? '果茶店 ▸' : '果茶店';
       if (teaUnlocked) {
         const progress = readMilkTeaShopProgress();
         const star = getFruitShopStarSummary();
@@ -1171,7 +1256,7 @@ export class HomeScene implements Scene {
         this.teaCard.subText.text = bonusPct > 0
           ? `Lv.${progress.shopLevel} · 分红+${bonusPct}%`
           : `Lv.${progress.shopLevel} 营业中`;
-        (this.teaCard.subText.style as PIXI.TextStyle).fill = 0xa33288;
+        (this.teaCard.subText.style as PIXI.TextStyle).fill = 0x8c2a7a;
       } else {
         this.teaCard.subText.text = `第${UNLOCK_LEVEL_MILK_TEA_SHOP}关解锁`;
         (this.teaCard.subText.style as PIXI.TextStyle).fill = 0x7a6554;

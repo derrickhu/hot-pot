@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import { BOWL_LEVEL_COUNT } from '@/config/bowlLevels';
 import { AudioManager } from '@/core/AudioManager';
 import { BackendService } from '@/core/BackendService';
 import { Game } from '@/core/Game';
@@ -996,6 +997,10 @@ export class LeaderboardScene implements Scene {
       row.__value.text = newVal;
       row.__lastValue = newVal;
     }
+    const isMasterVal =
+      record.board === RANK_BOARD_BOWL &&
+      Math.floor(record.badgeLevel ?? record.level ?? 0) > BOWL_LEVEL_COUNT;
+    (row.__value.style as PIXI.TextStyle).fill = isMasterVal ? 0xb85200 : 0xd25a36;
   }
 
   private createRankRow(record: RankRecord, listIndex: number): PIXI.Container {
@@ -1984,10 +1989,14 @@ export class LeaderboardScene implements Scene {
   }
 
   private formatRecordValue(record: RankRecord): string {
-    // 当前 UI 图统一展示为「N关」；捞水果榜口径为已通关关数（badgeLevel）
+    // 常规 1~40 关展示为「N关」，突破 40 关进入大师巡回赛后展示为「大师N关」
     if (record.board === RANK_BOARD_BOWL) {
       const cleared = Math.max(0, Math.floor(record.badgeLevel ?? record.level ?? 0));
-      return cleared > 0 ? `${cleared}关` : '—';
+      if (cleared <= 0) return '—';
+      if (cleared > BOWL_LEVEL_COUNT) {
+        return `大师${cleared - BOWL_LEVEL_COUNT}关`;
+      }
+      return `${cleared}关`;
     }
     if (record.board === RANK_BOARD_FRUIT) {
       return `${Math.max(0, Math.floor(record.score || 0))}分`;
