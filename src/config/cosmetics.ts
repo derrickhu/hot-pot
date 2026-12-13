@@ -343,6 +343,8 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
     desc: '樱粉落瓣流光刀痕，切果爆发粉樱星雨',
     exchangeCost: SR_EXCHANGE_STAR_TOKENS,
     targetKey: 'blade_sakura',
+    imagePath: `${GACHA_V2_IMAGES_ROOT}/blade_sakura.png`,
+    textureKey: 'cos_blade_sakura',
     bladePalette: {
       primaryColor: 0xff6fa8,
       secondaryColor: 0xffd1e8,
@@ -360,6 +362,8 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
     desc: '清凉薄荷冰蓝斩击，切果迸溅冰晶雪芒',
     exchangeCost: SR_EXCHANGE_STAR_TOKENS,
     targetKey: 'blade_mint_frost',
+    imagePath: `${GACHA_V2_IMAGES_ROOT}/blade_mint_frost.png`,
+    textureKey: 'cos_blade_mint_frost',
     bladePalette: {
       primaryColor: 0x35d6c6,
       secondaryColor: 0x9ef4ff,
@@ -457,6 +461,8 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
     desc: '炽金烈阳虹光巨刃，切果触发金色星爆波纹',
     exchangeCost: SSR_EXCHANGE_STAR_TOKENS,
     targetKey: 'blade_solar_gold',
+    imagePath: `${GACHA_V2_IMAGES_ROOT}/blade_solar_gold.png`,
+    textureKey: 'cos_blade_solar_gold',
     bladePalette: {
       primaryColor: 0xffb81c,
       secondaryColor: 0xfff08a,
@@ -474,6 +480,8 @@ export const COSMETIC_CATALOG: readonly CosmeticDef[] = [
     desc: '紫蓝幻彩星河斩击，切果漫天星屑飞溅',
     exchangeCost: SSR_EXCHANGE_STAR_TOKENS,
     targetKey: 'blade_starlight',
+    imagePath: `${GACHA_V2_IMAGES_ROOT}/blade_starlight.png`,
+    textureKey: 'cos_blade_starlight',
     bladePalette: {
       primaryColor: 0x9c4dff,
       secondaryColor: 0x4de6ff,

@@ -132,6 +132,10 @@ const GACHA_UI_PEDESTAL_SSR_KEY = 'gacha_v4_ui_pedestal_ssr';
 const GACHA_UI_PEDESTAL_SSR_PATH = `${GACHA_V2_IMAGES_ROOT}/ui_pedestal_ssr_v4.png`;
 const GACHA_UI_BADGE_NEW_KEY = 'gacha_v4_ui_badge_new';
 const GACHA_UI_BADGE_NEW_PATH = `${GACHA_V2_IMAGES_ROOT}/ui_badge_new_v4.png`;
+const GACHA_UI_BADGE_WHOLE_KEY = 'gacha_v5_ui_badge_whole';
+const GACHA_UI_BADGE_WHOLE_PATH = `${GACHA_V2_IMAGES_ROOT}/ui_badge_whole_v5.png`;
+const GACHA_UI_BADGE_SHARD_KEY = 'gacha_v5_ui_badge_shard';
+const GACHA_UI_BADGE_SHARD_PATH = `${GACHA_V2_IMAGES_ROOT}/ui_badge_shard_v5.png`;
 const GACHA_UI_TOKEN_STRIP_KEY = 'gacha_v4_ui_token_strip';
 const GACHA_UI_TOKEN_STRIP_PATH = `${GACHA_V2_IMAGES_ROOT}/ui_token_strip_v4.png`;
 const GACHA_BACK_BTN_KEY = 'gacha_back_btn';
@@ -301,6 +305,8 @@ export class GachaScene implements Scene {
       TextureCache.load(GACHA_UI_PEDESTAL_SR_KEY, GACHA_UI_PEDESTAL_SR_PATH),
       TextureCache.load(GACHA_UI_PEDESTAL_SSR_KEY, GACHA_UI_PEDESTAL_SSR_PATH),
       TextureCache.load(GACHA_UI_BADGE_NEW_KEY, GACHA_UI_BADGE_NEW_PATH),
+      TextureCache.load(GACHA_UI_BADGE_WHOLE_KEY, GACHA_UI_BADGE_WHOLE_PATH),
+      TextureCache.load(GACHA_UI_BADGE_SHARD_KEY, GACHA_UI_BADGE_SHARD_PATH),
       TextureCache.load(GACHA_UI_TOKEN_STRIP_KEY, GACHA_UI_TOKEN_STRIP_PATH),
       TextureCache.load(GACHA_BACK_BTN_KEY, GACHA_BACK_BTN_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
@@ -1920,7 +1926,70 @@ export class GachaScene implements Scene {
     return wrap;
   }
 
-  /** 手绘珊瑚鎏金缎带角标（用于 NEW! 与藏品品阶徽标，零程序红框！） */
+  /** 整件大奖专属：超大鎏金皇冠红丝带角标（带草莓蓝莓皇冠，与普通碎片小签一眼拉开尊贵层次！） */
+  private createWholeJackpotBadge(label: string, width: number, fontSize: number): PIXI.Container {
+    const badge = new PIXI.Container();
+    const tex = TextureCache.get(GACHA_UI_BADGE_WHOLE_KEY) ?? TextureCache.get(GACHA_UI_BADGE_NEW_KEY);
+    let h = Math.round(width * 0.5);
+    if (tex && tex.width > 2) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      const scale = width / tex.width;
+      sp.scale.set(scale);
+      h = Math.round(tex.height * scale);
+      badge.addChild(sp);
+    }
+    const txt = new PIXI.Text(label, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize,
+      fill: 0xfff59e,
+      fontWeight: '900',
+      stroke: 0x6b1408,
+      strokeThickness: Math.max(3.5, Math.round(fontSize * 0.24)),
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x3b0a04,
+      dropShadowBlur: 2,
+      dropShadowDistance: 1.5,
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    if (txt.width > width * 0.62) txt.scale.set((width * 0.62) / txt.width);
+    // 丝带主体位于皇冠下方约 +14% 处，精准落稳在红丝带正中
+    txt.position.set(0, Math.round(h * 0.14));
+    badge.addChild(txt);
+    return badge;
+  }
+
+  /** 碎片专属：清透天蓝水彩小签（更小、更清爽冷色调，绝不抢「鎏金皇冠整件大丝带」风头！） */
+  private createShardMiniTag(label: string, width: number, height: number, fontSize: number): PIXI.Container {
+    const badge = new PIXI.Container();
+    const tex = TextureCache.get(GACHA_UI_BADGE_SHARD_KEY) ?? TextureCache.get(GACHA_UI_BADGE_NEW_KEY);
+    if (tex && tex.width > 2) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = width;
+      sp.height = height;
+      badge.addChild(sp);
+    }
+    const txt = new PIXI.Text(label, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize,
+      fill: 0x164a66,
+      fontWeight: '900',
+      stroke: 0xf4fcff,
+      strokeThickness: Math.max(2.5, Math.round(fontSize * 0.22)),
+      lineJoin: 'round',
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    if (txt.width > width * 0.66) txt.scale.set((width * 0.66) / txt.width);
+    txt.position.set(0, -0.5);
+    badge.addChild(txt);
+    return badge;
+  }
+
+  /** 手绘珊瑚鎏金缎带角标（用于藏品品阶徽标，零程序红框！） */
   private createPaintedRibbonTag(label: string, width: number, height: number, fontSize: number): PIXI.Container {
     const badge = new PIXI.Container();
     const tex = TextureCache.get(GACHA_UI_BADGE_NEW_KEY);
@@ -2052,25 +2121,34 @@ export class GachaScene implements Scene {
     primaryTxt.position.set(0, labelY);
     root.addChild(primaryTxt);
 
-    // 4. 手绘缎带角标（整件!/碎片×N）+ 副奖励进度行
+    // 4. 强区分度手绘角标：欧皇整件用超大「鎏金皇冠红丝带」，碎片用清爽小巧「天蓝水彩小签」
     const subY = labelY + (compact ? 25 : 42);
-    if (drop.cosmetic && drop.cosmeticGrant?.isNew) {
-      const newBadge = this.createPaintedRibbonTag(
-        '整件!',
-        compact ? 84 : 138,
-        compact ? 30 : 48,
-        compact ? 13 : 21,
+    if (drop.cosmetic) {
+      const wholeBadge = this.createWholeJackpotBadge(
+        drop.cosmeticGrant?.isNew ? '整件!' : '整件',
+        compact ? 114 : 186,
+        compact ? 16 : 26,
       );
-      newBadge.position.set(iconSize * 0.38, iconY - iconSize * 0.46);
-      root.addChild(newBadge);
+      wholeBadge.position.set(0, iconY - iconSize * 0.56);
+      root.addChild(wholeBadge);
+      let bt = 0;
+      const pulseWhole = (dt: number): void => {
+        if (wholeBadge.destroyed) {
+          this.removeTransientTicker(pulseWhole);
+          return;
+        }
+        bt += dt;
+        wholeBadge.scale.set(1 + Math.sin(bt * 4.5) * 0.055);
+      };
+      this.addTransientTicker(pulseWhole);
     } else if (drop.shardCosmetic && (drop.shardCountGranted ?? 0) > 0) {
-      const shardBadge = this.createPaintedRibbonTag(
+      const shardBadge = this.createShardMiniTag(
         `碎片×${drop.shardCountGranted}`,
-        compact ? 88 : 148,
-        compact ? 28 : 46,
-        compact ? 12 : 19,
+        compact ? 74 : 124,
+        compact ? 24 : 38,
+        compact ? 11.5 : 18,
       );
-      shardBadge.position.set(iconSize * 0.34, iconY - iconSize * 0.46);
+      shardBadge.position.set(iconSize * 0.32, iconY - iconSize * 0.44);
       root.addChild(shardBadge);
     }
 
@@ -2798,7 +2876,7 @@ export class GachaScene implements Scene {
     limTxt.position.set(-66, -74);
     root.addChild(limTxt);
 
-    const shardRibbon = this.createPaintedRibbonTag(`碎片×${offer.shardCount}`, 92, 28, 12.5);
+    const shardRibbon = this.createShardMiniTag(`碎片×${offer.shardCount}`, 86, 26, 12.5);
     shardRibbon.position.set(56, -74);
     root.addChild(shardRibbon);
 
@@ -3161,7 +3239,7 @@ export class GachaScene implements Scene {
       if (tex && tex.width > 2) {
         const sp = new PIXI.Sprite(tex);
         sp.anchor.set(0.5);
-        const fitSize = cos.category === 'shopkeeper' ? size * 1.12 : size;
+        const fitSize = cos.category === 'shopkeeper' || cos.category === 'fruitBlade' ? size * 1.12 : size;
         sp.scale.set(fitSize / Math.max(tex.width, tex.height));
         if (cos.category === 'shopkeeper') {
           sp.y = -2;
