@@ -1,5 +1,6 @@
 import { GAME_CLUB_REWARD_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { addCoins } from '@/game/Wallet';
 import type { GameClubMetricsStatus } from '@/services/GameClubService';
@@ -11,6 +12,7 @@ export interface GameClubTaskDef {
   title: string;
   subtitle: string;
   coins: number;
+  starTokens: number;
   tickets: number;
   target: number;
   once?: boolean;
@@ -32,17 +34,19 @@ export interface GameClubTopicPrompt {
 
 /**
  * 梯度互动任务定义（微信官方 wx.getGameClubData 真校验）：
+ * - 奖励全部收口为「金币 + 星光果徽」（零免费道具券，保护局内激励广告收益，同时高效助力扭蛋收集！）
  * - 首入圈一次大礼（join）→ 领完后自动升级为每日点赞（like）
  * - 每日热帖留言（comment）→ 轻度互动破冰
- * - 每日发帖晒图（post）→ 高价值「80 金币 + 万能道具券 ×1」拉满 UGC 动力
+ * - 每日发帖晒图（post）→ 高价值「60 金币 + 6 星光果徽」拉满 UGC 晒图动力
  */
 export const GAME_CLUB_TASK_DEFS: Record<GameClubTaskId, GameClubTaskDef> = {
   join: {
     id: 'join',
     title: '首次加入游戏圈',
     subtitle: '点下方进圈即达成',
-    coins: 60,
-    tickets: 1,
+    coins: 80,
+    starTokens: 8,
+    tickets: 0,
     target: 1,
     once: true,
   },
@@ -50,7 +54,8 @@ export const GAME_CLUB_TASK_DEFS: Record<GameClubTaskId, GameClubTaskDef> = {
     id: 'like',
     title: '每日点赞 1 篇帖子',
     subtitle: '给圈友随手点个赞',
-    coins: 30,
+    coins: 25,
+    starTokens: 0,
     tickets: 0,
     target: 1,
   },
@@ -58,7 +63,8 @@ export const GAME_CLUB_TASK_DEFS: Record<GameClubTaskId, GameClubTaskDef> = {
     id: 'comment',
     title: '每日留言评论 1 条',
     subtitle: '晒攻略或夸夸店长',
-    coins: 50,
+    coins: 40,
+    starTokens: 0,
     tickets: 0,
     target: 1,
   },
@@ -66,8 +72,9 @@ export const GAME_CLUB_TASK_DEFS: Record<GameClubTaskId, GameClubTaskDef> = {
     id: 'post',
     title: '每日发帖晒图 1 篇',
     subtitle: '可复制上方话题速发',
-    coins: 80,
-    tickets: 1,
+    coins: 60,
+    starTokens: 6,
+    tickets: 0,
     target: 1,
   },
 };
@@ -108,9 +115,9 @@ export function canClaimGameClubTask(taskId: GameClubTaskId, metrics: GameClubMe
 export function claimGameClubTaskReward(
   taskId: GameClubTaskId,
   metrics: GameClubMetricsStatus,
-): { ok: boolean; coins: number; tickets: number; balance: number } {
+): { ok: boolean; coins: number; starTokens: number; tickets: number; balance: number } {
   if (!canClaimGameClubTask(taskId, metrics)) {
-    return { ok: false, coins: 0, tickets: 0, balance: addCoins(0).coins };
+    return { ok: false, coins: 0, starTokens: 0, tickets: 0, balance: addCoins(0).coins };
   }
   const def = GAME_CLUB_TASK_DEFS[taskId];
   const state = readGameClubRewardState();
@@ -124,10 +131,13 @@ export function claimGameClubTaskReward(
   };
   writeGameClubRewardState(next);
   const wallet = def.coins > 0 ? addCoins(def.coins) : addCoins(0);
+  if (def.starTokens > 0) {
+    addStarTokens(def.starTokens);
+  }
   if (def.tickets > 0) {
     addUniversalToolTickets(def.tickets);
   }
-  return { ok: true, coins: def.coins, tickets: def.tickets, balance: wallet.coins };
+  return { ok: true, coins: def.coins, starTokens: def.starTokens, tickets: def.tickets, balance: wallet.coins };
 }
 
 /** 每日轮换 7 套接地气互动话题（结合玩家当前真实关卡与果切高分，一键复制进圈直接发！） */

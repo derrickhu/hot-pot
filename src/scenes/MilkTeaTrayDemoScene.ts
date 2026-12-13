@@ -16,7 +16,6 @@ import {
   type BearHatSkinId,
   type ShopkeeperMascotDef,
 } from '@/config/cosmetics';
-import { MILK_TEA_TOOL_COIN_COST } from '@/config/economy';
 import { getMilkTeaShopLevelDef, type MilkTeaShopLevelDef } from '@/config/milkTeaShopLevels';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
@@ -2198,39 +2197,17 @@ export class MilkTeaTrayDemoScene implements Scene {
     } else {
       const adBtn = createStorybookCtaPill(
         '看广告免费用',
-        344,
-        78,
-        'orange',
+        356,
+        84,
+        'green',
         () => {
           AudioManager.playButtonSound();
           void this.runToolRewardedAction(toolId, root);
         },
-        { fontSize: 26, leftIcon: createStorybookVideoIcon(0.9) },
+        { fontSize: 27, leftIcon: createStorybookVideoIcon(0.95) },
       );
-      adBtn.position.set(0, 114);
+      adBtn.position.set(0, 152);
       stage.addChild(adBtn);
-
-      const coinBtn = createStorybookCtaPill(
-        `${MILK_TEA_TOOL_COIN_COST} 金币急用（余 ${getCoinBalance()}）`,
-        336,
-        62,
-        'cream',
-        () => {
-          AudioManager.playButtonSound();
-          const paid = spendCoins(MILK_TEA_TOOL_COIN_COST);
-          if (!paid.ok) {
-            this.showToolToast(`金币不足，需要 ${MILK_TEA_TOOL_COIN_COST} 金币`);
-            return;
-          }
-          this.coinBar.refresh();
-          this.coinBar.bump();
-          this.dismissOverlay(root);
-          this.activateToolAfterReward(toolId);
-        },
-        { fontSize: 21 },
-      );
-      coinBtn.position.set(0, 194);
-      stage.addChild(coinBtn);
     }
 
     this.overlayRoot.addChild(root);

@@ -36,6 +36,8 @@ import { TextureCache } from '@/utils/TextureCache';
 
 const TICKET_ICON_KEY = 'home_v2_universal_ticket';
 const TICKET_ICON_PATH = 'subpackages/gacha_assets/assets/images/gacha_v2/universal_ticket_v2.png';
+const STAR_TOKEN_ICON_KEY = 'gacha_v2_star_token';
+const STAR_TOKEN_ICON_PATH = 'subpackages/gacha_assets/assets/images/gacha_v2/star_token_v2.png';
 
 /** 与 DailyActivityOverlay 100% 同源的暖橡木绘本大看板基准尺寸 */
 const BASE_BOARD_W = 716;
@@ -132,6 +134,7 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     return Promise.all([
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
       TextureCache.load(TICKET_ICON_KEY, TICKET_ICON_PATH),
+      TextureCache.load(STAR_TOKEN_ICON_KEY, STAR_TOKEN_ICON_PATH),
       preloadStorybookModalBoardsV2(),
     ]).then(() => undefined);
   }
@@ -424,9 +427,37 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     const progress = getGameClubTaskProgress(def.id, this.metrics);
     const claimable = canClaimGameClubTask(def.id, this.metrics);
 
-    // 1. 左侧：真实手绘奖励图标（金币 / 金币 + 万能道具券组合）
+    // 1. 左侧：真实手绘奖励图标（金币 / 金币 + 星光果徽 / 金币 + 券组合）
     const iconCenterX = -194;
-    if (def.tickets > 0) {
+    if (def.starTokens > 0) {
+      const coinIc = createCoinIcon(18);
+      coinIc.position.set(iconCenterX - 18, -12);
+      row.addChild(coinIc);
+
+      const starTex = TextureCache.get(STAR_TOKEN_ICON_KEY);
+      if (starTex && starTex !== PIXI.Texture.EMPTY && starTex.width > 4) {
+        const sSp = new PIXI.Sprite(starTex);
+        sSp.anchor.set(0.5);
+        sSp.scale.set(38 / Math.max(1, Math.max(starTex.width, starTex.height)));
+        sSp.position.set(iconCenterX + 18, -11);
+        row.addChild(sSp);
+      }
+
+      const qtyTxt = new PIXI.Text(`+${def.coins} · 果徽×${def.starTokens}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 14,
+        fill: 0xffe45c,
+        fontWeight: '900',
+        stroke: 0x6b2f08,
+        strokeThickness: 4,
+        lineJoin: 'round',
+      });
+      qtyTxt.anchor.set(0.5);
+      qtyTxt.resolution = 2;
+      if (qtyTxt.width > 128) qtyTxt.scale.set(128 / qtyTxt.width);
+      qtyTxt.position.set(iconCenterX, 22);
+      row.addChild(qtyTxt);
+    } else if (def.tickets > 0) {
       const coinIc = createCoinIcon(18);
       coinIc.position.set(iconCenterX - 18, -12);
       row.addChild(coinIc);
@@ -631,9 +662,10 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     if (!res.ok) return;
     AudioManager.playButtonSound();
     const api = typeof wx !== 'undefined' ? wx : null;
-    const rewardMsg = res.tickets > 0
-      ? `领取成功！+${res.coins} 金币 + 万能道具券 ×${res.tickets}`
-      : `领取成功！+${res.coins} 金币`;
+    const rewardParts = [`+${res.coins} 金币`];
+    if (res.starTokens > 0) rewardParts.push(`星光果徽 ×${res.starTokens}`);
+    if (res.tickets > 0) rewardParts.push(`万能道具券 ×${res.tickets}`);
+    const rewardMsg = `领取成功！${rewardParts.join(' + ')}`;
     api?.showToast?.({ title: rewardMsg, icon: 'none', duration: 2200 });
     this.options.onClaimed?.(res.coins, res.tickets);
     this.renderBoard();

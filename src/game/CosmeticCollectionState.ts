@@ -129,8 +129,8 @@ export function addStarTokens(amount: number): number {
 
 /**
  * 发放扭蛋抽到的跨玩法藏品：
- * - 首次获得：解锁 1★，若为 SSR 额外附赠 1 张万能道具券；
- * - 重复获得：自动升星（最高 3★）并返还星光果徽（SR +18 / SSR +45）+ 万能道具券（SR +1 / SSR +2），永不歪废。
+ * - 首次获得：解锁 1★；
+ * - 重复获得：自动升星（最高 3★）并全额转化为星光果徽（SR +18 / SSR +45），可在兑换亭自选保底兑换心仪藏品。
  */
 export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult | null {
   const cosmetic = getCosmeticDef(cosmeticId);
@@ -141,14 +141,12 @@ export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult 
   const newStar = isNew ? 1 : Math.min(MAX_COSMETIC_STAR, prevStar + 1);
   const upgradedStar = !isNew && newStar > prevStar;
 
-  let duplicateStarTokens = 0;
-  let bonusTickets = 0;
-  if (isNew) {
-    bonusTickets = cosmetic.rarity === 'SSR' ? 1 : 0;
-  } else {
-    duplicateStarTokens = cosmetic.rarity === 'SSR' ? SSR_DUPLICATE_STAR_TOKENS : SR_DUPLICATE_STAR_TOKENS;
-    bonusTickets = cosmetic.rarity === 'SSR' ? 2 : 1;
-  }
+  const duplicateStarTokens = isNew
+    ? 0
+    : cosmetic.rarity === 'SSR'
+      ? SSR_DUPLICATE_STAR_TOKENS
+      : SR_DUPLICATE_STAR_TOKENS;
+  const bonusTickets = 0;
 
   const next: CosmeticCollectionPersisted = {
     ...state,
@@ -159,9 +157,6 @@ export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult 
     starTokens: state.starTokens + duplicateStarTokens,
   };
   writeState(next);
-  if (bonusTickets > 0) {
-    addUniversalToolTickets(bonusTickets);
-  }
   return {
     cosmetic,
     isNew,

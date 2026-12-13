@@ -112,6 +112,7 @@ export class MilestoneGiftRewardOverlay {
 
     const detailParts = [
       ...gift.toolRewards.map((item) => `${getRewardItemShortLabel(item)} x${item.count}`),
+      ...(gift.starTokens && gift.starTokens > 0 ? [`星光果徽 x${gift.starTokens}`] : []),
       `金币 x${gift.coins}`,
     ];
     const subLine = new PIXI.Text(`包含：${detailParts.join('、')}`, {

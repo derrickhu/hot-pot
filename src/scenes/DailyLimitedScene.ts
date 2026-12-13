@@ -44,12 +44,11 @@ import {
   getMonthlyJournalSummary,
   recordDailyThemeClear,
 } from '@/game/DailyJournalState';
-import { DAILY_LIMITED_TOOL_COIN_COST } from '@/config/economy';
 import {
   consumeUniversalToolTicket,
   getUniversalToolTicketCount,
 } from '@/game/UniversalToolTickets';
-import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
+import { addCoins } from '@/game/Wallet';
 import {
   BOWL_TUTORIAL_HAND_ASSET,
   BOWL_TUTORIAL_HAND_TEXTURE_KEY,
@@ -3233,29 +3232,6 @@ export class DailyLimitedScene implements Scene {
     }
   }
 
-  private useToolWithCoins(kind: DailyToolKind): boolean {
-    if (this.roundEnded || this.bufferMatchResolving || this.toolCounts[kind] <= 0 || this.toolRewardedAdBusy) {
-      if (this.toolCounts[kind] <= 0) {
-        this.toast('本局使用次数已用完');
-      }
-      return false;
-    }
-    const unavailableReason = this.getToolUnavailableReason(kind);
-    if (unavailableReason) {
-      this.toast(unavailableReason);
-      return false;
-    }
-    const paid = spendCoins(DAILY_LIMITED_TOOL_COIN_COST);
-    if (!paid.ok) {
-      this.toast(`金币不足，需要${DAILY_LIMITED_TOOL_COIN_COST}金币`);
-      return false;
-    }
-    this.coinBar.refresh();
-    this.coinBar.bump();
-    this.executeTool(kind, 'coin');
-    return true;
-  }
-
   private useToolWithTicket(kind: DailyToolKind): boolean {
     if (this.roundEnded || this.bufferMatchResolving || this.toolCounts[kind] <= 0 || this.toolRewardedAdBusy) {
       if (this.toolCounts[kind] <= 0) {
@@ -3906,7 +3882,7 @@ export class DailyLimitedScene implements Scene {
     closeBtn.position.set(panelHalfW - 22, -panelHalfH + 54);
     panel.addChild(closeBtn);
 
-    // 优先展示万能道具券直用钮；无券时展示统一「看广告免费用 + 50 金币急用」（100% 手绘果冻钮 + 矢量视频图标）
+    // 优先展示万能道具券直用钮；无券时统一展示「看广告免费用」（保护核心激励视频 IAA 入口）
     const ownedTickets = getUniversalToolTicketCount();
     if (ownedTickets > 0) {
       const ticketAction = createStorybookCtaPill(
@@ -3931,32 +3907,10 @@ export class DailyLimitedScene implements Scene {
       ticketAction.position.set(0, panelHalfH - 130);
       panel.addChild(ticketAction);
     } else {
-      const coinAction = createStorybookCtaPill(
-        `${DAILY_LIMITED_TOOL_COIN_COST} 金币急用（余${getCoinBalance()}）`,
-        296,
-        64,
-        'orange',
-        () => {
-          AudioManager.playButtonSound();
-          const used = this.useToolWithCoins(kind);
-          if (used) {
-            if (overlay.parent) {
-              this.overlayLayer.removeChild(overlay);
-            }
-            if (!overlay.destroyed) {
-              overlay.destroy({ children: true });
-            }
-          }
-        },
-        { fontSize: 20, leftIcon: createCoinIcon(18) },
-      );
-      coinAction.position.set(0, panelHalfH - 166);
-      panel.addChild(coinAction);
-
       const adAction = createStorybookCtaPill(
         '看广告免费用',
-        296,
-        64,
+        304,
+        72,
         'green',
         () => {
           AudioManager.playButtonSound();
@@ -3968,9 +3922,9 @@ export class DailyLimitedScene implements Scene {
           }
           void this.useToolWithRewardedAd(kind);
         },
-        { fontSize: 22, leftIcon: createStorybookVideoIcon(0.95) },
+        { fontSize: 24, leftIcon: createStorybookVideoIcon(0.95) },
       );
-      adAction.position.set(0, panelHalfH - 92);
+      adAction.position.set(0, panelHalfH - 130);
       panel.addChild(adAction);
     }
 

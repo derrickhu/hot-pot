@@ -229,7 +229,7 @@ export function getShopkeeperMascotDef(id: ShopkeeperSkinId): ShopkeeperMascotDe
 
 export const SR_EXCHANGE_STAR_TOKENS = 65;
 export const SSR_EXCHANGE_STAR_TOKENS = 160;
-export const TICKET_EXCHANGE_STAR_TOKENS = 25;
+export const TICKET_EXCHANGE_STAR_TOKENS = 50;
 export const SR_DUPLICATE_STAR_TOKENS = 18;
 export const SSR_DUPLICATE_STAR_TOKENS = 45;
 export const MAX_COSMETIC_STAR = 3;

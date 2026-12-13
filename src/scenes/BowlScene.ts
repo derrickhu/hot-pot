@@ -26,11 +26,7 @@ import {
   resolveEffectiveBowlRimKey,
   resolveEffectiveBowlSoupKey,
 } from '@/game/BowlSkinState';
-import {
-  BOWL_THIRD_PLATE_COIN_COST,
-  BOWL_TOOL_COIN_COST,
-  computeBowlClearCoinReward,
-} from '@/config/economy';
+import { computeBowlClearCoinReward } from '@/config/economy';
 import {
   BOWL_THEMES,
   DEFAULT_BOWL_THEME_KEY,
@@ -48,7 +44,7 @@ import {
   resetBowlClearStreak,
   setBowlLevelIndex,
 } from '@/game/BowlProgress';
-import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
+import { addCoins } from '@/game/Wallet';
 import {
   recordDailyBowlOrders,
   recordDailyComboOrShopProgress,
@@ -57,20 +53,24 @@ import {
   CoinBar,
   COIN_ICON_TEXTURE_KEY,
   COIN_ICON_TEXTURE_PATH,
-  createCoinIcon,
 } from '@/gameobjects/CoinBar';
 import { submitCurrentBowlProgressRank } from '@/game/RankUpload';
 import { analytics, EVENT_NAMES } from '@/analytics';
 import { LevelPassRateService } from '@/core/LevelPassRateService';
 import {
-  canClaimDailyShareToolReward,
-  claimDailyShareCleanupReward,
   consumeTool,
   getToolCount,
   toolKindForIndex,
-  toolLabel,
-  type ToolKind,
 } from '@/game/ToolInventory';
+import {
+  canClaimDailyShareTicketReward,
+  claimDailyShareTicketReward,
+  getUniversalToolTicketCount,
+} from '@/game/UniversalToolTickets';
+import {
+  GACHA_UNIVERSAL_TICKET_ICON_KEY,
+  preloadGachaRewardIconTextures,
+} from '@/utils/gachaRewardIcons';
 import {
   loadBowlSubpackage,
   loadBowlCoreSubpackage,
@@ -765,16 +765,6 @@ export class BowlScene implements Scene {
   private readonly toolHelpSprite = new PIXI.Sprite();
   private readonly toolHelpCloseBtn = new PIXI.Container();
   private readonly toolHelpFreeBtn = new PIXI.Sprite();
-  private readonly toolHelpCoinBtn = new PIXI.Container();
-  private readonly toolHelpCoinText = new PIXI.Text('', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 25,
-    fill: 0xfffef8,
-    fontWeight: '900',
-    stroke: 0x7a3408,
-    strokeThickness: 5,
-    lineJoin: 'round',
-  });
   private readonly toolHelpInventoryBtn = new PIXI.Container();
   private readonly toolHelpInventoryText = new PIXI.Text('', {
     fontFamily: STORYBOOK_FONT_FAMILY,
@@ -2534,24 +2524,6 @@ export class BowlScene implements Scene {
     this.toolHelpInventoryBtn.addChild(this.createInventoryUseButtonBg(), this.toolHelpInventoryText);
     this.toolHelpPanelRoot.addChild(this.toolHelpInventoryBtn);
 
-    this.toolHelpCoinBtn.eventMode = 'static';
-    this.toolHelpCoinBtn.cursor = 'pointer';
-    this.toolHelpCoinBtn.visible = false;
-    this.toolHelpCoinBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      AudioManager.playButtonSound();
-      const toolIndex = this.pendingToolIndex;
-      if (toolIndex === null) {
-        return;
-      }
-      this.tryUseCoinTool(toolIndex);
-    });
-    const coinBtnBg = new PIXI.Graphics();
-    coinBtnBg.name = 'coinUseButtonBg';
-    this.toolHelpCoinText.anchor.set(0.5);
-    this.toolHelpCoinBtn.addChild(coinBtnBg, this.toolHelpCoinText);
-    this.toolHelpPanelRoot.addChild(this.toolHelpCoinBtn);
-
     this.toolHelpOverlay.visible = false;
     this.toolHelpOverlay.eventMode = 'static';
     this.toolHelpOverlay.addChild(this.toolHelpPanelRoot);
@@ -2610,31 +2582,21 @@ export class BowlScene implements Scene {
       this.toolHelpInventoryBtn.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
       this.toolHelpInventoryBtn.visible = true;
       this.toolHelpFreeBtn.visible = false;
-      this.toolHelpCoinBtn.visible = false;
     } else if (freeTex) {
       this.toolHelpFreeBtn.texture = freeTex;
       const maxBw = Game.logicWidth * 0.72;
       const targetH = Game.logicHeight * 0.11;
       const bs = Math.min(1, maxBw / freeTex.width, targetH / freeTex.height);
       this.toolHelpFreeBtn.scale.set(bs);
-      const gap = 12;
+      const gap = 14;
       const btnHalfH = (freeTex.height * bs) / 2;
       const freeBtnY = extraNoteBottom + gap + btnHalfH;
       this.toolHelpFreeBtn.position.set(0, freeBtnY);
       this.toolHelpFreeBtn.visible = true;
       this.toolHelpInventoryBtn.visible = false;
-
-      const coinBtnW = Math.min(340, Game.logicWidth * 0.62);
-      const coinBtnH = 68;
-      this.redrawCoinUseButtonBg(coinBtnW, coinBtnH);
-      this.toolHelpCoinText.text = `${BOWL_TOOL_COIN_COST} 金币急用（余 ${getCoinBalance()}）`;
-      this.toolHelpCoinBtn.position.set(0, freeBtnY + btnHalfH + 12 + coinBtnH / 2);
-      this.toolHelpCoinBtn.hitArea = new PIXI.Rectangle(-coinBtnW / 2, -coinBtnH / 2, coinBtnW, coinBtnH);
-      this.toolHelpCoinBtn.visible = true;
     } else {
       this.toolHelpFreeBtn.visible = false;
       this.toolHelpInventoryBtn.visible = false;
-      this.toolHelpCoinBtn.visible = false;
     }
 
     this.toolHelpOverlay.visible = true;
@@ -2681,59 +2643,6 @@ export class BowlScene implements Scene {
     bg.beginFill(0x36a4f0, 1);
     bg.drawRoundedRect(-w / 2, -h / 2, w, h, r);
     bg.endFill();
-  }
-
-  private redrawCoinUseButtonBg(w: number, h: number): void {
-    const bg = this.toolHelpCoinBtn.getChildByName('coinUseButtonBg') as PIXI.Graphics | null;
-    const oldSp = this.toolHelpCoinBtn.getChildByName('coinUseButtonSprite');
-    if (oldSp) this.toolHelpCoinBtn.removeChild(oldSp);
-    if (bg) bg.clear();
-
-    const orangeTex = getStorybookModalV2Tex('ctaOrange');
-    if (orangeTex) {
-      const sp = new PIXI.Sprite(orangeTex);
-      sp.name = 'coinUseButtonSprite';
-      sp.anchor.set(0.5);
-      sp.width = w;
-      sp.height = h;
-      this.toolHelpCoinBtn.addChildAt(sp, 0);
-      this.toolHelpCoinText.position.set(0, -2);
-      return;
-    }
-    if (!bg) return;
-    const r = h / 2;
-    bg.lineStyle(4, 0x7a3408, 1);
-    bg.beginFill(0xf78c20, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, r);
-    bg.endFill();
-  }
-
-  private tryUseCoinTool(slotIndex: number): void {
-    if (!this.loaded || this.isBowlInteractionBlocked()) {
-      return;
-    }
-    const available = this.getToolAvailability(slotIndex);
-    if (!available.ok) {
-      this.toast(available.message);
-      return;
-    }
-    const paid = spendCoins(BOWL_TOOL_COIN_COST);
-    if (!paid.ok) {
-      this.toast(`金币不足，需要 ${BOWL_TOOL_COIN_COST} 金币`);
-      return;
-    }
-    const kind = toolKindForIndex(slotIndex);
-    analytics.track('tool_coin_use', {
-      tool_kind: kind,
-      level_id: this.levelDef?.levelNumber,
-      cost: BOWL_TOOL_COIN_COST,
-      balance_after: paid.state.coins,
-    });
-    this.coinBar.refresh();
-    this.coinBar.bump();
-    this.refreshThirdPlateLockDecorLabel();
-    this.hideToolHelpPanel();
-    this.useTool(slotIndex);
   }
 
   private useTool(slotIndex: number): void {
@@ -4234,36 +4143,12 @@ export class BowlScene implements Scene {
     this.toast('订单盘已解锁');
   }
 
-  /** 第 3 路订单盘锁面：金币充足时提示 15 币直接开，否则提示看广告解锁 */
+  /** 第 3 路订单盘锁面：统一展示看激励广告解锁（保护 IAA 核心广告位，不提供金币绕过） */
   private refreshThirdPlateLockDecorLabel(): void {
     if (!this.thirdPlateLockDecor) {
       return;
     }
     this.thirdPlateLockDecor.removeChildren();
-    if (getCoinBalance() >= BOWL_THIRD_PLATE_COIN_COST) {
-      const coinIcon = createCoinIcon(15);
-      coinIcon.position.set(-42, -10);
-      const costText = new PIXI.Text(`${BOWL_THIRD_PLATE_COIN_COST}币`, {
-        fontSize: 28,
-        fill: 0xffe999,
-        fontWeight: '900',
-        stroke: 0x4b2b12,
-        strokeThickness: 4,
-      });
-      costText.anchor.set(0, 0.5);
-      costText.position.set(-22, -10);
-      const subText = new PIXI.Text('解锁订单', {
-        fontSize: 20,
-        fill: 0xf7edcc,
-        fontWeight: '800',
-        stroke: 0x3b2416,
-        strokeThickness: 3,
-      });
-      subText.anchor.set(0.5);
-      subText.position.set(0, 20);
-      this.thirdPlateLockDecor.addChild(coinIcon, costText, subText);
-      return;
-    }
     const lockText = this.createCenterText('解锁', 38, 0xf7edcc);
     lockText.position.set(0, 0);
     const lockPlay = this.createLockPlayTriangle(0xf7edcc);
@@ -4323,16 +4208,9 @@ export class BowlScene implements Scene {
     }
   }
 
-  private getToolRewardIconTexture(kind: ToolKind): PIXI.Texture | null {
-    const sheet = TextureCache.get(BOWL_TOOL_REWARD_ICONS_TEXTURE_KEY);
-    if (!sheet || sheet.width <= 0 || sheet.height <= 0) {
-      return null;
-    }
-    const index = kind === 'addDish' ? 0 : kind === 'remove' ? 1 : 2;
-    const cellW = Math.floor(sheet.width / 3);
-    const x = cellW * index;
-    const w = index === 2 ? sheet.width - cellW * 2 : cellW;
-    return new PIXI.Texture(sheet.baseTexture, new PIXI.Rectangle(x, 0, w, sheet.height));
+  private getUniversalTicketIconTexture(): PIXI.Texture | null {
+    const tex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY);
+    return tex && tex !== PIXI.Texture.EMPTY && tex.width > 4 ? tex : null;
   }
 
   private releaseBufferSlotToBowl(bufIdx: number): void {
@@ -4851,15 +4729,16 @@ export class BowlScene implements Scene {
     recordBowlBadgeUnlocked(badge.levelNumber);
     // 通关一次就上报最新进度；服务端按 (level, badgeLevel) 去重，已存在更高进度则会自动跳过
     submitCurrentBowlProgressRank();
+    void preloadGachaRewardIconTextures();
     this.badgeUnlockOverlay.show({
       badge,
       texture: TextureCache.get(`bowl_badge_${badge.levelNumber}`),
       shareReward: {
-        toolKind: 'remove',
-        iconTexture: this.getToolRewardIconTexture('remove'),
+        rewardLabel: '万能道具券',
+        iconTexture: this.getUniversalTicketIconTexture(),
         buttonTexture: TextureCache.get(BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY),
-        canClaim: canClaimDailyShareToolReward(),
-        ownedCount: getToolCount('remove'),
+        canClaim: canClaimDailyShareTicketReward(),
+        ownedCount: getUniversalToolTicketCount(),
         onShare: async () => {
           const cardImageUrl = await createBadgeShareCard({ badge });
           const shareResult = await shareGameForReward({
@@ -4872,13 +4751,13 @@ export class BowlScene implements Scene {
           if (shareResult === 'failed') {
             return { status: 'failed' };
           }
-          const reward = claimDailyShareCleanupReward();
-          if (!reward) {
-            return { status: 'already_claimed', count: getToolCount('remove') };
+          const reward = claimDailyShareTicketReward();
+          if (!reward.granted) {
+            return { status: 'already_claimed', count: reward.count };
           }
           analytics.track('tool_reward_claim', {
             level_id: this.levelDef?.levelNumber,
-            tool_kind: reward.kind,
+            tool_kind: 'universal_ticket',
             count_after: reward.count,
             source: 'daily_share',
           });
@@ -5470,22 +5349,6 @@ export class BowlScene implements Scene {
           return;
         }
         AudioManager.playButtonSound();
-        // 第 3 路订单盘（plateIndex===2）支持 15 金币免广直接开；金币不足或第 4 路走激励广告
-        if (plateIndex === 2 && this.parallelPlateCount === 2 && getCoinBalance() >= BOWL_THIRD_PLATE_COIN_COST) {
-          const paid = spendCoins(BOWL_THIRD_PLATE_COIN_COST);
-          if (paid.ok && this.unlockNextParallelPlateForRound()) {
-            this.coinBar.refresh();
-            this.coinBar.bump();
-            this.refreshThirdPlateLockDecorLabel();
-            analytics.track('third_plate_coin_unlock', {
-              level_id: this.levelDef?.levelNumber,
-              cost: BOWL_THIRD_PLATE_COIN_COST,
-              balance_after: paid.state.coins,
-            });
-            this.toast(`已花${BOWL_THIRD_PLATE_COIN_COST}金币解锁订单盘`);
-            return;
-          }
-        }
         void this.runRewardedGameplayAction('unlock_next_order_plate', () => {
           this.unlockNextOrderPlateReward();
         });

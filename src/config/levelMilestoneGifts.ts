@@ -13,17 +13,17 @@ export interface LevelMilestoneGiftDef {
   readonly toolRewards: LegacyOrUniversalToolRewardItem[];
 }
 
-/** 首页超值礼包：看 2 次广告可领，全玩法万能道具券 ×10 + 100 金币 + 15 星光果徽。 */
+/** 首页超值礼包：看 3 次广告可领，200 金币 + 20 星光果徽 + 万能道具券 ×1（净增广告收益，且直助 2.5 次扭蛋收集）。 */
 export const HOME_STARTER_GIFT_PACK: LevelMilestoneGiftDef = {
   id: 'home_starter_pack',
-  requiredAdViews: 2,
+  requiredAdViews: 3,
   previewTitle: '超值礼包',
   overlayTitle: '恭喜获得！',
   overlayLabel: '全游超值礼包',
-  coins: 100,
-  starTokens: 15,
+  coins: 200,
+  starTokens: 20,
   toolRewards: [
-    { kind: 'universalTicket', count: 10 },
+    { kind: 'universalTicket', count: 1 },
   ],
 };
 

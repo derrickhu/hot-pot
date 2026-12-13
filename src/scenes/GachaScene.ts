@@ -1949,12 +1949,24 @@ export class GachaScene implements Scene {
     }
 
     // 2. 直接悬浮展示超大实体物品原图（视觉绝对主角！）
+    const isPureTokens = Boolean(
+      drop.isPureStarTokens || (!drop.cosmetic && !drop.isSuperBundle && drop.ticketsGranted <= 0 && drop.starTokensGranted > 0),
+    );
     if (drop.cosmetic) {
       const th = this.createCosmeticThumbNode(drop.cosmetic, iconSize);
       th.position.set(0, iconY);
       root.addChild(th);
     } else if (drop.isSuperBundle) {
       const tex = TextureCache.get(GACHA_SUPER_BUNDLE_ICON_KEY);
+      if (tex) {
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5);
+        sp.scale.set(iconSize / Math.max(tex.width, tex.height));
+        sp.position.set(0, iconY);
+        root.addChild(sp);
+      }
+    } else if (isPureTokens) {
+      const tex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);
       if (tex) {
         const sp = new PIXI.Sprite(tex);
         sp.anchor.set(0.5);
@@ -1978,14 +1990,16 @@ export class GachaScene implements Scene {
     const primaryStr = drop.cosmetic
       ? drop.cosmetic.name
       : drop.isSuperBundle
-        ? `×${drop.ticketsGranted}`
-        : `×${drop.ticketsGranted}`;
+        ? '星光珍藏盒'
+        : isPureTokens
+          ? `×${drop.starTokensGranted}`
+          : `×${drop.ticketsGranted}`;
     const primaryTxt = new PIXI.Text(primaryStr, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: drop.cosmetic ? (compact ? 18 : 34) : (compact ? 26 : 44),
-      fill: drop.rarity === 'SSR' ? 0xffe44d : drop.rarity === 'SR' ? 0xf3d4ff : 0xffffff,
+      fontSize: drop.cosmetic || drop.isSuperBundle ? (compact ? 18 : 34) : (compact ? 26 : 44),
+      fill: drop.rarity === 'SSR' ? 0xffe44d : drop.rarity === 'SR' ? 0xf3d4ff : isPureTokens ? 0xfff0b8 : 0xffffff,
       fontWeight: '900',
-      stroke: drop.rarity === 'SSR' ? 0x5c2004 : drop.rarity === 'SR' ? 0x3b126e : 0x164a28,
+      stroke: drop.rarity === 'SSR' ? 0x5c2004 : drop.rarity === 'SR' ? 0x3b126e : isPureTokens ? 0x5c2b10 : 0x164a28,
       strokeThickness: compact ? 5 : 7,
       lineJoin: 'round',
     });
@@ -2009,7 +2023,69 @@ export class GachaScene implements Scene {
       root.addChild(newBadge);
     }
 
-    if (drop.starTokensGranted > 0) {
+    if (isPureTokens) {
+      const tokenName = new PIXI.Text('星光果徽', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 14 : 22,
+        fill: 0xf4dcff,
+        fontWeight: '900',
+        stroke: 0x361458,
+        strokeThickness: compact ? 3.5 : 4.5,
+      });
+      tokenName.anchor.set(0.5);
+      tokenName.resolution = 2;
+      tokenName.position.set(0, subY);
+      root.addChild(tokenName);
+    } else if (drop.isSuperBundle) {
+      const bonusRow = new PIXI.Container();
+      bonusRow.position.set(0, subY);
+      const stTex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);
+      const tTex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY);
+      const icSz = compact ? 18 : 28;
+      const stTxt = new PIXI.Text(`+${drop.starTokensGranted}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 15 : 22,
+        fill: 0xffe48a,
+        fontWeight: '900',
+        stroke: 0x4a2008,
+        strokeThickness: compact ? 3.5 : 4.5,
+      });
+      stTxt.anchor.set(0, 0.5);
+      stTxt.resolution = 2;
+      const tkTxt = new PIXI.Text(`+${drop.ticketsGranted}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 15 : 22,
+        fill: 0x8be2ff,
+        fontWeight: '900',
+        stroke: 0x0f3b5c,
+        strokeThickness: compact ? 3.5 : 4.5,
+      });
+      tkTxt.anchor.set(0, 0.5);
+      tkTxt.resolution = 2;
+      const gap = compact ? 8 : 14;
+      const total = icSz + 3 + stTxt.width + gap + icSz + 3 + tkTxt.width;
+      let cx = -total / 2;
+      if (stTex) {
+        const sp = new PIXI.Sprite(stTex);
+        sp.anchor.set(0.5);
+        sp.scale.set(icSz / Math.max(stTex.width, stTex.height));
+        sp.position.set(cx + icSz / 2, 0);
+        bonusRow.addChild(sp);
+      }
+      stTxt.position.set(cx + icSz + 3, 0);
+      bonusRow.addChild(stTxt);
+      cx += icSz + 3 + stTxt.width + gap;
+      if (tTex) {
+        const sp = new PIXI.Sprite(tTex);
+        sp.anchor.set(0.5);
+        sp.scale.set(icSz / Math.max(tTex.width, tTex.height));
+        sp.position.set(cx + icSz / 2, 0);
+        bonusRow.addChild(sp);
+      }
+      tkTxt.position.set(cx + icSz + 3, 0);
+      bonusRow.addChild(tkTxt);
+      root.addChild(bonusRow);
+    } else if (drop.starTokensGranted > 0) {
       const bonusRow = new PIXI.Container();
       bonusRow.position.set(0, subY);
       const stTex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);

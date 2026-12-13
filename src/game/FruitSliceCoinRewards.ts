@@ -6,7 +6,6 @@ import {
 } from '@/config/economy';
 import { FRUIT_SLICE_REWARD_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
-import { claimDailyFruitSliceFirstRunTicket } from '@/game/UniversalToolTickets';
 import { addCoins, getCoinBalance } from '@/game/Wallet';
 
 export interface FruitSliceCoinRewardState {
@@ -71,7 +70,7 @@ export function grantFruitSliceInRoundGoldCoins(requested: number): number {
  * 结算果切单局金币：
  * - 按本局净增分（netScore = totalScore - startScore）计分档，杜绝 1500 分起跑白嫖挂机刷币；
  * - 严格受每日 80 金币上限调控，满额后仍可冲榜刷新纪录；
- * - 每日首局果切必送 1 张全游通用「万能道具券」，强关联其它 3 个玩法。
+ * - 金币统一回流局外扭蛋与装扮系统（不再额外白送每日免费道具券，保护局内激励广告收益）。
  */
 export function settleFruitSliceCoinReward(
   score: number,
@@ -95,8 +94,6 @@ export function settleFruitSliceCoinReward(
   const totalCoins = firstRunCoins + scoreCoins;
   const dailyCoinsEarnedAfter = earnedToday + totalCoins;
 
-  const ticketRes = claimDailyFruitSliceFirstRunTicket();
-
   const nextState: FruitSliceCoinRewardState = {
     lastFirstRunRewardDate: state.lastFirstRunRewardDate !== today ? today : state.lastFirstRunRewardDate,
     rewardedRuns: state.rewardedRuns + (totalCoins > 0 ? 1 : 0),
@@ -111,7 +108,7 @@ export function settleFruitSliceCoinReward(
     firstRunCoins,
     scoreCoins,
     totalCoins,
-    firstRunTicketGranted: ticketRes.granted,
+    firstRunTicketGranted: false,
     dailyCoinsEarnedAfter,
     dailyCoinCap: FRUIT_SLICE_DAILY_COIN_CAP,
     dailyCapReached: dailyCoinsEarnedAfter >= FRUIT_SLICE_DAILY_COIN_CAP,

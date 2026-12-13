@@ -2,7 +2,10 @@ import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import type { BowlBadgeDef } from '@/config/bowlBadges';
 import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
-import { toolLabel, type ToolKind } from '@/game/ToolInventory';
+import {
+  GACHA_UNIVERSAL_TICKET_ICON_KEY,
+  preloadGachaRewardIconTextures,
+} from '@/utils/gachaRewardIcons';
 import {
   createFullBleedDim,
   createStorybookCtaPill,
@@ -11,6 +14,7 @@ import {
 } from '@/utils/storybookModalBoards';
 import { drawFourPointStar } from '@/utils/storybookResultKits';
 import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import { TextureCache } from '@/utils/TextureCache';
 
 const BADGE_ICON_SIZE = 236;
 const BADGE_CENTER_X = 0;
@@ -24,7 +28,8 @@ export interface BowlBadgeShareRewardResult {
 }
 
 export interface BowlBadgeShareRewardOptions {
-  toolKind: ToolKind;
+  /** 奖励展示名称（全游统一为「万能道具券」，彻底淘汰单道具奖励） */
+  rewardLabel?: string;
   iconTexture?: PIXI.Texture | null;
   buttonTexture?: PIXI.Texture | null;
   canClaim: boolean;
@@ -199,7 +204,10 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     });
 
     this.rebuildOpticalDecor();
-    void preloadStorybookModalBoardsV2().then(() => {
+    void Promise.all([
+      preloadStorybookModalBoardsV2(),
+      preloadGachaRewardIconTextures(),
+    ]).then(() => {
       if (!this.destroyed) {
         this.rebuildOpticalDecor();
         if (this.visible) this.refreshShareRewardVisual();
@@ -317,10 +325,11 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     this.refreshShareRewardVisual();
     try {
       const result = await reward.onShare();
+      const rewardName = reward.rewardLabel || '万能道具券';
       if (result.status === 'claimed') {
         reward.canClaim = false;
         reward.ownedCount = result.count ?? reward.ownedCount + 1;
-        this.rewardHintText.text = `获得${toolLabel(reward.toolKind)} +1 · 已有 ${reward.ownedCount}`;
+        this.rewardHintText.text = `获得${rewardName} ×1 · 已有 ${reward.ownedCount}`;
         this.rewardRow.visible = true;
       } else if (result.status === 'already_claimed') {
         reward.canClaim = false;
@@ -353,7 +362,7 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     const label = this.shareRewardBusy
       ? '分享中...'
       : reward.canClaim
-        ? '分享炫耀领道具'
+        ? '分享炫耀领万能券'
         : '继续分享炫耀';
     const cta = createStorybookCtaPill(
       label,
@@ -369,23 +378,28 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     this.shareBtnHost.addChild(cta);
 
     this.rewardIconHost.removeChildren();
-    const hasIcon = Boolean(reward.iconTexture && reward.iconTexture.width > 0);
-    if (hasIcon && reward.iconTexture) {
-      const sp = new PIXI.Sprite(reward.iconTexture);
+    const resolvedIconTex =
+      (reward.iconTexture && reward.iconTexture !== PIXI.Texture.EMPTY && reward.iconTexture.width > 4
+        ? reward.iconTexture
+        : TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY)) ?? null;
+    const hasIcon = Boolean(resolvedIconTex && resolvedIconTex !== PIXI.Texture.EMPTY && resolvedIconTex.width > 4);
+    if (hasIcon && resolvedIconTex) {
+      const sp = new PIXI.Sprite(resolvedIconTex);
       sp.anchor.set(0.5);
-      sp.scale.set(40 / Math.max(reward.iconTexture.width, reward.iconTexture.height));
+      sp.scale.set(44 / Math.max(resolvedIconTex.width, resolvedIconTex.height));
       this.rewardIconHost.addChild(sp);
     }
 
+    const rewardName = reward.rewardLabel || '万能道具券';
     if (reward.canClaim) {
-      this.rewardHintText.text = `分享赠 ${toolLabel(reward.toolKind)} +1（今日0/1）`;
+      this.rewardHintText.text = `每日首享赠 ${rewardName} ×1（全玩法通用）`;
       this.rewardRow.visible = true;
     } else if (!this.rewardHintText.text) {
       this.rewardRow.visible = false;
     }
-    const iconSpan = hasIcon ? 46 : 0;
+    const iconSpan = hasIcon ? 50 : 0;
     const totalW = iconSpan + this.rewardHintText.width;
-    this.rewardIconHost.position.set(-totalW / 2 + 20, 0);
+    this.rewardIconHost.position.set(-totalW / 2 + 22, 0);
     this.rewardHintText.position.set(-totalW / 2 + iconSpan, 0);
   }
 

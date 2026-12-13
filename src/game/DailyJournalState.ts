@@ -19,8 +19,8 @@ export interface MonthlyJournalMilestoneDef {
 
 export const MONTHLY_JOURNAL_MILESTONES: readonly MonthlyJournalMilestoneDef[] = [
   { targetDays: 3, rewardCoins: 60, rewardTickets: 1, label: '3杯' },
-  { targetDays: 10, rewardCoins: 150, rewardTickets: 2, label: '10杯' },
-  { targetDays: 20, rewardCoins: 300, rewardTickets: 3, label: '20杯' },
+  { targetDays: 10, rewardCoins: 150, rewardTickets: 1, label: '10杯' },
+  { targetDays: 20, rewardCoins: 300, rewardTickets: 2, label: '20杯' },
 ];
 
 export interface DailyJournalPersistedState {

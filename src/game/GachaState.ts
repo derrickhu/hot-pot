@@ -33,6 +33,7 @@ export interface GachaResolvedDrop {
   readonly cosmetic?: CosmeticDef;
   readonly cosmeticGrant?: CosmeticGrantResult;
   readonly isSuperBundle?: boolean;
+  readonly isPureStarTokens?: boolean;
   readonly pityTriggered: boolean;
   /** SSR 金蛋是否触发「紫变金」惊喜假动作反转 */
   readonly fakeOut: boolean;
@@ -109,7 +110,7 @@ export function pullGachaOnce(): GachaPullResult {
   };
 }
 
-/** 十连抽（450 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
+/** 十连抽（720 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
 export function pullGachaTen(): GachaBatchPullResult {
   const current = readGachaState();
   const spent = spendCoins(GACHA_TEN_PULL_COST);
@@ -212,6 +213,24 @@ function executeSingleRoll(
     }
   }
 
+  if (chosen.kind === 'starTokens') {
+    const starTokensGranted = Math.max(1, chosen.count);
+    addStarTokens(starTokensGranted);
+    return {
+      reward: chosen,
+      drop: {
+        rewardId: chosen.id,
+        rarity: chosen.rarity,
+        label: chosen.label,
+        ticketsGranted: 0,
+        starTokensGranted,
+        isPureStarTokens: true,
+        pityTriggered: false,
+        fakeOut: false,
+      },
+    };
+  }
+
   if (chosen.kind === 'universalTicket') {
     const ticketsGranted = Math.max(1, chosen.count);
     const starTokensGranted = Math.max(0, chosen.starTokens ?? 0);
@@ -268,7 +287,7 @@ function executeSingleRoll(
       drop: {
         rewardId: chosen.id,
         rarity: 'SSR',
-        label: `全能超级礼盒（${chosen.tickets}券+${chosen.starTokens}果徽）`,
+        label: `星光珍藏礼盒（${chosen.starTokens}果徽+${chosen.tickets}券）`,
         ticketsGranted: chosen.tickets,
         starTokensGranted: chosen.starTokens,
         isSuperBundle: true,

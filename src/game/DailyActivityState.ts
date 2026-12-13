@@ -1,6 +1,7 @@
 import { DAILY_ACTIVITY_STATE_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
 import { getMaxUnlockedBowlBadgeLevelNumber } from '@/game/BowlProgress';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
 import { addFruitSliceTools, type FruitSliceInventoryToolKind } from '@/game/FruitSliceToolInventory';
 import { addTools, type ToolKind } from '@/game/ToolInventory';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
@@ -8,6 +9,7 @@ import { addCoins, getCoinBalance } from '@/game/Wallet';
 
 export type DailyActivityRewardItem =
   | { readonly kind: 'coins'; readonly count: number }
+  | { readonly kind: 'starTokens'; readonly count: number }
   | { readonly kind: 'universalTicket'; readonly count: number }
   | { readonly kind: 'bowlTool'; readonly tool: ToolKind; readonly count: number }
   | { readonly kind: 'fruitSliceTool'; readonly tool: FruitSliceInventoryToolKind; readonly count: number };
@@ -34,39 +36,27 @@ export interface DailyQuestDef {
 
 /**
  * 7 日循环打卡（断签不重置，领满第 7 天后次日自动开启新一轮 7 日循环；
- * 统一产出「金币 + 全游万能道具券」，7 日总计 180 币 + 9 张万能道具券，节奏稳健不通胀）
+ * 主产「金币 + 星光果徽」助力扭蛋收集，仅第 3 / 7 天赠万能道具券，7 日总计 335 币 + 38 果徽 + 2 券，保护 IAA 广告体验）
  */
 export const SEVEN_DAY_CHECKIN_DEFS: readonly CheckInDayDef[] = [
   {
     day: 1,
     title: '首日甜礼',
-    shortRewardLabel: '金币 ×25',
-    rewards: [{ kind: 'coins', count: 25 }],
+    shortRewardLabel: '金币 ×30',
+    rewards: [{ kind: 'coins', count: 30 }],
   },
   {
     day: 2,
-    title: '破局帮手',
-    shortRewardLabel: '万能券 ×1 + 15币',
+    title: '果徽礼遇',
+    shortRewardLabel: '35金币 + 5果徽',
     rewards: [
-      { kind: 'universalTicket', count: 1 },
-      { kind: 'coins', count: 15 },
+      { kind: 'coins', count: 35 },
+      { kind: 'starTokens', count: 5 },
     ],
   },
   {
     day: 3,
-    title: '双券应援',
-    shortRewardLabel: '万能券 ×2',
-    rewards: [{ kind: 'universalTicket', count: 2 }],
-  },
-  {
-    day: 4,
-    title: '营业分红',
-    shortRewardLabel: '金币 ×40',
-    rewards: [{ kind: 'coins', count: 40 }],
-  },
-  {
-    day: 5,
-    title: '双栖补给',
+    title: '破局帮手',
     shortRewardLabel: '万能券 ×1 + 20币',
     rewards: [
       { kind: 'universalTicket', count: 1 },
@@ -74,18 +64,37 @@ export const SEVEN_DAY_CHECKIN_DEFS: readonly CheckInDayDef[] = [
     ],
   },
   {
+    day: 4,
+    title: '营业分红',
+    shortRewardLabel: '金币 ×50',
+    rewards: [{ kind: 'coins', count: 50 }],
+  },
+  {
+    day: 5,
+    title: '星光加码',
+    shortRewardLabel: '40金币 + 8果徽',
+    rewards: [
+      { kind: 'coins', count: 40 },
+      { kind: 'starTokens', count: 8 },
+    ],
+  },
+  {
     day: 6,
-    title: '道具满篮',
-    shortRewardLabel: '万能券 ×2',
-    rewards: [{ kind: 'universalTicket', count: 2 }],
+    title: '扭蛋冲刺',
+    shortRewardLabel: '60金币 + 10果徽',
+    rewards: [
+      { kind: 'coins', count: 60 },
+      { kind: 'starTokens', count: 10 },
+    ],
   },
   {
     day: 7,
     title: '七日大奖',
-    shortRewardLabel: '80金币 + 万能券×3',
+    shortRewardLabel: '100币 + 15果徽 + 万能券×1',
     rewards: [
-      { kind: 'coins', count: 80 },
-      { kind: 'universalTicket', count: 3 },
+      { kind: 'coins', count: 100 },
+      { kind: 'starTokens', count: 15 },
+      { kind: 'universalTicket', count: 1 },
     ],
   },
 ];
@@ -96,20 +105,20 @@ export const DAILY_QUEST_DEFS: readonly DailyQuestDef[] = [
     title: '鲜果出餐',
     desc: '在闯关/大师赛累计完成 12 盘订单',
     target: 12,
-    rewardLabel: '+20 金币',
+    rewardLabel: '+25 金币',
     jumpTarget: 'bowl',
-    rewards: [{ kind: 'coins', count: 20 }],
+    rewards: [{ kind: 'coins', count: 25 }],
   },
   {
     id: 'side_mode',
     title: '换换口味',
     desc: '游玩 1 局每日限定或果切挑战',
     target: 1,
-    rewardLabel: '+15币 · 万能券×1',
+    rewardLabel: '+25币 · 5果徽',
     jumpTarget: 'dailyLimited',
     rewards: [
-      { kind: 'coins', count: 15 },
-      { kind: 'universalTicket', count: 1 },
+      { kind: 'coins', count: 25 },
+      { kind: 'starTokens', count: 5 },
     ],
   },
   {
@@ -117,17 +126,17 @@ export const DAILY_QUEST_DEFS: readonly DailyQuestDef[] = [
     title: '金牌店长',
     desc: '达成 3 次连击上菜，或通关 1 局果茶店',
     target: 3,
-    rewardLabel: '+20 金币',
+    rewardLabel: '+25 金币',
     jumpTarget: 'milkTea',
-    rewards: [{ kind: 'coins', count: 20 }],
+    rewards: [{ kind: 'coins', count: 25 }],
   },
 ];
 
 export const DAILY_ALL_CLEAR_CHEST_REWARDS: readonly DailyActivityRewardItem[] = [
-  { kind: 'coins', count: 25 },
+  { kind: 'coins', count: 30 },
   { kind: 'universalTicket', count: 1 },
 ];
-export const DAILY_ALL_CLEAR_CHEST_LABEL = '+25币 · 万能券×1';
+export const DAILY_ALL_CLEAR_CHEST_LABEL = '+30币 · 万能券×1';
 
 interface DailyActivityPersisted {
   /** 当前 7 日循环已领取天数（0..7） */
@@ -231,6 +240,7 @@ function writeState(state: DailyActivityPersisted): void {
 
 function applyRewardItems(items: readonly DailyActivityRewardItem[]): number {
   let coinsGranted = 0;
+  let starTokensGranted = 0;
   let ticketsGranted = 0;
   const bowlTools: Partial<Record<ToolKind, number>> = {};
   const sliceTools: Partial<Record<FruitSliceInventoryToolKind, number>> = {};
@@ -238,6 +248,8 @@ function applyRewardItems(items: readonly DailyActivityRewardItem[]): number {
   for (const item of items) {
     if (item.kind === 'coins') {
       coinsGranted += item.count;
+    } else if (item.kind === 'starTokens') {
+      starTokensGranted += item.count;
     } else if (item.kind === 'universalTicket') {
       ticketsGranted += item.count;
     } else if (item.kind === 'bowlTool') {
@@ -249,6 +261,9 @@ function applyRewardItems(items: readonly DailyActivityRewardItem[]): number {
 
   if (coinsGranted > 0) {
     addCoins(coinsGranted);
+  }
+  if (starTokensGranted > 0) {
+    addStarTokens(starTokensGranted);
   }
   if (ticketsGranted > 0) {
     addUniversalToolTickets(ticketsGranted);
