@@ -43,15 +43,19 @@ import {
   COSMETIC_CATALOG,
   SHOPKEEPER_MASCOT_CATALOG,
   type BearHatSkinId,
+  type FruitBladeSkinId,
   type ShopkeeperSkinId,
 } from '@/config/cosmetics';
 import {
+  getCosmeticProgress,
   getEquippedBearHatId,
+  getEquippedFruitBladeId,
   getEquippedShopkeeperId,
   isCosmeticOwned,
   isShopkeeperOwned,
   setEquippedShopkeeperId,
   toggleEquippedBearHatId,
+  toggleEquippedFruitBladeId,
 } from '@/game/CosmeticCollectionState';
 import {
   loadBowlSubpackage,
@@ -656,12 +660,16 @@ export class CatalogScene implements Scene {
         } else if (tab === 'skin') {
           await Promise.all([loadBowlSubpackage(), loadGachaAssetsSubpackage()]);
           const hatCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'bearHat' && c.imagePath);
+          const bladeCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'fruitBlade' && c.imagePath);
           await Promise.all([
             ...SHOPKEEPER_MASCOT_CATALOG.map((m) =>
               this.loadContentTexture(`catalog_shopkeeper_${m.id}`, m.imagePath),
             ),
             ...hatCosmetics.map((h) =>
               this.loadContentTexture(`catalog_hat_${h.targetKey}`, h.imagePath!),
+            ),
+            ...bladeCosmetics.map((b) =>
+              this.loadContentTexture(`catalog_blade_${b.targetKey}`, b.imagePath!),
             ),
             ...BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
             ...GACHA_BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
@@ -906,20 +914,23 @@ export class CatalogScene implements Scene {
     this.updateGridVisibility();
   }
 
-  /** 果坊自由换装橱柜：前台营业萌宠店长 + 店长头饰 + 典藏/关卡甜碗与汤底一站式混搭 */
+  /** 果坊自由换装橱柜：前台营业萌宠店长 + 店长头饰 + 果切刀光 + 典藏/关卡甜碗与汤底一站式混搭 */
   private buildSkinWardrobeGrid(): void {
     destroyContainerChildren(this.gridRoot);
     this.resetGridCells();
 
     const equippedShopkeeper = getEquippedShopkeeperId();
     const equippedHat = getEquippedBearHatId();
+    const equippedBlade = getEquippedFruitBladeId();
     const equippedRim = getEquippedBowlRimKey();
     const equippedSoup = getEquippedBowlSoupKey();
     const hatCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'bearHat');
+    const bladeCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'fruitBlade');
 
     const entries: Array<{
-      kind: 'shopkeeper' | 'hat' | 'rim' | 'soup';
+      kind: 'shopkeeper' | 'hat' | 'blade' | 'rim' | 'soup';
       key: string;
+      cosmeticId?: string;
       label: string;
       levelNumber: number;
       isGachaExclusive?: boolean;
@@ -930,6 +941,7 @@ export class CatalogScene implements Scene {
       ...SHOPKEEPER_MASCOT_CATALOG.map((m) => ({
         kind: 'shopkeeper' as const,
         key: m.id,
+        cosmeticId: m.cosmeticId,
         label: m.name,
         levelNumber: 0,
         isGachaExclusive: Boolean(m.cosmeticId),
@@ -940,12 +952,24 @@ export class CatalogScene implements Scene {
       ...hatCosmetics.map((h) => ({
         kind: 'hat' as const,
         key: h.targetKey,
+        cosmeticId: h.id,
         label: h.name,
         levelNumber: 0,
         isGachaExclusive: true,
         textureKey: `catalog_hat_${h.targetKey}`,
         unlocked: isCosmeticOwned(h.id),
         equipped: equippedHat === h.targetKey,
+      })),
+      ...bladeCosmetics.map((b) => ({
+        kind: 'blade' as const,
+        key: b.targetKey,
+        cosmeticId: b.id,
+        label: b.name,
+        levelNumber: 0,
+        isGachaExclusive: true,
+        textureKey: `catalog_blade_${b.targetKey}`,
+        unlocked: isCosmeticOwned(b.id),
+        equipped: equippedBlade === b.targetKey,
       })),
       ...GACHA_BOWL_RIM_UNLOCKS.map((u) => ({
         kind: 'rim' as const,
@@ -1018,19 +1042,21 @@ export class CatalogScene implements Scene {
           ? '店长'
           : entry.kind === 'hat'
             ? '头饰'
-            : entry.kind === 'rim'
-              ? '甜碗'
-              : '汤底';
+            : entry.kind === 'blade'
+              ? '刀光'
+              : entry.kind === 'rim'
+                ? '甜碗'
+                : '汤底';
       const typeBadge = createStorybookRibbonBadge(badgeTitle, 60, 22, 11.5);
       typeBadge.position.set(-innerW / 2 + 31, innerTop + 11);
 
       if (!entry.unlocked) {
         const previewTex = TextureCache.get(entry.textureKey);
-        if ((entry.kind === 'shopkeeper' || entry.kind === 'hat') && previewTex && previewTex.width > 2) {
-          // 萌宠与头饰未拥有时柔雾预览立绘，一眼激发扭蛋收集欲！
+        if ((entry.kind === 'shopkeeper' || entry.kind === 'hat' || entry.kind === 'blade') && previewTex && previewTex.width > 2) {
+          // 萌宠、头饰与刀光未拥有时柔雾预览立绘，一眼激发扭蛋收集欲！
           const sp = new PIXI.Sprite(previewTex);
           sp.anchor.set(0.5);
-          const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.92;
+          const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.94;
           sp.scale.set(fit / Math.max(previewTex.width, previewTex.height));
           sp.position.set(0, iconCenterY);
           sp.alpha = 0.48;
@@ -1040,7 +1066,14 @@ export class CatalogScene implements Scene {
           nameLb.position.set(0, innerTop + innerH * 0.64);
           cell.addChild(nameLb);
 
-          const lockLb = this.createCellLabel('扭蛋获取', false, 15);
+          const prog = entry.cosmeticId ? getCosmeticProgress(entry.cosmeticId) : null;
+          const lockText =
+            prog && prog.canSynthesize
+              ? '可去扭蛋合成!'
+              : prog && prog.shards > 0 && prog.requiredShards > 0
+                ? `碎片 ${prog.shards}/${prog.requiredShards}`
+                : '扭蛋集碎';
+          const lockLb = this.createCellLabel(lockText, Boolean(prog?.canSynthesize), 14.5);
           lockLb.position.set(0, innerTop + innerH * 0.86);
           cell.addChild(lockLb);
 
@@ -1051,7 +1084,9 @@ export class CatalogScene implements Scene {
             AudioManager.playButtonSound();
             const api = typeof wx !== 'undefined' ? wx : null;
             api?.showToast?.({
-              title: `前往首页「扭蛋」抽彩蛋或果徽兑换即可解锁「${entry.label}」！`,
+              title: prog?.canSynthesize
+                ? `「${entry.label}」碎片已集满，前往首页「扭蛋 → 藏品兑换亭」即可合成！`
+                : `前往首页「扭蛋」抽碎片或逛今日特惠即可解锁「${entry.label}」！`,
               icon: 'none',
             });
           });
@@ -1076,11 +1111,11 @@ export class CatalogScene implements Scene {
         }
       } else {
         const skinTex = TextureCache.get(entry.textureKey);
-        if (entry.kind === 'shopkeeper' || entry.kind === 'hat') {
+        if (entry.kind === 'shopkeeper' || entry.kind === 'hat' || entry.kind === 'blade') {
           if (skinTex && skinTex.width > 2) {
             const sp = new PIXI.Sprite(skinTex);
             sp.anchor.set(0.5);
-            const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.90;
+            const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.94;
             sp.scale.set(fit / Math.max(skinTex.width, skinTex.height));
             sp.position.set(0, iconCenterY);
             cell.addChild(sp);
@@ -1166,6 +1201,12 @@ export class CatalogScene implements Scene {
             const next = toggleEquippedBearHatId(entry.key as BearHatSkinId);
             api?.showToast?.({
               title: next ? `已为店长戴上「${entry.label}」` : '已卸下店长头饰',
+              icon: 'none',
+            });
+          } else if (entry.kind === 'blade') {
+            const next = toggleEquippedFruitBladeId(entry.key as FruitBladeSkinId);
+            api?.showToast?.({
+              title: next ? `已装备果切刀光「${entry.label}」` : '刀光已恢复默认风格',
               icon: 'none',
             });
           } else if (entry.kind === 'rim') {
