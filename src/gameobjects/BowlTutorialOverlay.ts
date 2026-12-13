@@ -103,6 +103,7 @@ export class BowlTutorialOverlay extends PIXI.Container {
     this.captionText = new PIXI.Text('', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 27,
+      lineHeight: 38,
       fill: 0xfff8d6,
       fontWeight: '900',
       align: 'center',
@@ -189,6 +190,15 @@ export class BowlTutorialOverlay extends PIXI.Container {
     this.enableTapCatcher(null);
     this.hand.rotation = 0;
     this.dirty = true;
+  }
+
+  /** 显式开关手指显示（如纯区域说明步骤隐藏手指避免挡住订单饮品） */
+  setShowHand(show: boolean): void {
+    this.showHand = show;
+    this.hand.visible = show;
+    if (!show) {
+      this.rippleRing.clear();
+    }
   }
 
   /** 切换手指朝向；禁止倒转 180° 导致手腕倒挂，'up' 采用自然微仰角 */
@@ -473,7 +483,8 @@ export class BowlTutorialOverlay extends PIXI.Container {
       0x1a0b04,
       0.56,
     );
-    halo.scale.y *= 0.34;
+    const lineFactor = Math.max(1, this.captionText.height / 38);
+    halo.scale.y *= Math.min(0.74, 0.34 * lineFactor);
     halo.position.set(cx, Math.round(cy + 2));
     this.captionGlowHost.addChild(halo);
   }

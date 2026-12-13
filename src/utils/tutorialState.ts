@@ -12,6 +12,7 @@ const BOWL_BUFFER_HINT_KEY = `${GAME_KEY}_tutorial_bowl_buffer_hint`;
 const FRUIT_SLICE_TUTORIAL_KEY = `${GAME_KEY}_tutorial_fruit_slice`;
 const MILK_TEA_TUTORIAL_KEY = `${GAME_KEY}_tutorial_milk_tea`;
 const MILK_TEA_MERGE_HINT_KEY = `${GAME_KEY}_tutorial_milk_tea_merge_hint`;
+const DAILY_LIMITED_TUTORIAL_KEY = `${GAME_KEY}_tutorial_daily_limited`;
 const TRUE_FLAG = '1';
 
 export function isFirstLevelTutorialDone(): boolean {
@@ -62,6 +63,14 @@ export function markMilkTeaMergeHintDone(): void {
   Platform.setStorageSync(MILK_TEA_MERGE_HINT_KEY, TRUE_FLAG);
 }
 
+export function isDailyLimitedTutorialDone(): boolean {
+  return Platform.getStorageSync(DAILY_LIMITED_TUTORIAL_KEY) === TRUE_FLAG;
+}
+
+export function markDailyLimitedTutorialDone(): void {
+  Platform.setStorageSync(DAILY_LIMITED_TUTORIAL_KEY, TRUE_FLAG);
+}
+
 /** 调试用：清除引导标记，下次进第一关将重新显示。 */
 export function resetFirstLevelTutorial(): void {
   Platform.removeStorageSync(FIRST_LEVEL_TUTORIAL_KEY);
@@ -99,6 +108,7 @@ export const ALL_TUTORIAL_STORAGE_KEYS: readonly string[] = [
   FRUIT_SLICE_TUTORIAL_KEY,
   MILK_TEA_TUTORIAL_KEY,
   MILK_TEA_MERGE_HINT_KEY,
+  DAILY_LIMITED_TUTORIAL_KEY,
   mechanicIntroStorageKey('ice'),
   mechanicIntroStorageKey('frozen'),
 ];

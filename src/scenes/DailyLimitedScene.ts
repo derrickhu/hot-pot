@@ -50,10 +50,15 @@ import {
   getUniversalToolTicketCount,
 } from '@/game/UniversalToolTickets';
 import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
+import {
+  BOWL_TUTORIAL_HAND_ASSET,
+  BOWL_TUTORIAL_HAND_TEXTURE_KEY,
+} from '@/gameobjects/BowlTutorialOverlay';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import { DailyJournalCalendarOverlay } from '@/gameobjects/DailyJournalCalendarOverlay';
 import { DailyOrderPlateView, getCardSheenTexture, getSparkleTexture } from '@/gameobjects/DailyOrderPlateView';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
+import { isDailyLimitedTutorialDone, markDailyLimitedTutorialDone } from '@/utils/tutorialState';
 import {
   loadBowlCoreSubpackage,
   loadBowlSubpackage,
@@ -631,6 +636,7 @@ export class DailyLimitedScene implements Scene {
       this.loadSceneTexture(this.level.recipeCard.textureKey, this.level.recipeCard.path),
       this.loadSceneTexture(DAILY_CLEAR_BANNER_TEXTURE_KEY, DAILY_CLEAR_BANNER_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
+      TextureCache.load(BOWL_TUTORIAL_HAND_TEXTURE_KEY, BOWL_TUTORIAL_HAND_ASSET),
       ...getDailyLimitedPlayableFruitIds(this.level).map((fruitId) => (
         this.loadSceneTexture(textureKey(fruitId), dailyFruitAssetPath(fruitId))
       )),
@@ -1309,10 +1315,10 @@ export class DailyLimitedScene implements Scene {
     this.updateToolButtons();
   }
 
-  /** 开局中心向外发牌波浪 + 顶部订单盘/底部道具栏弹跳入场（100% 非阻塞） */
+  /** 开局从棋盘中心向外发牌波浪 + 顶部订单盘/底部道具栏轻快入场（100% 非阻塞，不出现隐身空盘） */
   private playRoundEntranceChoreography(): void {
     const cx = Game.logicWidth * 0.5;
-    const cy = Game.logicHeight * 0.45;
+    const cy = this.layout.boardTop + Math.round(this.layout.boardHeight * 0.5);
     const cardNodes = [
       ...this.cardLayer.children,
       ...this.liftLayer.children,
@@ -1322,38 +1328,38 @@ export class DailyLimitedScene implements Scene {
       const body = (node.children[0] as PIXI.Container | undefined) ?? node;
       const baseY = body.y;
       const dist = Math.hypot(node.x - cx, node.y - cy);
-      return { node, body, baseY, delay: 0.03 + Math.min(0.24, dist / 1450), dur: 0.24 };
+      return { node, body, baseY, delay: Math.min(0.16, dist / 2200), dur: 0.22 };
     });
     for (const c of cardItems) {
-      c.node.alpha = 0;
-      c.body.scale.set(0.62);
-      c.body.y = c.baseY - 22;
+      c.node.alpha = 0.32;
+      c.body.scale.set(0.8);
+      c.body.y = c.baseY - 14;
     }
 
     const plateItems = (this.orderPlateLayer.children as PIXI.Container[]).map((node, idx) => ({
       node,
       baseY: node.y,
-      delay: 0.01 + idx * 0.04,
-      dur: 0.24,
+      delay: idx * 0.035,
+      dur: 0.2,
     }));
     for (const p of plateItems) {
-      p.node.alpha = 0;
-      p.node.y = p.baseY - 16;
+      p.node.alpha = 0.35;
+      p.node.y = p.baseY - 12;
     }
 
     const toolItems = (this.toolLayer.children as PIXI.Container[]).map((node, idx) => ({
       node,
       baseY: node.y,
-      delay: 0.12 + idx * 0.05,
-      dur: 0.24,
+      delay: 0.06 + idx * 0.04,
+      dur: 0.2,
     }));
     for (const t of toolItems) {
-      t.node.alpha = 0;
-      t.node.y = t.baseY + 30;
+      t.node.alpha = 0.35;
+      t.node.y = t.baseY + 22;
     }
 
     let elapsed = 0;
-    const totalDur = 0.54;
+    const totalDur = 0.4;
     const tick = (): void => {
       if (!this.container.parent || this.container.destroyed) {
         this.removeTransientTicker(tick);
@@ -1366,26 +1372,26 @@ export class DailyLimitedScene implements Scene {
         const p = Math.max(0, Math.min(1, (elapsed - c.delay) / c.dur));
         if (p <= 0) continue;
         const ease = 1 - Math.pow(1 - p, 3);
-        const pop = p < 0.72 ? 0.62 + (p / 0.72) * 0.45 : 1.07 - ((p - 0.72) / 0.28) * 0.07;
-        c.node.alpha = Math.min(1, p * 1.9);
+        const pop = p < 0.72 ? 0.8 + (p / 0.72) * 0.25 : 1.05 - ((p - 0.72) / 0.28) * 0.05;
+        c.node.alpha = 0.32 + 0.68 * Math.min(1, p * 1.6);
         c.body.scale.set(pop);
-        c.body.y = c.baseY - (1 - ease) * 22;
+        c.body.y = c.baseY - (1 - ease) * 14;
       }
 
       for (const pl of plateItems) {
         if (pl.node.destroyed) continue;
         const p = Math.max(0, Math.min(1, (elapsed - pl.delay) / pl.dur));
         const ease = 1 - Math.pow(1 - p, 3);
-        pl.node.alpha = p;
-        pl.node.y = pl.baseY - (1 - ease) * 16;
+        pl.node.alpha = 0.35 + 0.65 * p;
+        pl.node.y = pl.baseY - (1 - ease) * 12;
       }
 
       for (const t of toolItems) {
         if (t.node.destroyed) continue;
         const p = Math.max(0, Math.min(1, (elapsed - t.delay) / t.dur));
         const ease = 1 - Math.pow(1 - p, 3);
-        t.node.alpha = p;
-        t.node.y = t.baseY + (1 - ease) * 30;
+        t.node.alpha = 0.35 + 0.65 * p;
+        t.node.y = t.baseY + (1 - ease) * 22;
       }
 
       if (elapsed >= totalDur) {
@@ -3523,57 +3529,115 @@ export class DailyLimitedScene implements Scene {
   // ==================== 全部 4 类弹窗（100% 统一暖橡木手绘风） ====================
 
   private showDailyRuleIntroIfNeeded(): void {
-    if (this.roundEnded || this.hasSeenDailyRuleIntroToday()) {
+    if (this.roundEnded) {
+      return;
+    }
+    // 首次体验每日限定（或今日首次挑战新主题特调）自动打开图文玩法说明面板！
+    if (isDailyLimitedTutorialDone() && this.hasSeenDailyRuleIntroToday()) {
       return;
     }
     this.showDailyRuleIntroPanel(false);
   }
 
-  /** 首进关开局 3.2 秒非阻塞金光呼吸导引：高亮当前可点的 1–2 颗带金星目标果，点击任意处自动隐退 */
+  /** 首局关闭说明面板后：精准对齐 1 张暴露可点目标果牌（精确卡心坐标）+ 小手持续轻点，直到玩家实际点中首颗目标果才隐退 */
   private pulseExposedTargetCardsHint(): void {
     const startX = this.stackStartX();
     const boardTop = this.layout.boardTop;
-    const targets: Array<{ x: number; y: number }> = [];
-    for (let slot = 0; slot < DAILY_STACK_SLOTS && targets.length < 2; slot += 1) {
+    const cardW = this.layout.cardW;
+    const cardH = this.layout.cardH;
+    let targetCenter: { x: number; y: number } | null = null;
+    for (let slot = 0; slot < DAILY_STACK_SLOTS; slot += 1) {
       const topId = this.topStackIdBySlot[slot];
       if (!topId) continue;
       const card = this.cards.find((c) => c.id === topId && !c.removed);
       if (!card || !this.isTargetFruit(card.fruitId)) continue;
       const col = slot % DAILY_CARD_COLS;
-      targets.push({ x: this.stackCardX(startX, col), y: this.stackCardY(boardTop, card) });
+      // 注意：stackCardX / stackCardY 返回卡牌左上角，必须加 cardW/2 与 cardH/2 对齐卡心！
+      targetCenter = {
+        x: this.stackCardX(startX, col) + cardW / 2,
+        y: this.stackCardY(boardTop, card) + cardH / 2,
+      };
+      break;
     }
-    if (targets.length === 0) return;
+    if (!targetCenter) return;
 
     const hintLayer = new PIXI.Container();
     hintLayer.eventMode = 'none';
-    const cardW = this.layout.cardW;
-    const cardH = this.layout.cardH;
-    const rings: PIXI.Graphics[] = [];
-    for (const pt of targets) {
-      const g = new PIXI.Graphics();
-      g.position.set(pt.x, pt.y);
-      hintLayer.addChild(g);
-      rings.push(g);
+    const ring = new PIXI.Graphics();
+    ring.position.set(targetCenter.x, targetCenter.y);
+    hintLayer.addChild(ring);
+
+    const ripple = new PIXI.Graphics();
+    ripple.position.set(targetCenter.x, targetCenter.y);
+    hintLayer.addChild(ripple);
+
+    const handTex = TextureCache.get(BOWL_TUTORIAL_HAND_TEXTURE_KEY);
+    let hand: PIXI.Sprite | null = null;
+    let handBaseScale = 1;
+    if (handTex && handTex !== PIXI.Texture.EMPTY) {
+      hand = new PIXI.Sprite(handTex);
+      hand.anchor.set(0.18, 0.72);
+      handBaseScale = 96 / Math.max(1, Math.max(handTex.width, handTex.height));
+      hand.scale.set(handBaseScale);
+      hand.position.set(targetCenter.x + 12, targetCenter.y + 10);
+      hintLayer.addChild(hand);
     }
+
+    const captionY = Math.min(this.layout.troughCenterY - 76, targetCenter.y + cardH / 2 + 54);
+    const caption = new PIXI.Text('点带 ★ 的目标果，装进下方果盘！', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 23,
+      fill: 0xfff8d6,
+      fontWeight: '900',
+      stroke: 0x451e08,
+      strokeThickness: 6,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x1d0903,
+      dropShadowAlpha: 0.6,
+      dropShadowBlur: 6,
+      dropShadowDistance: 3,
+    });
+    caption.anchor.set(0.5);
+    caption.resolution = 2;
+    caption.position.set(Math.round(Game.logicWidth / 2), Math.round(captionY));
+    const aura = createSoftWarmAuraSprite(Math.min(Game.logicWidth - 28, Math.ceil(caption.width * 1.18) + 40), 0x200c04, 0.56);
+    aura.scale.y *= 0.34;
+    aura.position.set(Math.round(Game.logicWidth / 2), Math.round(captionY + 2));
+    hintLayer.addChild(aura, caption);
+
     this.overlayLayer.addChild(hintLayer);
 
     let elapsed = 0;
     const startCollected = this.collected;
     const tick = (): void => {
-      if (hintLayer.destroyed || !hintLayer.parent || this.collected > startCollected || elapsed >= 3.2) {
+      // 玩家点中第 1 颗目标果或本局结束时自动消失，绝不闪一下就跑！
+      if (hintLayer.destroyed || !hintLayer.parent || this.collected > startCollected || this.roundEnded) {
         Game.ticker.remove(tick);
         if (hintLayer.parent) hintLayer.parent.removeChild(hintLayer);
         if (!hintLayer.destroyed) hintLayer.destroy({ children: true });
         return;
       }
       elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
-      const fade = elapsed > 2.5 ? Math.max(0, 1 - (elapsed - 2.5) / 0.7) : 1;
       const pulse = (Math.sin(elapsed * 5.2) + 1) * 0.5;
-      for (const g of rings) {
-        g.clear();
-        const pad = 4 + pulse * 6;
-        g.lineStyle(4, 0xffe45e, (0.55 + pulse * 0.42) * fade);
-        g.drawRoundedRect(-cardW / 2 - pad, -cardH / 2 - pad, cardW + pad * 2, cardH + pad * 2, 16);
+      ring.clear();
+      const pad = 3 + pulse * 4;
+      ring.lineStyle(6.5, 0x5c2b0a, 0.72);
+      ring.drawRoundedRect(-cardW / 2 - pad, -cardH / 2 - pad, cardW + pad * 2, cardH + pad * 2, 14);
+      ring.lineStyle(3.5, 0xffe054, 0.96);
+      ring.drawRoundedRect(-cardW / 2 - pad, -cardH / 2 - pad, cardW + pad * 2, cardH + pad * 2, 14);
+
+      const tapPhase = (elapsed * 1.15) % 1;
+      const press = tapPhase < 0.28 ? Math.sin((tapPhase / 0.28) * Math.PI) : 0;
+      if (hand) {
+        hand.scale.set(handBaseScale * (1 - press * 0.12));
+        hand.position.set(targetCenter!.x + 12, targetCenter!.y + 10 + press * 8);
+      }
+      ripple.clear();
+      const rp = Math.max(0, Math.min(1, (tapPhase - 0.12) / 0.62));
+      if (rp > 0 && rp < 1) {
+        ripple.lineStyle(3.2 * (1 - rp * 0.4), 0xffe97d, (1 - rp) * 0.8);
+        ripple.drawCircle(0, 0, 12 + rp * 34);
       }
     };
     Game.ticker.add(tick);
@@ -3584,129 +3648,129 @@ export class DailyLimitedScene implements Scene {
 
     const closeModal = () => {
       AudioManager.playButtonSound();
+      const wasFirstEver = !isDailyLimitedTutorialDone();
+      markDailyLimitedTutorialDone();
       this.markDailyRuleIntroSeenToday();
       destroyContainerChildren(this.overlayLayer);
-      if (!fromHelpButton) {
+      if (!fromHelpButton && (wasFirstEver || this.collected === 0)) {
         this.pulseExposedTargetCardsHint();
       }
     };
 
-    // 一体化绘本紧凑看板（彻底告别多层程序框与三段式长文案墙！）
+    // 一体化绘本「玩法说明」看板（零程序椭圆框：目标果大卡 + 3 条极简数字序号规则 + 首通奖励）
     const { root, stage } = createCompactStorybookBoardShell(
-      '今日特调',
+      '每日限定 · 玩法说明',
       closeModal,
       true,
       fromHelpButton,
     );
     this.overlayLayer.addChild(root);
 
-    // 1. 饮品主标（精简直接点出今日特调名）
-    const drinkBanner = new PIXI.Text(`「${this.level.drinkName}」`, {
-      fontFamily: FONT,
-      fontSize: 28,
+    // 1. 今日特调名称 + 词条微标
+    const drinkBanner = new PIXI.Text(`今日特调「${this.level.drinkName}」`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 25,
       fill: 0x5c2c10,
       fontWeight: '900',
     });
     drinkBanner.anchor.set(0.5);
     drinkBanner.resolution = 2;
-    drinkBanner.position.set(0, -152);
+    drinkBanner.position.set(0, -162);
     stage.addChild(drinkBanner);
 
-    // 2. 目标鲜果核心主视觉（使用手绘发光瓷卡，大果 + 粗体 ×N，彻底解决小字压边框！）
-    const targetRow = this.createRuleTargetFruitRow(464);
-    targetRow.position.set(0, -48);
+    // 2. 目标鲜果核心主视觉（大果 + 金星 + ×N）
+    const targetRow = this.createRuleTargetFruitRow(456);
+    targetRow.scale.set(0.84);
+    targetRow.position.set(0, -78);
     stage.addChild(targetRow);
 
-    // 3. 轻量一体化暖奶信息带：左显今日爽局词条、右直出「首通 50 金币 + 秘制果茶瓶」真实大图标！
-    const infoY = 78;
-    const stripW = 468;
-    const stripH = 92;
-    const stripTex = getStorybookModalV2Tex('questStrip');
-    if (stripTex) {
-      const sp = new PIXI.Sprite(stripTex);
-      sp.anchor.set(0.5);
-      sp.width = stripW;
-      sp.height = stripH;
-      sp.position.set(0, infoY);
-      stage.addChild(sp);
-    }
+    // 3. 三条清晰明了的 1 行玩法规则（序号金圆标 + 无框高对比短句，一眼学会！）
+    const rules = [
+      { num: '1', text: '点带 ★ 的目标鲜果，直接装进下方果盘', accent: 0xd96b14 },
+      { num: '2', text: '点其他鲜果进暂存槽，凑满 3 个自动消除', accent: 0x268256 },
+      { num: '3', text: '暂存槽最多 7 格，集齐全部目标果即通关', accent: 0x2a6fb3 },
+    ];
+    rules.forEach((item, idx) => {
+      const ry = 22 + idx * 38;
+      const numCircle = new PIXI.Graphics();
+      numCircle.beginFill(item.accent, 1);
+      numCircle.lineStyle(2.5, 0xfff8e6, 1);
+      numCircle.drawCircle(-206, ry, 13);
+      numCircle.endFill();
+      const numTxt = new PIXI.Text(item.num, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 16,
+        fill: 0xffffff,
+        fontWeight: '900',
+      });
+      numTxt.anchor.set(0.5);
+      numTxt.resolution = 2;
+      numTxt.position.set(-206, ry);
 
-    // 左侧：手绘珊瑚鎏金缎带词条徽章 + 短说明（零程序红框）
-    const modBadge = createStorybookRibbonBadge(this.currentModifier.badge, 120, 32, 13);
-    modBadge.position.set(-stripW / 2 + 76, infoY - 15);
-
-    const modShort = new PIXI.Text(this.currentModifier.shortDesc, {
-      fontFamily: FONT,
-      fontSize: 16,
-      fill: 0x73421c,
-      fontWeight: '900',
+      const ruleTxt = new PIXI.Text(item.text, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 19,
+        fill: 0x572a0e,
+        fontWeight: '900',
+      });
+      ruleTxt.anchor.set(0, 0.5);
+      ruleTxt.resolution = 2;
+      if (ruleTxt.width > 406) ruleTxt.scale.set(406 / ruleTxt.width);
+      ruleTxt.position.set(-184, ry);
+      stage.addChild(numCircle, numTxt, ruleTxt);
     });
-    modShort.anchor.set(0, 0.5);
-    modShort.resolution = 2;
-    if (modShort.width > 224) modShort.scale.set(224 / modShort.width);
-    modShort.position.set(-stripW / 2 + 18, infoY + 17);
-    stage.addChild(modBadge, modShort);
 
-    // 右侧：首通真实大图标奖励（金币 ×50 + 手绘秘制果茶瓶 ×1，图先于字！）
-    const coinX = stripW / 2 - 126;
-    const coinIc = createCoinIcon(23);
-    coinIc.position.set(coinX, infoY - 13);
-    const coinQty = new PIXI.Text('×50', {
-      fontFamily: FONT,
-      fontSize: 18,
-      fill: 0xffe85c,
+    // 4. 轻量无框底行：今日词条缎带 + 首通赏金图标（金币 ×50 + 秘制配方瓶）
+    const rewardY = 148;
+    const modBadge = createStorybookRibbonBadge(this.currentModifier.badge, 126, 32, 13);
+    modBadge.position.set(-154, rewardY);
+    stage.addChild(modBadge);
+
+    const coinIc = createCoinIcon(19);
+    coinIc.position.set(16, rewardY);
+    const coinQty = new PIXI.Text('+50', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      fill: 0xffe45c,
       fontWeight: '900',
       stroke: 0x6e310a,
       strokeThickness: 4.5,
       lineJoin: 'round',
     });
-    coinQty.anchor.set(0.5);
+    coinQty.anchor.set(0, 0.5);
     coinQty.resolution = 2;
-    coinQty.position.set(coinX, infoY + 21);
+    coinQty.position.set(38, rewardY);
     stage.addChild(coinIc, coinQty);
 
-    const jarX = stripW / 2 - 52;
     const jarTex = getStorybookModalV2Tex('recipeJar');
     if (jarTex) {
       const jar = new PIXI.Sprite(jarTex);
       jar.anchor.set(0.5);
-      jar.scale.set(48 / Math.max(jarTex.width, jarTex.height));
-      jar.position.set(jarX, infoY - 11);
+      jar.scale.set(38 / Math.max(jarTex.width, jarTex.height));
+      jar.position.set(116, rewardY - 2);
       stage.addChild(jar);
     }
-    const jarTag = new PIXI.Text('配方', {
-      fontFamily: FONT,
-      fontSize: 15,
+    const jarTag = new PIXI.Text('秘制配方', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 18,
       fill: 0xb84814,
       fontWeight: '900',
     });
-    jarTag.anchor.set(0.5);
+    jarTag.anchor.set(0, 0.5);
     jarTag.resolution = 2;
-    jarTag.position.set(jarX, infoY + 22);
+    jarTag.position.set(138, rewardY);
     stage.addChild(jarTag);
 
-    // 一句极简玩法轻提示（替代旧版 3 大段说明文字！）
-    const whisper = new PIXI.Text('点金星果装盘 · 其余三同果消除', {
-      fontFamily: FONT,
-      fontSize: 17,
-      fill: 0x996940,
-      fontWeight: '800',
-    });
-    whisper.anchor.set(0.5);
-    whisper.resolution = 2;
-    whisper.position.set(0, 144);
-    stage.addChild(whisper);
-
-    // 4. 底部超大高光苹果绿主行动钮
+    // 5. 底部超大高光苹果绿主行动钮
     const startBtn = createStorybookCtaPill(
-      fromHelpButton ? '继续挑战' : '开始挑战',
+      fromHelpButton ? '我知道了' : '开始挑战',
       316,
       82,
       'green',
       closeModal,
       { fontSize: 30 },
     );
-    startBtn.position.set(0, 214);
+    startBtn.position.set(0, 218);
     stage.addChild(startBtn);
   }
 

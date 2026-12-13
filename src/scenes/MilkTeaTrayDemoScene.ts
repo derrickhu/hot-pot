@@ -337,6 +337,9 @@ export class MilkTeaTrayDemoScene implements Scene {
   private readonly roundProgressRoot = new PIXI.Container();
   private readonly overlayRoot = new PIXI.Container();
   private readonly tutorialOverlay = new BowlTutorialOverlay(Game.logicWidth, Game.logicHeight);
+  private milkTeaTutorialStep: 'idle' | 'drag1' | 'drag2' | 'explainOrder' | 'done' = 'idle';
+  private tutorialFirstPlacedCellIdx = -1;
+  private milkTeaTutorialTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly backButtonSprite = new PIXI.Sprite();
   private readonly pauseOverlay: SettingsPauseOverlay;
   private readonly coinBar = new CoinBar();
@@ -450,7 +453,9 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   onExit(): void {
+    this.clearMilkTeaTutorialTimer();
     this.tutorialOverlay.hide();
+    this.milkTeaTutorialStep = 'idle';
     this.dismissRoundStartBanner();
     this.hideShopInfoPopup();
     AudioManager.useDefaultBackgroundMusic();
@@ -2428,10 +2433,6 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
 
     cell.tray = tray;
-    if (!isMilkTeaTutorialDone()) {
-      markMilkTeaTutorialDone();
-      this.tutorialOverlay.hide();
-    }
     this.pendingTrays.splice(pendingIndex, 1);
     this.selectedTrayIndex = Math.min(pendingIndex, Math.max(0, this.pendingTrays.length - 1));
     if (this.pendingTrays.length === 0) {
@@ -2443,7 +2444,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     const moved = this.mergeFromPlacedTray(cellIndex);
     if (moved > 0) {
       AudioManager.playMilkTeaTraySwapSound();
-      if (!isMilkTeaMergeHintDone()) {
+      if (isMilkTeaTutorialDone() && !isMilkTeaMergeHintDone()) {
         markMilkTeaMergeHintDone();
         this.spawnNonBlockingGuideHint(
           '相邻同款自动聚拢，满 6 杯打包出餐！',
@@ -2454,6 +2455,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     } else {
       AudioManager.playScoopSound();
     }
+    this.advanceMilkTeaTutorialAfterPlace(cellIndex, moved);
     Haptics.light();
     const willEmptyTray = this.pendingEmptyTrayCells.has(cellIndex);
     const delivering = this.tryDeliverCompletedTrays();
@@ -2772,6 +2774,9 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.dropHighlightIndex = -1;
     this.blockedDropIndex = -1;
     this.renderAll();
+    if (kind !== 'place' && (this.milkTeaTutorialStep === 'drag1' || this.milkTeaTutorialStep === 'drag2')) {
+      this.showCurrentMilkTeaDragTutorialStep();
+    }
   }
 
   private endDrag(render = true): void {
@@ -4661,61 +4666,210 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
   }
 
-  /** 首局非阻塞动态拖拽手势演示（从底部中间待放托盘沿高对比弧线滑向中下空位，放下即完成） */
+  private clearMilkTeaTutorialTimer(): void {
+    if (this.milkTeaTutorialTimer !== null) {
+      clearTimeout(this.milkTeaTutorialTimer);
+      this.milkTeaTutorialTimer = null;
+    }
+  }
+
+  /**
+   * 果茶店首局完整 3 步新手引导：
+   *   Step 1 (drag1)        : 拖第 1 个托盘放进空位
+   *   Step 2 (drag2)        : 再拖第 2 个托盘紧贴第 1 盘相邻空位，亲眼看同色饮品自动互换聚拢
+   *   Step 3 (explainOrder) : 高亮顶部顾客订单栏，点明「相邻互换凑满 6 杯自动打包，完成上方全部订单即通关」（点任意处继续）
+   */
   private tryStartDragTutorial(): void {
+    this.clearMilkTeaTutorialTimer();
     if (isMilkTeaTutorialDone() || this.roundSettled || this.failOverlayOpen) {
+      this.milkTeaTutorialStep = 'done';
       return;
     }
     if (this.pendingTrays.length === 0) {
       return;
     }
-    // 优先选棋盘中下区域的顺手空位（避开 1,1 木箱与底排锁格），行程紧凑清晰
-    const preferredCoords: Array<[number, number]> = [
-      [3, 1],
-      [3, 2],
-      [4, 1],
-      [4, 2],
-      [2, 1],
-      [2, 2],
-    ];
-    let targetCell = null;
-    for (const [r, c] of preferredCoords) {
-      const idx = r * BOARD_COLS + c;
-      const cell = this.board[idx];
-      if (cell && !cell.blocker && !cell.tray) {
-        targetCell = cell;
-        break;
-      }
-    }
-    if (!targetCell) {
-      targetCell = this.board.find((c) => !c.blocker && !c.tray) ?? null;
-    }
-    if (!targetCell) {
+    this.tutorialFirstPlacedCellIdx = -1;
+    this.milkTeaTutorialStep = 'drag1';
+    this.showCurrentMilkTeaDragTutorialStep();
+  }
+
+  private showCurrentMilkTeaDragTutorialStep(): void {
+    if (this.roundSettled || this.failOverlayOpen || this.pendingTrays.length === 0) {
+      this.tutorialOverlay.hide();
       return;
     }
 
-    const traySlotIdx = this.pendingTrays.length >= 2 && this.pendingTrays[1] ? 1 : 0;
-    const from = this.getPendingTrayWorldPos(traySlotIdx);
-    const to = this.getBoardCellWorldPos(targetCell.index);
     const targetW = Math.round(BOARD_CELL_W * this.boardScale);
     const targetH = Math.round(BOARD_CELL_H * this.boardScale);
     const handTex = TextureCache.get(BOWL_TUTORIAL_HAND_TEXTURE_KEY);
     if (handTex) {
       this.tutorialOverlay.setHandTexture(handTex);
     }
-    this.tutorialOverlay.setDragDemo(
+
+    if (this.milkTeaTutorialStep === 'drag1') {
+      const preferredCoords: Array<[number, number]> = [
+        [3, 1],
+        [3, 2],
+        [4, 1],
+        [4, 2],
+        [2, 1],
+        [2, 2],
+      ];
+      let targetCell: BoardCell | null = null;
+      for (const [r, c] of preferredCoords) {
+        const cell = this.board[r * BOARD_COLS + c];
+        if (cell && !cell.blocker && !cell.tray) {
+          targetCell = cell;
+          break;
+        }
+      }
+      targetCell = targetCell ?? this.board.find((c) => !c.blocker && !c.tray) ?? null;
+      if (!targetCell) return;
+
+      const traySlotIdx = this.pendingTrays.length >= 2 && this.pendingTrays[1] ? 1 : 0;
+      const from = this.getPendingTrayWorldPos(traySlotIdx);
+      const to = this.getBoardCellWorldPos(targetCell.index);
+      this.tutorialOverlay.setDragDemo(
+        {
+          fromX: from.x,
+          fromY: from.y,
+          toX: to.x,
+          toY: to.y,
+          targetW,
+          targetH,
+          captionY: Math.round(to.y - targetH * 1.04),
+        },
+        '第 1 步：拖动托盘放进空位',
+      );
+      this.tutorialOverlay.show();
+      return;
+    }
+
+    if (this.milkTeaTutorialStep === 'drag2') {
+      // 优先紧贴第 1 个已放托盘的上下左右空邻格（右 → 左 → 下 → 上），让玩家立刻看到同色互换！
+      const anchor = this.board[this.tutorialFirstPlacedCellIdx]
+        ?? this.board.find((c) => !!c.tray)
+        ?? null;
+      let targetCell: BoardCell | null = null;
+      if (anchor) {
+        const dirs: Array<[number, number]> = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+        for (const [dr, dc] of dirs) {
+          const nr = anchor.row + dr;
+          const nc = anchor.col + dc;
+          if (nr < 0 || nr >= BOARD_ROWS || nc < 0 || nc >= BOARD_COLS) continue;
+          const cand = this.board[nr * BOARD_COLS + nc];
+          if (cand && !cand.blocker && !cand.tray) {
+            targetCell = cand;
+            break;
+          }
+        }
+      }
+      targetCell = targetCell ?? this.board.find((c) => !c.blocker && !c.tray) ?? null;
+      if (!targetCell) {
+        this.showMilkTeaOrderRuleStep();
+        return;
+      }
+
+      // 优先选与第 1 盘共享同款饮品的待放托盘，保证贴邻即触发自动互换聚拢！
+      const anchorDrinks = new Set(anchor?.tray?.drinks ?? []);
+      let traySlotIdx = 0;
+      for (let i = 0; i < this.pendingTrays.length; i += 1) {
+        if (this.pendingTrays[i]?.drinks.some((d) => anchorDrinks.has(d))) {
+          traySlotIdx = i;
+          break;
+        }
+      }
+      const from = this.getPendingTrayWorldPos(traySlotIdx);
+      const to = this.getBoardCellWorldPos(targetCell.index);
+      const captionY = to.y - targetH * 1.04 > this.orderRoot.y + 110
+        ? Math.round(to.y - targetH * 1.04)
+        : Math.round(to.y + targetH * 1.08);
+      this.tutorialOverlay.setDragDemo(
+        {
+          fromX: from.x,
+          fromY: from.y,
+          toX: to.x,
+          toY: to.y,
+          targetW,
+          targetH,
+          captionY,
+        },
+        '第 2 步：再拖 1 盘贴紧旁边\n同色饮品会自动互换！',
+      );
+      this.tutorialOverlay.show();
+    }
+  }
+
+  private advanceMilkTeaTutorialAfterPlace(placedCellIdx: number, movedCount: number): void {
+    if (isMilkTeaTutorialDone() || this.milkTeaTutorialStep === 'done' || this.milkTeaTutorialStep === 'idle') {
+      return;
+    }
+    this.tutorialOverlay.hide();
+    if (this.milkTeaTutorialStep === 'drag1') {
+      this.tutorialFirstPlacedCellIdx = placedCellIdx;
+      this.milkTeaTutorialStep = 'drag2';
+      this.clearMilkTeaTutorialTimer();
+      this.milkTeaTutorialTimer = setTimeout(() => {
+        this.milkTeaTutorialTimer = null;
+        if (this.milkTeaTutorialStep === 'drag2' && this.container.parent && !this.roundSettled) {
+          this.showCurrentMilkTeaDragTutorialStep();
+        }
+      }, 260);
+      return;
+    }
+    if (this.milkTeaTutorialStep === 'drag2') {
+      this.milkTeaTutorialStep = 'explainOrder';
+      this.clearMilkTeaTutorialTimer();
+      // 等相邻饮品飞入互换的动效播完，再亮起顶部订单栏做终局目标收口说明
+      const waitMs = movedCount > 0 ? 780 : 320;
+      this.milkTeaTutorialTimer = setTimeout(() => {
+        this.milkTeaTutorialTimer = null;
+        if (this.milkTeaTutorialStep === 'explainOrder' && this.container.parent && !this.roundSettled) {
+          this.showMilkTeaOrderRuleStep();
+        }
+      }, waitMs);
+    }
+  }
+
+  /** 第 3 步：照亮顶部顾客订单栏与外带袋，一口气讲清「相邻同色互换凑满 6 杯自动打包 + 完成上方全部订单即通关」 */
+  private showMilkTeaOrderRuleStep(): void {
+    if (this.roundSettled || this.failOverlayOpen) {
+      this.finishMilkTeaTutorial();
+      return;
+    }
+    const orderPanelW = Math.min(700, Game.logicWidth - 22);
+    const orderPanelH = 188;
+    const cx = Math.round(Game.logicWidth / 2);
+    const cy = Math.round(this.orderRoot.y - 24);
+    this.tutorialOverlay.setHighlight(
       {
-        fromX: from.x,
-        fromY: from.y,
-        toX: to.x,
-        toY: to.y,
-        targetW,
-        targetH,
-        captionY: Math.round(to.y - targetH * 1.04),
+        kind: 'rect',
+        cx,
+        cy,
+        w: orderPanelW,
+        h: orderPanelH,
+        cornerR: 26,
       },
-      '拖动托盘放进空位',
+      0.54,
     );
+    this.tutorialOverlay.setShowHand(false);
+    this.tutorialOverlay.setCaption(
+      '相邻同款自动互换，满 6 杯打包出餐！\n完成上方全部订单即通关 · 点任意处继续',
+      Math.round(cy + orderPanelH / 2 + 78),
+    );
+    this.tutorialOverlay.enableTapCatcher(() => {
+      AudioManager.playButtonSound();
+      this.finishMilkTeaTutorial();
+    });
     this.tutorialOverlay.show();
+  }
+
+  private finishMilkTeaTutorial(): void {
+    this.clearMilkTeaTutorialTimer();
+    this.milkTeaTutorialStep = 'done';
+    markMilkTeaTutorialDone();
+    markMilkTeaMergeHintDone();
+    this.tutorialOverlay.hide();
   }
 
   /** 非阻塞无框绘本轻提示（零程序椭圆框，用于首次触发相邻交换规则提示） */

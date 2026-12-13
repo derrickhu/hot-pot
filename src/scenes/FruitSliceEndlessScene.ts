@@ -1988,7 +1988,8 @@ export class FruitSliceEndlessScene implements Scene {
    */
   private onFruitTap(node: FruitSliceNode): void {
     if (this.gameOver || node.state === 'enteringPipe' || node.state === 'pipe') return;
-    if (this.isTutorialActive()) {
+    // 仅在第 1/2 步引导高亮点击阶段接管，waitingMatch 期间绝不锁死玩家操作！
+    if (this.tutorialStep === 'first' || this.tutorialStep === 'second') {
       this.handleTutorialFruitTap(node);
       return;
     }
@@ -2552,6 +2553,23 @@ export class FruitSliceEndlessScene implements Scene {
     return this.tutorialStep !== 'idle' && this.tutorialStep !== 'done';
   }
 
+  /** 物理几何校验：判断这颗水果正下方及下落通道是否无任何其他静止水果阻挡（杜绝引导指到卡死果！） */
+  private isFruitClearBelow(node: FruitSliceNode, ignore?: FruitSliceNode): boolean {
+    if (node.destroyed || node.state !== 'fixed') return false;
+    for (let i = 0; i < this.fruits.length; i += 1) {
+      const other = this.fruits[i]!;
+      if (other === node || other === ignore || other.destroyed) continue;
+      if (other.state !== 'fixed' && other.state !== 'settled') continue;
+      if (other.y <= node.y - 6) continue;
+      // 严苛碰撞通道检测（0.98 倍双半径之和），确保垂直下落绝不会擦肩卡死
+      const minClearDx = (node.radius + other.radius) * 0.98;
+      if (Math.abs(other.x - node.x) < minClearDx) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   private handleTutorialFruitTap(node: FruitSliceNode): void {
     if (node !== this.tutorialTarget || (this.tutorialStep !== 'first' && this.tutorialStep !== 'second')) {
       this.pulseTutorialTarget();
@@ -2559,29 +2577,58 @@ export class FruitSliceEndlessScene implements Scene {
     }
     Haptics.light();
     AudioManager.playScoopSound();
-    this.releaseFruit(node, (Math.random() - 0.5) * 40, 120);
+    const pullVx = (this.layout.canyonCenterX - node.x) * 0.14;
+    this.releaseFruit(node, pullVx, 180);
     if (this.tutorialStep === 'first') {
+      const firstFruitId = node.fruitId;
       this.tutorialStep = 'second';
-      this.tutorialTarget = this.tutorialTargets[1] ?? null;
+      let second = this.tutorialTargets[1] ?? null;
+      // 二次校验：第 2 颗目标果在当前局面下必须依旧无遮挡可自由掉落；否则现场从底排露面果里挑 1 颗替换！
+      if (!second || second.destroyed || second.state !== 'fixed' || !this.isFruitClearBelow(second, node)) {
+        const clearCandidates = this.fruits
+          .filter((n) => n !== node && this.isFruitClearBelow(n, node))
+          .sort((a, b) => b.y - a.y);
+        second = clearCandidates.find((n) => n.fruitId === firstFruitId) ?? clearCandidates[0] ?? null;
+        if (second && second.fruitId !== firstFruitId) {
+          this.setFruitNodeVisual(second, firstFruitId);
+        }
+      }
+      if (!second) {
+        // 兜底防死锁：极端局面找不到可落第 2 果直接放行
+        this.completeTutorial();
+        return;
+      }
+      this.tutorialTarget = second;
       this.scheduleTutorial(() => {
-        if (this.tutorialStep === 'second' && this.tutorialTarget) {
+        if (this.tutorialStep === 'second' && this.tutorialTarget && this.tutorialTarget.state === 'fixed') {
           this.showTutorialFruitStep(this.tutorialTarget, '再点同款鲜果，相撞即切消！');
+        } else if (this.tutorialStep === 'second') {
+          this.completeTutorial();
         }
       }, 280);
       return;
     }
-    // 两颗相同鲜果已派出：立刻撤去暗罩，让玩家畅享切消动效零卡顿！
+    // 两颗底排可掉落同款鲜果均已派出：立刻撤去暗罩并加 3.2s 防卡死看门狗！
     this.tutorialStep = 'waitingMatch';
     this.tutorialTarget = null;
     this.tutorialGuideOverlay.hide();
+    this.scheduleTutorial(() => {
+      if (this.tutorialStep === 'waitingMatch') {
+        this.completeTutorial();
+      }
+    }, 3200);
   }
 
   private startTutorialIfNeeded(): void {
     if (this.isTutorialActive() || this.tutorialStep === 'done' || isFruitSliceTutorialDone()) return;
-    const fixedFruits = this.fruits.filter((n) => n.state === 'fixed').sort((a, b) => b.y - a.y);
-    if (fixedFruits.length < 2) return;
+    // 严格只从「下方完全无阻挡、点击必能顺坡滚进切果槽」的底排露面鲜果中挑选 2 颗！
+    const clearBottomFruits = this.fruits
+      .filter((n) => this.isFruitClearBelow(n))
+      .sort((a, b) => b.y - a.y);
+    if (clearBottomFruits.length < 2) return;
+
     const groups = new Map<FruitId, FruitSliceNode[]>();
-    for (const n of fixedFruits.slice(0, 14)) {
+    for (const n of clearBottomFruits) {
       const g = groups.get(n.fruitId) ?? [];
       g.push(n);
       groups.set(n.fruitId, g);
@@ -2594,7 +2641,8 @@ export class FruitSliceEndlessScene implements Scene {
       }
     }
     if (!pair) {
-      pair = [fixedFruits[0]!, fixedFruits[1]!];
+      // 若底排露面果恰好无重样，自动把第 2 颗底排露面果换为与第 1 颗同款，100% 保证首局 2 下必成对切消！
+      pair = [clearBottomFruits[0]!, clearBottomFruits[1]!];
       this.setFruitNodeVisual(pair[1], pair[0].fruitId);
     }
     this.tutorialTargets = pair;
