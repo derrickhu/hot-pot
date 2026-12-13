@@ -1531,7 +1531,7 @@ export class GachaScene implements Scene {
     const cardW = 134;
     const cardH = isCompact ? 196 : 216;
     const gapX = 12;
-    const gapY = isCompact ? 20 : 28;
+    const gapY = isCompact ? 30 : 44;
     const totalW = 5 * cardW + 4 * gapX;
     const startX = W / 2 - totalW / 2 + cardW / 2;
     const row0Y = Math.round(H * (isCompact ? 0.37 : 0.39));
@@ -2121,15 +2121,15 @@ export class GachaScene implements Scene {
     primaryTxt.position.set(0, labelY);
     root.addChild(primaryTxt);
 
-    // 4. 强区分度手绘角标：欧皇整件用超大「鎏金皇冠红丝带」，碎片用清爽小巧「天蓝水彩小签」
+    // 4. 强区分度手绘角标：欧皇整件用超大「鎏金皇冠红丝带」高悬于物品正上方零遮挡，碎片用清爽小巧「天蓝水彩小签」居右上光环外缘
     const subY = labelY + (compact ? 25 : 42);
     if (drop.cosmetic) {
       const wholeBadge = this.createWholeJackpotBadge(
         drop.cosmeticGrant?.isNew ? '整件!' : '整件',
-        compact ? 114 : 186,
-        compact ? 16 : 26,
+        compact ? 106 : 184,
+        compact ? 15.5 : 26,
       );
-      wholeBadge.position.set(0, iconY - iconSize * 0.56);
+      wholeBadge.position.set(0, iconY - iconSize * (compact ? 0.84 : 0.80));
       root.addChild(wholeBadge);
       let bt = 0;
       const pulseWhole = (dt: number): void => {
@@ -2144,11 +2144,11 @@ export class GachaScene implements Scene {
     } else if (drop.shardCosmetic && (drop.shardCountGranted ?? 0) > 0) {
       const shardBadge = this.createShardMiniTag(
         `碎片×${drop.shardCountGranted}`,
-        compact ? 74 : 124,
-        compact ? 24 : 38,
-        compact ? 11.5 : 18,
+        compact ? 72 : 124,
+        compact ? 23 : 38,
+        compact ? 11 : 18,
       );
-      shardBadge.position.set(iconSize * 0.32, iconY - iconSize * 0.44);
+      shardBadge.position.set(iconSize * 0.22, iconY - iconSize * 0.58);
       root.addChild(shardBadge);
     }
 
