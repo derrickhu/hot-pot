@@ -1,5 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { Game } from '@/core/Game';
+import { getStorybookModalV2Tex } from '@/utils/storybookModalBoards';
+import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 
 export type BowlTapFeedbackKind = 'order' | 'buffer' | 'frozen' | 'invalid';
 
@@ -102,58 +104,114 @@ export class BowlVfxLayer extends PIXI.Container {
     });
   }
 
-  /** 连续完成订单时的多巴胺连击横幅 + 可选连击金币飘字 */
+  /** 连续完成订单时的多巴胺连击演出：专属手绘艺术字贴图 + 倾斜大倍率字 + 金芒火花（零程序椭圆框！） */
   playComboBanner(x: number, y: number, combo: number, bonusCoins = 0): void {
+    const safeX = Math.max(176, Math.min(Game.logicWidth - 176, x));
+    const safeY = Math.max(150, Math.min(Game.logicHeight - 240, y));
     const root = new PIXI.Container();
-    root.position.set(x, y);
+    root.position.set(safeX, safeY);
     root.zIndex = 85;
     this.addChild(root);
 
-    const sparks = this.buildSparks(root, Math.min(16, 6 + combo * 2), 0xffe46b, 26, 76);
+    const sparkColor = combo >= 5 ? 0xffd24d : combo >= 3 ? 0xffa63b : 0x6ce8e0;
+    const sparks = this.buildSparks(root, Math.min(18, 8 + combo * 2), sparkColor, 34, 92);
 
     const badge = new PIXI.Container();
-    const titlePrefix = combo >= 5 ? '神勺连捞' : combo >= 3 ? '暴爽连击' : '清爽连击';
-    const label = new PIXI.Text(`${titlePrefix} x${combo}!`, {
-      fontSize: combo >= 4 ? 30 : 26,
-      fill: combo >= 4 ? 0xfff38a : 0xffffff,
-      fontWeight: '900',
-      stroke: combo >= 4 ? 0xb53814 : 0x1c6b7a,
-      strokeThickness: 6,
-      lineJoin: 'round',
-    });
-    label.anchor.set(0.5);
+    const auraColor = combo >= 5 ? 0xffb830 : combo >= 3 ? 0xff7b29 : 0x2ec4b6;
+    const aura = createSoftWarmAuraSprite(combo >= 4 ? 320 : 270, auraColor, 0.42);
+    aura.scale.y *= 0.56;
+    badge.addChild(aura);
 
-    const padX = 20;
-    const pillW = Math.ceil(label.width) + padX * 2;
-    const pillH = 44;
-    const pill = new PIXI.Graphics();
-    pill.beginFill(combo >= 4 ? 0xff7b29 : 0x2ec4b6, 0.94);
-    pill.lineStyle(3.5, 0xffffff, 0.95);
-    pill.drawRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
-    pill.endFill();
-    badge.addChild(pill, label);
+    const calloutKey =
+      combo >= 5
+        ? 'calloutComboGod'
+        : combo >= 3
+          ? 'calloutComboBurst'
+          : 'calloutComboFresh';
+    const artTex = getStorybookModalV2Tex(calloutKey);
+
+    if (artTex && artTex.width > 16) {
+      const targetW = combo >= 5 ? 218 : combo >= 3 ? 204 : 188;
+      const artSp = new PIXI.Sprite(artTex);
+      artSp.anchor.set(0.5);
+      artSp.scale.set(targetW / artTex.width);
+      artSp.position.set(-42, 0);
+      badge.addChild(artSp);
+
+      const multText = new PIXI.Text(`×${combo}!`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: combo >= 5 ? 48 : combo >= 3 ? 44 : 40,
+        fill: combo >= 5 ? 0xfff08a : combo >= 3 ? 0xffe46b : 0xe4ffff,
+        fontWeight: '900',
+        stroke: combo >= 5 ? 0x5c1f06 : combo >= 3 ? 0x6e200a : 0x144e5a,
+        strokeThickness: 8,
+        lineJoin: 'round',
+        dropShadow: true,
+        dropShadowColor: 0x2b1004,
+        dropShadowAlpha: 0.48,
+        dropShadowBlur: 4,
+        dropShadowDistance: 3,
+      });
+      multText.anchor.set(0, 0.5);
+      multText.resolution = 2;
+      multText.rotation = -0.1;
+      multText.position.set(targetW * 0.5 - 32, -4);
+      badge.addChild(multText);
+    } else {
+      const titlePrefix = combo >= 5 ? '神勺连捞' : combo >= 3 ? '暴爽连击' : '清爽连击';
+      const label = new PIXI.Text(`${titlePrefix} ×${combo}!`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: combo >= 4 ? 38 : 34,
+        fill: combo >= 4 ? 0xfff38a : 0xe8ffff,
+        fontWeight: '900',
+        stroke: combo >= 4 ? 0x6e1f08 : 0x15525e,
+        strokeThickness: 7.5,
+        lineJoin: 'round',
+        dropShadow: true,
+        dropShadowColor: 0x2b1004,
+        dropShadowAlpha: 0.5,
+        dropShadowBlur: 5,
+        dropShadowDistance: 3,
+      });
+      label.anchor.set(0.5);
+      label.resolution = 2;
+      label.rotation = -0.05;
+      badge.addChild(label);
+    }
 
     if (bonusCoins > 0) {
-      const coinText = new PIXI.Text(`连击赏金 +${bonusCoins}币`, {
-        fontSize: 21,
+      const coinText = new PIXI.Text(`连击赏金 +${bonusCoins} 金币`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 22,
         fill: 0xffe869,
         fontWeight: '900',
-        stroke: 0x6e320c,
-        strokeThickness: 5,
+        stroke: 0x5a2308,
+        strokeThickness: 6,
         lineJoin: 'round',
+        dropShadow: true,
+        dropShadowColor: 0x240d03,
+        dropShadowAlpha: 0.45,
+        dropShadowBlur: 4,
+        dropShadowDistance: 2,
       });
       coinText.anchor.set(0.5);
-      coinText.position.set(0, -36);
+      coinText.resolution = 2;
+      coinText.position.set(0, 56);
       badge.addChild(coinText);
     }
 
     root.addChild(badge);
 
-    this.animate(0.95, (t) => {
-      const pop = t < 0.2 ? 0.5 + (t / 0.2) * 0.68 : t < 0.34 ? 1.18 - ((t - 0.2) / 0.14) * 0.18 : 1;
-      const fade = t < 0.68 ? 1 : 1 - (t - 0.68) / 0.32;
+    this.animate(1.05, (t) => {
+      const pop =
+        t < 0.18
+          ? 0.42 + (t / 0.18) * 0.78
+          : t < 0.32
+            ? 1.2 - ((t - 0.18) / 0.14) * 0.2
+            : 1;
+      const fade = t < 0.72 ? 1 : 1 - (t - 0.72) / 0.28;
       badge.scale.set(pop);
-      badge.y = -this.easeOutCubic(t) * 28;
+      badge.y = -this.easeOutCubic(t) * 34;
       badge.alpha = fade;
       this.updateSparks(sparks, Math.min(1, t * 1.25));
     }, () => {

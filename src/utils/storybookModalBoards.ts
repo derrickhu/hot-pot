@@ -11,6 +11,7 @@ import { TextureCache } from '@/utils/TextureCache';
 
 const MODAL_BOARDS_DIR = 'subpackages/gacha_assets/assets/images/daily_activity_v2';
 const GACHA_V2_DIR = 'subpackages/gacha_assets/assets/images/gacha_v2';
+const FX_CALLOUTS_DIR = 'subpackages/gacha_assets/assets/images/fx_callouts';
 
 export const STORYBOOK_MODAL_V2_ASSETS = {
   compactBoard: `${MODAL_BOARDS_DIR}/storybook_board_compact_v2.png`,
@@ -45,6 +46,10 @@ export const STORYBOOK_MODAL_V2_ASSETS = {
   questStrip: `${MODAL_BOARDS_DIR}/daily_quest_strip_v2.png`,
   trophy: `${MODAL_BOARDS_DIR}/modal_trophy_v2.png`,
   recipeJar: `${MODAL_BOARDS_DIR}/modal_recipe_jar_v2.png`,
+  calloutComboFresh: `${FX_CALLOUTS_DIR}/callout_combo_fresh.png`,
+  calloutComboBurst: `${FX_CALLOUTS_DIR}/callout_combo_burst.png`,
+  calloutComboGod: `${FX_CALLOUTS_DIR}/callout_combo_god.png`,
+  calloutFeverSlash: `${FX_CALLOUTS_DIR}/callout_fever_slash.png`,
 } as const;
 
 export type StorybookModalV2Key = keyof typeof STORYBOOK_MODAL_V2_ASSETS;

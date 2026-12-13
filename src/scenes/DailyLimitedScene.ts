@@ -1287,6 +1287,7 @@ export class DailyLimitedScene implements Scene {
     this.refreshCalendarButton();
     this.mountToolButtons();
     this.renderAll();
+    this.playRoundEntranceChoreography();
 
     analytics.track('daily_limited_start', {
       mode: 'daily_limited',
@@ -1306,6 +1307,111 @@ export class DailyLimitedScene implements Scene {
     this.renderLiftCards();
     this.renderBuffer();
     this.updateToolButtons();
+  }
+
+  /** 开局中心向外发牌波浪 + 顶部订单盘/底部道具栏弹跳入场（100% 非阻塞） */
+  private playRoundEntranceChoreography(): void {
+    const cx = Game.logicWidth * 0.5;
+    const cy = Game.logicHeight * 0.45;
+    const cardNodes = [
+      ...this.cardLayer.children,
+      ...this.liftLayer.children,
+    ] as PIXI.Container[];
+
+    const cardItems = cardNodes.map((node) => {
+      const body = (node.children[0] as PIXI.Container | undefined) ?? node;
+      const baseY = body.y;
+      const dist = Math.hypot(node.x - cx, node.y - cy);
+      return { node, body, baseY, delay: 0.03 + Math.min(0.24, dist / 1450), dur: 0.24 };
+    });
+    for (const c of cardItems) {
+      c.node.alpha = 0;
+      c.body.scale.set(0.62);
+      c.body.y = c.baseY - 22;
+    }
+
+    const plateItems = (this.orderPlateLayer.children as PIXI.Container[]).map((node, idx) => ({
+      node,
+      baseY: node.y,
+      delay: 0.01 + idx * 0.04,
+      dur: 0.24,
+    }));
+    for (const p of plateItems) {
+      p.node.alpha = 0;
+      p.node.y = p.baseY - 16;
+    }
+
+    const toolItems = (this.toolLayer.children as PIXI.Container[]).map((node, idx) => ({
+      node,
+      baseY: node.y,
+      delay: 0.12 + idx * 0.05,
+      dur: 0.24,
+    }));
+    for (const t of toolItems) {
+      t.node.alpha = 0;
+      t.node.y = t.baseY + 30;
+    }
+
+    let elapsed = 0;
+    const totalDur = 0.54;
+    const tick = (): void => {
+      if (!this.container.parent || this.container.destroyed) {
+        this.removeTransientTicker(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+
+      for (const c of cardItems) {
+        if (c.node.destroyed || c.body.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - c.delay) / c.dur));
+        if (p <= 0) continue;
+        const ease = 1 - Math.pow(1 - p, 3);
+        const pop = p < 0.72 ? 0.62 + (p / 0.72) * 0.45 : 1.07 - ((p - 0.72) / 0.28) * 0.07;
+        c.node.alpha = Math.min(1, p * 1.9);
+        c.body.scale.set(pop);
+        c.body.y = c.baseY - (1 - ease) * 22;
+      }
+
+      for (const pl of plateItems) {
+        if (pl.node.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - pl.delay) / pl.dur));
+        const ease = 1 - Math.pow(1 - p, 3);
+        pl.node.alpha = p;
+        pl.node.y = pl.baseY - (1 - ease) * 16;
+      }
+
+      for (const t of toolItems) {
+        if (t.node.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - t.delay) / t.dur));
+        const ease = 1 - Math.pow(1 - p, 3);
+        t.node.alpha = p;
+        t.node.y = t.baseY + (1 - ease) * 30;
+      }
+
+      if (elapsed >= totalDur) {
+        for (const c of cardItems) {
+          if (!c.node.destroyed && !c.body.destroyed) {
+            c.node.alpha = 1;
+            c.body.scale.set(1);
+            c.body.y = c.baseY;
+          }
+        }
+        for (const pl of plateItems) {
+          if (!pl.node.destroyed) {
+            pl.node.alpha = 1;
+            pl.node.y = pl.baseY;
+          }
+        }
+        for (const t of toolItems) {
+          if (!t.node.destroyed) {
+            t.node.alpha = 1;
+            t.node.y = t.baseY;
+          }
+        }
+        this.removeTransientTicker(tick);
+      }
+    };
+    this.addTransientTicker(tick);
   }
 
   private refreshGameStateCaches(): void {
@@ -1584,22 +1690,26 @@ export class DailyLimitedScene implements Scene {
     }
     this.frostHintPill.visible = true;
     const needTargets = Math.max(0, 2 - this.collected);
-    const txt = new PIXI.Text(`❄ 微冰特调：消1次三消或再捞${needTargets}颗目标果破冰`, {
-      fontFamily: FONT,
-      fontSize: 15,
-      fill: 0x1e5c82,
+    const txt = new PIXI.Text(`❄ 消 1 次三消或再捞 ${needTargets} 颗目标果破冰`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 18,
+      fill: 0xf2fbff,
       fontWeight: '900',
+      stroke: 0x134a70,
+      strokeThickness: 5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x0b2a42,
+      dropShadowAlpha: 0.45,
+      dropShadowBlur: 4,
+      dropShadowDistance: 2,
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-    const pw = Math.ceil(txt.width + 26);
-    const ph = 26;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0xe5f7ff, 0.96);
-    bg.lineStyle(2, 0x4b99c4, 1);
-    bg.drawRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
-    bg.endFill();
-    this.frostHintPill.addChild(bg, txt);
+    if (txt.width > Game.logicWidth - 48) txt.scale.set((Game.logicWidth - 48) / txt.width);
+    const halo = createSoftWarmAuraSprite(Math.min(Game.logicWidth - 20, Math.ceil(txt.width * 1.18) + 32), 0x103c5c, 0.44);
+    halo.scale.y *= 0.28;
+    this.frostHintPill.addChild(halo, txt);
     this.frostHintPill.position.set(Math.round(Game.logicWidth / 2), this.layout.dividerY);
   }
 
@@ -2098,34 +2208,34 @@ export class DailyLimitedScene implements Scene {
     }
 
     const txt = new PIXI.Text(msg, {
-      fontFamily: FONT,
-      fontSize: 16,
-      fill: 0xfffef8,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: isCritical ? 0xffe48a : 0xfff8dc,
       fontWeight: '900',
-      stroke: isCritical ? 0x7a1c12 : 0x783c0c,
-      strokeThickness: 3,
+      stroke: isCritical ? 0x7d100a : 0x6b2c08,
+      strokeThickness: 5.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x260804,
+      dropShadowAlpha: 0.55,
+      dropShadowBlur: 5,
+      dropShadowDistance: 2,
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-
-    const pw = Math.min(Game.logicWidth - 44, Math.ceil(txt.width + 30));
-    if (txt.width > pw - 22) {
-      txt.scale.set((pw - 22) / txt.width);
+    if (txt.width > Game.logicWidth - 44) {
+      txt.scale.set((Game.logicWidth - 44) / txt.width);
     }
-    const ph = 30;
-    const bg = new PIXI.Graphics();
-    // 在复古红白野餐布上用深绛红/深焙橙 + 奶白外晕双边，确保 100% 醒目不融底
-    bg.beginFill(0x3a140c, 0.30);
-    bg.drawRoundedRect(-pw / 2, -ph / 2 + 3, pw, ph, ph / 2);
-    bg.endFill();
-    bg.beginFill(isCritical ? 0xb81c18 : 0xd97314, 0.98);
-    bg.lineStyle(3, 0xfff7e2, 1);
-    bg.drawRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
-    bg.endFill();
+    const halo = createSoftWarmAuraSprite(
+      Math.min(Game.logicWidth - 20, Math.ceil(txt.width * 1.18) + 34),
+      isCritical ? 0x5c0c06 : 0x3b1606,
+      0.56,
+    );
+    halo.scale.y *= 0.28;
 
-    this.bufferStatusPill.addChild(bg, txt);
+    this.bufferStatusPill.addChild(halo, txt);
     const trayTop = this.layout.troughCenterY - Math.round(this.layout.troughHeight / 2);
-    this.bufferStatusPill.position.set(Math.round(Game.logicWidth / 2), trayTop - 6);
+    this.bufferStatusPill.position.set(Math.round(Game.logicWidth / 2), trayTop - 10);
   }
 
   private createLockedBufferSlot(x: number, y: number, size: number): PIXI.Container {
@@ -2911,20 +3021,26 @@ export class DailyLimitedScene implements Scene {
   }
 
   private spawnFloatingBanner(x: number, y: number, label: string, fill: number, stroke: number): PIXI.Text {
-    const clampedX = Math.max(130, Math.min(Game.logicWidth - 130, x));
+    const clampedX = Math.max(138, Math.min(Game.logicWidth - 138, x));
     const text = new PIXI.Text(label, {
-      fontFamily: FONT,
-      fontSize: 27,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 30,
       fill,
       fontWeight: '900',
       stroke,
-      strokeThickness: 5,
+      strokeThickness: 6.5,
       lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x260d04,
+      dropShadowAlpha: 0.48,
+      dropShadowBlur: 4,
+      dropShadowDistance: 3,
     });
     text.anchor.set(0.5);
+    text.rotation = -0.05;
     text.resolution = 2;
     text.position.set(clampedX, y);
-    text.scale.set(0.8);
+    text.scale.set(0.76);
     this.fxLayer.addChild(text);
 
     const duration = 740;

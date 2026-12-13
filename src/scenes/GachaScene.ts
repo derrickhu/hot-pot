@@ -2792,23 +2792,30 @@ export class GachaScene implements Scene {
     const root = new PIXI.Container();
     const txt = new PIXI.Text(message, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 21,
-      fill: 0xfffaf0,
+      fontSize: 24,
+      fill: 0xfff8dc,
       fontWeight: '900',
+      stroke: 0x451d08,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
       align: 'center',
       wordWrap: true,
-      wordWrapWidth: W - 120,
+      wordWrapWidth: W - 96,
+      dropShadow: true,
+      dropShadowColor: 0x1c0903,
+      dropShadowAlpha: 0.56,
+      dropShadowBlur: 6,
+      dropShadowDistance: 3,
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-    const pw = Math.min(W - 64, Math.ceil(txt.width + 44));
-    const ph = Math.max(48, Math.ceil(txt.height + 20));
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x3a1c0a, 0.92);
-    bg.lineStyle(2.5, 0xf3cc7d, 0.9);
-    bg.drawRoundedRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
-    bg.endFill();
-    root.addChild(bg, txt);
+    const halo = createSoftWarmAuraSprite(
+      Math.min(W - 24, Math.ceil(txt.width * 1.18) + 48),
+      0x200c04,
+      0.56,
+    );
+    halo.scale.y *= 0.36;
+    root.addChild(halo, txt);
     root.position.set(W / 2, Math.round(H * 0.25));
     this.toastLayer.addChild(root);
 

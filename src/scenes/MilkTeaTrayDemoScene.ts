@@ -782,6 +782,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.renderPendingTrays();
     this.renderTools();
     this.renderHud();
+    this.playRoundEntranceChoreography();
     this.showRoundStartBanner(() => {
       this.spawnOrderBagEnterEffect();
       this.tryStartDragTutorial();
@@ -799,6 +800,87 @@ export class MilkTeaTrayDemoScene implements Scene {
       x: this.orderRoot.x + ORDER_BAG_X,
       y: this.orderRoot.y + ORDER_BAG_Y,
     };
+  }
+
+  /** 开局柜台托盘自底端弹跳上桌 + 道具按钮灵动上浮演出（100% 非阻塞，不干扰首秒拖拽） */
+  private playRoundEntranceChoreography(): void {
+    const trayNodes = (this.trayRoot.children as PIXI.Container[]).map((node, idx) => ({
+      node,
+      baseY: node.y,
+      delay: 0.05 + idx * 0.065,
+      dur: 0.28,
+    }));
+    for (const tr of trayNodes) {
+      tr.node.alpha = 0;
+      tr.node.y = tr.baseY + 62;
+    }
+
+    const toolNodes = (this.toolsRoot.children as PIXI.Container[]).map((node, idx) => ({
+      node,
+      baseY: node.y,
+      delay: 0.14 + idx * 0.05,
+      dur: 0.24,
+    }));
+    for (const tl of toolNodes) {
+      tl.node.alpha = 0;
+      tl.node.y = tl.baseY + 28;
+    }
+
+    let elapsed = 0;
+    const totalDur = 0.54;
+    const tick = (): void => {
+      if (!this.container.parent || this.container.destroyed || this.dragState) {
+        for (const tr of trayNodes) {
+          if (!tr.node.destroyed) {
+            tr.node.alpha = 1;
+            tr.node.y = tr.baseY;
+          }
+        }
+        for (const tl of toolNodes) {
+          if (!tl.node.destroyed) {
+            tl.node.alpha = 1;
+            tl.node.y = tl.baseY;
+          }
+        }
+        Game.ticker.remove(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      for (const tr of trayNodes) {
+        if (tr.node.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - tr.delay) / tr.dur));
+        if (p <= 0) continue;
+        // easeOutBack 轻弹上桌
+        const c1 = 1.45;
+        const c3 = c1 + 1;
+        const back = 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+        tr.node.alpha = Math.min(1, p * 1.9);
+        tr.node.y = tr.baseY + (1 - back) * 62;
+      }
+      for (const tl of toolNodes) {
+        if (tl.node.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - tl.delay) / tl.dur));
+        const ease = 1 - Math.pow(1 - p, 3);
+        tl.node.alpha = p;
+        tl.node.y = tl.baseY + (1 - ease) * 28;
+      }
+      if (elapsed >= totalDur) {
+        for (const tr of trayNodes) {
+          if (!tr.node.destroyed) {
+            tr.node.alpha = 1;
+            tr.node.y = tr.baseY;
+          }
+        }
+        for (const tl of toolNodes) {
+          if (!tl.node.destroyed) {
+            tl.node.alpha = 1;
+            tl.node.y = tl.baseY;
+          }
+        }
+        Game.ticker.remove(tick);
+      }
+    };
+    Game.ticker.add(tick);
   }
 
   private createRoundConfig(levelDef: MilkTeaShopLevelDef): MilkTeaRoundConfig {
@@ -1196,30 +1278,31 @@ export class MilkTeaTrayDemoScene implements Scene {
     destroyContainerChildren(this.orderRoot);
     const levelDef = getMilkTeaShopLevelDef(this.currentRound.shopLevel);
 
-    // 左侧轻便本局主题标牌（一目了然看出普通局 / 高峰挑战 / 畅饮狂欢局！）
+    // 左侧轻便本局主题无框标语（零程序椭圆框，直接裸排粗描边绘本小字）
     const themePill = new PIXI.Container();
     themePill.position.set(-246, -78);
     const isFiesta = levelDef.role === 'fiesta';
     const isPeak = levelDef.role === 'peak';
-    const tagBg = new PIXI.Graphics();
-    const tagCol = isFiesta ? 0xe06818 : isPeak ? 0xb83e26 : 0x6c4222;
     const tagTxt = new PIXI.Text(
       isFiesta ? `✦ ${levelDef.themeTitle}` : isPeak ? `✦ ${levelDef.themeTitle}` : levelDef.themeTitle,
       {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 17,
-        fill: 0xfffdf4,
+        fontSize: 19,
+        fill: isFiesta ? 0xffe97a : 0xfff8e6,
         fontWeight: '900',
+        stroke: isFiesta ? 0x803208 : isPeak ? 0x731d10 : 0x4c240c,
+        strokeThickness: 5,
+        lineJoin: 'round',
+        dropShadow: true,
+        dropShadowColor: 0x240c03,
+        dropShadowAlpha: 0.48,
+        dropShadowBlur: 4,
+        dropShadowDistance: 2,
       },
     );
     tagTxt.anchor.set(0.5);
     tagTxt.resolution = 2;
-    const tw = Math.max(114, Math.ceil(tagTxt.width + 26));
-    tagBg.beginFill(tagCol, 0.94);
-    tagBg.lineStyle(2.5, 0xfff3d4, 0.85);
-    tagBg.drawRoundedRect(-tw / 2, -16, tw, 32, 16);
-    tagBg.endFill();
-    themePill.addChild(tagBg, tagTxt);
+    themePill.addChild(tagTxt);
     this.orderRoot.addChild(themePill);
 
     if (!this.orderBagEntering) {
@@ -2815,32 +2898,39 @@ export class MilkTeaTrayDemoScene implements Scene {
     cellIndex: number,
     textStr: string,
     fill = 0xffe85c,
-    stroke = 0x7c3818,
+    stroke = 0x5e2308,
   ): void {
     const pos = this.getBoardCellWorldPos(cellIndex);
+    const clampedX = Math.max(128, Math.min(Game.logicWidth - 128, pos.x));
+    const wrap = new PIXI.Container();
+    wrap.position.set(clampedX, pos.y - 36);
     const label = new PIXI.Text(textStr, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 28,
+      fontSize: 31,
       fill,
       fontWeight: '900',
       stroke,
-      strokeThickness: 6,
+      strokeThickness: 7,
       lineJoin: 'round',
       dropShadow: true,
-      dropShadowBlur: 3,
-      dropShadowDistance: 2,
-      dropShadowColor: 0x4a200a,
+      dropShadowBlur: 4,
+      dropShadowDistance: 3,
+      dropShadowAlpha: 0.5,
+      dropShadowColor: 0x2b1004,
     });
     label.anchor.set(0.5);
+    label.rotation = -0.06;
     label.resolution = 2;
-    label.position.set(pos.x, pos.y - 36);
-    this.overlayRoot.addChild(label);
+    const aura = createSoftWarmAuraSprite(Math.ceil(label.width * 1.25) + 32, fill, 0.32);
+    aura.scale.y *= 0.48;
+    wrap.addChild(aura, label);
+    this.overlayRoot.addChild(wrap);
     this.pulseEffects.push({
-      node: label,
+      node: wrap,
       elapsed: 0,
-      duration: 0.72,
-      baseScale: 0.76,
-      maxScale: 1.16,
+      duration: 0.78,
+      baseScale: 0.72,
+      maxScale: 1.2,
       alphaStart: 1,
     });
   }
@@ -3311,15 +3401,6 @@ export class MilkTeaTrayDemoScene implements Scene {
 
     const root = new PIXI.Container();
     root.eventMode = 'none';
-    const pillW = 396;
-    const pillH = 74;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(isFiesta ? 0xd96316 : isPeak ? 0x9c2e1c : 0x5c3318, 0.94);
-    bg.lineStyle(4, isFiesta ? 0xffe67a : 0xf4cf8e, 1);
-    bg.drawRoundedRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
-    bg.endFill();
-    root.addChild(bg);
-
     const caption = isFiesta
       ? `✦ ${levelDef.themeTitle} · 双倍小费 ✦`
       : isPeak
@@ -3327,17 +3408,29 @@ export class MilkTeaTrayDemoScene implements Scene {
         : `Lv.${levelDef.level} · ${levelDef.themeTitle}`;
     const title = new PIXI.Text(caption, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 28,
-      fill: 0xfff8dc,
+      fontSize: 32,
+      fill: isFiesta ? 0xffe978 : 0xfff8dc,
       fontWeight: '900',
-      stroke: 0x4a200a,
-      strokeThickness: 5,
+      stroke: isPeak ? 0x6b180c : 0x4a200a,
+      strokeThickness: 7.5,
       lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x210c04,
+      dropShadowAlpha: 0.56,
+      dropShadowBlur: 6,
+      dropShadowDistance: 3,
     });
     title.anchor.set(0.5);
     title.resolution = 2;
-    if (title.width > pillW - 36) title.scale.set((pillW - 36) / title.width);
-    root.addChild(title);
+    if (title.width > W - 64) title.scale.set((W - 64) / title.width);
+    // 零程序椭圆框：柔和暖暗光晕托起无框手绘立体标题
+    const aura = createSoftWarmAuraSprite(
+      Math.min(W - 24, Math.ceil(title.width * 1.2) + 48),
+      isFiesta ? 0x803208 : 0x220d05,
+      0.56,
+    );
+    aura.scale.y *= 0.36;
+    root.addChild(aura, title);
 
     root.position.set(W / 2, bannerY);
     root.alpha = 0;

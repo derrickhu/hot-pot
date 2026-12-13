@@ -814,6 +814,7 @@ export class BowlScene implements Scene {
   private lastOrderCompleteAtMs = 0;
   private texturePreloadPromise: Promise<void> | null = null;
   private returningHome = false;
+  private roundEntranceTicker: (() => void) | null = null;
 
   constructor() {
     this.settingsOverlay = new SettingsPauseOverlay(Game.logicWidth, Game.logicHeight, {
@@ -3492,6 +3493,127 @@ export class BowlScene implements Scene {
 
     this.queueMechanicIntrosForLevel();
     this.runNextMechanicIntroOrTutorial();
+    this.playRoundEntranceChoreography();
+  }
+
+  /** 开局分层灵动入场演出：订单气泡左→右弹现 + 鲜果分批扑通落碗激起酸奶涟漪 + 道具栏上弹（100% 非阻塞） */
+  private playRoundEntranceChoreography(): void {
+    if (this.roundEntranceTicker) {
+      Game.ticker.remove(this.roundEntranceTicker);
+      this.roundEntranceTicker = null;
+    }
+
+    const visibleFruits = this.fruits.filter((f) => !f.hiddenReserve && f.phase === 'bowl');
+    const fruitEntries = visibleFruits.map((f, idx) => ({
+      fruit: f,
+      delay: 0.05 + (idx % 12) * 0.022 + Math.floor(idx / 12) * 0.04,
+      dur: 0.28,
+      rippled: false,
+    }));
+    for (const fe of fruitEntries) {
+      fe.fruit.alpha = 0;
+    }
+
+    const bubbleEntries = this.orderViews
+      .filter((v) => v.container.visible)
+      .map((v, idx) => ({
+        node: v.container,
+        baseY: v.container.y,
+        delay: 0.02 + idx * 0.045,
+        dur: 0.24,
+      }));
+    for (const be of bubbleEntries) {
+      be.node.alpha = 0;
+      be.node.y = be.baseY - 18;
+    }
+
+    const toolEntries = this.toolSlots.map((slot, idx) => ({
+      node: slot,
+      baseY: slot.y,
+      delay: 0.1 + idx * 0.055,
+      dur: 0.26,
+    }));
+    for (const te of toolEntries) {
+      te.node.alpha = 0;
+      te.node.y = te.baseY + 34;
+    }
+
+    let elapsed = 0;
+    const maxDur = 0.62;
+    const tick = (): void => {
+      if (!this.container.parent || this.container.destroyed) {
+        Game.ticker.remove(tick);
+        this.roundEntranceTicker = null;
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+
+      for (const be of bubbleEntries) {
+        if (be.node.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - be.delay) / be.dur));
+        const ease = 1 - Math.pow(1 - p, 3);
+        be.node.alpha = p;
+        be.node.y = be.baseY - (1 - ease) * 18;
+      }
+
+      for (const fe of fruitEntries) {
+        if (fe.fruit.destroyed || fe.fruit.phase !== 'bowl' || fe.fruit.picked) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - fe.delay) / fe.dur));
+        if (p <= 0) {
+          fe.fruit.alpha = 0;
+          continue;
+        }
+        fe.fruit.alpha = Math.min(1, p * 1.8);
+        const pop = p < 0.72
+          ? 0.45 + (p / 0.72) * 0.68
+          : 1.13 - ((p - 0.72) / 0.28) * 0.13;
+        fe.fruit.scale.set(fe.fruit.baseBowlScale * pop);
+        if (!fe.rippled && p >= 0.68) {
+          fe.rippled = true;
+          this.liquidFlow.spawnSoftRipple(fe.fruit.x, fe.fruit.y, {
+            startRadius: 16,
+            endRadius: 56,
+            durationSec: 0.52,
+            alpha: 0.28,
+            count: 1,
+            tintHex: this.getLiquidFlowPalette().waveletHex,
+          });
+        }
+      }
+
+      for (const te of toolEntries) {
+        if (te.node.destroyed) continue;
+        const p = Math.max(0, Math.min(1, (elapsed - te.delay) / te.dur));
+        const ease = 1 - Math.pow(1 - p, 3);
+        te.node.alpha = p;
+        te.node.y = te.baseY + (1 - ease) * 34;
+      }
+
+      if (elapsed >= maxDur) {
+        for (const be of bubbleEntries) {
+          if (!be.node.destroyed) {
+            be.node.alpha = 1;
+            be.node.y = be.baseY;
+          }
+        }
+        for (const fe of fruitEntries) {
+          if (!fe.fruit.destroyed && fe.fruit.phase === 'bowl' && !fe.fruit.picked) {
+            fe.fruit.alpha = 1;
+            fe.fruit.scale.set(fe.fruit.baseBowlScale);
+          }
+        }
+        for (const te of toolEntries) {
+          if (!te.node.destroyed) {
+            te.node.alpha = 1;
+            te.node.y = te.baseY;
+          }
+        }
+        Game.ticker.remove(tick);
+        this.roundEntranceTicker = null;
+      }
+    };
+    this.roundEntranceTicker = tick;
+    Game.ticker.add(tick);
   }
 
   /**
@@ -4554,8 +4676,10 @@ export class BowlScene implements Scene {
         this.coinBar.bump();
         this.refreshThirdPlateLockDecorLabel();
       }
-      const bannerX = Math.max(130, Math.min(Game.logicWidth - 130, cx));
-      this.uiVfxLayer.playComboBanner(bannerX, cy - 64, this.orderComboCount, bonusCoins);
+      const bannerX = Math.max(176, Math.min(Game.logicWidth - 176, cx));
+      // 避开上方订单气泡（不再撞脸 x3 气泡），落在果碗上沿视觉焦点区华丽弹出
+      const bannerY = Math.round(this.bowlCenter.y - this.bowlRadiusY * 0.48);
+      this.uiVfxLayer.playComboBanner(bannerX, bannerY, this.orderComboCount, bonusCoins);
     }
 
     Haptics.medium();
@@ -6343,31 +6467,25 @@ export class BowlScene implements Scene {
 
       const bubble = new PIXI.Container();
       const text = new PIXI.Text(labels[idx]!, {
-        fontSize: 20,
-        fill: 0xa64a17,
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 21,
+        fill: 0xfff5b0,
         fontWeight: '900',
-        stroke: 0xfff7d6,
-        strokeThickness: 3,
+        stroke: 0x5c2208,
+        strokeThickness: 5.5,
+        lineJoin: 'round',
+        dropShadow: true,
+        dropShadowColor: 0x240c03,
+        dropShadowAlpha: 0.52,
+        dropShadowBlur: 4,
+        dropShadowDistance: 2,
       });
       text.anchor.set(0.5);
-      const padX = 14;
-      const padY = 8;
-      const bgW = Math.ceil(text.width) + padX * 2;
-      const bgH = Math.ceil(text.height) + padY * 2;
-      const bg = new PIXI.Graphics();
-      bg.lineStyle(2, 0xb55b1e, 1);
-      bg.beginFill(0xfff1c7, 1);
-      bg.drawRoundedRect(-bgW / 2, -bgH / 2, bgW, bgH, 14);
-      bg.endFill();
-      bg.beginFill(0xfff1c7, 1);
-      bg.lineStyle(2, 0xb55b1e, 1);
-      bg.moveTo(-9, bgH / 2);
-      bg.lineTo(9, bgH / 2);
-      bg.lineTo(0, bgH / 2 + 10);
-      bg.lineTo(-9, bgH / 2);
-      bg.endFill();
-      bubble.addChild(bg, text);
-      const bubbleBaseY = -toolButtonDisplayTarget() * 0.52 - bgH / 2 - 4;
+      text.resolution = 2;
+      const textHalo = createSoftWarmAuraSprite(Math.ceil(text.width * 1.35) + 28, 0x260e04, 0.5);
+      textHalo.scale.y *= 0.34;
+      bubble.addChild(textHalo, text);
+      const bubbleBaseY = -toolButtonDisplayTarget() * 0.52 - 18;
       bubble.position.set(0, bubbleBaseY);
       bubble.eventMode = 'none';
       slot.addChild(bubble);

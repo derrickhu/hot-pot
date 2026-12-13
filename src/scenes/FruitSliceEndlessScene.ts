@@ -1734,6 +1734,7 @@ export class FruitSliceEndlessScene implements Scene {
     this.scoreLabel.scale.set(1);
     this.bestScore = getFruitSliceBestScore();
     this.generateOrganicSkyFruits();
+    this.playFruitWallEntranceChoreography();
     this.updateHud();
     if (normalizedInitialScore <= 0) {
       this.startTutorialIfNeeded();
@@ -1818,6 +1819,60 @@ export class FruitSliceEndlessScene implements Scene {
       }
     }
     this.refreshFruitDepth();
+  }
+
+  /** 开局果墙由下而上逐排弹跳落位演出（不改动逻辑坐标，100% 兼容首帧新手引导高亮与秒点） */
+  private playFruitWallEntranceChoreography(): void {
+    if (this.fruits.length === 0) return;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const f of this.fruits) {
+      if (f.y < minY) minY = f.y;
+      if (f.y > maxY) maxY = f.y;
+    }
+    const spanY = Math.max(1, maxY - minY);
+    const items = this.fruits.map((node, i) => {
+      const fromBottomNorm = (maxY - node.y) / spanY;
+      return {
+        node,
+        delay: 0.02 + fromBottomNorm * 0.22 + (i % 4) * 0.012,
+        dur: 0.26,
+      };
+    });
+    for (const it of items) {
+      it.node.alpha = 0;
+      it.node.scale.set(0.35);
+    }
+
+    let elapsed = 0;
+    const totalDur = 0.56;
+    const tick = (): void => {
+      if (!this.container.parent || this.container.destroyed) {
+        this.removeTransientTicker(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      for (const it of items) {
+        if (it.node.destroyed || it.node.state !== 'fixed') continue;
+        const p = Math.max(0, Math.min(1, (elapsed - it.delay) / it.dur));
+        if (p <= 0) continue;
+        it.node.alpha = Math.min(1, p * 2.2);
+        const pop = p < 0.72
+          ? 0.35 + (p / 0.72) * 0.78
+          : 1.13 - ((p - 0.72) / 0.28) * 0.13;
+        it.node.scale.set(pop);
+      }
+      if (elapsed >= totalDur) {
+        for (const it of items) {
+          if (!it.node.destroyed && it.node.state === 'fixed') {
+            it.node.alpha = 1;
+            it.node.scale.set(1);
+          }
+        }
+        this.removeTransientTicker(tick);
+      }
+    };
+    this.addTransientTicker(tick);
   }
 
   private isSkySpotFree(x: number, y: number, radius: number, placed: FruitSliceNode[]): boolean {
@@ -3109,48 +3164,57 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private spawnComboBanner(combo: number, x: number, y: number): void {
-    const colors = [0xff7733, 0xff981a, 0xffca00, 0x2ec4f6, 0xa864ff, 0xff3b9a];
+    const colors = [0xffa630, 0xffd23f, 0xffe95c, 0x6be8ff, 0xd48cff, 0xff6cb4];
     const fillColor = colors[Math.min(colors.length - 1, Math.max(0, combo - 2))]!;
-    const label = new PIXI.Text(combo >= 5 ? `x${combo} 狂切!` : `x${combo} 连切!`, {
+    const safeX = Math.max(128, Math.min(Game.logicWidth - 128, x));
+    const safeY = Math.max(150, Math.min(Game.logicHeight - 240, y));
+    const root = new PIXI.Container();
+    root.position.set(safeX, safeY);
+    root.scale.set(0);
+    this.textEffectLayer.addChild(root);
+
+    const aura = createSoftWarmAuraSprite(combo >= 5 ? 240 : 196, fillColor, 0.34);
+    aura.scale.y *= 0.56;
+    const label = new PIXI.Text(combo >= 5 ? `×${combo} 狂切!` : `×${combo} 连切!`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: combo >= 5 ? 38 : 32,
+      fontSize: combo >= 5 ? 44 : 36,
       fill: fillColor,
       fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 6.5,
+      stroke: 0x4e1906,
+      strokeThickness: 7.5,
       lineJoin: 'round',
       dropShadow: true,
-      dropShadowColor: 0x451806,
-      dropShadowDistance: 3,
-      dropShadowAlpha: 0.45,
+      dropShadowColor: 0x260b02,
+      dropShadowDistance: 4,
+      dropShadowBlur: 4,
+      dropShadowAlpha: 0.52,
       dropShadowAngle: Math.PI * 0.5,
     });
     label.anchor.set(0.5);
-    label.position.set(x, y);
-    label.scale.set(0);
+    label.rotation = -0.09;
     label.resolution = 2;
-    this.textEffectLayer.addChild(label);
+    root.addChild(aura, label);
 
     let elapsed = 0;
-    const total = 1.25;
+    const total = 1.2;
     const tick = (): void => {
-      if (label.destroyed) {
+      if (root.destroyed) {
         this.removeTransientTicker(tick);
         return;
       }
       elapsed += Game.ticker.deltaMS / 1000;
       const p = Math.min(1, elapsed / total);
-      if (p < 0.25) label.scale.set((p / 0.25) * 1.32);
-      else if (p < 0.7) label.scale.set(1.16 + Math.sin(p * Math.PI * 4) * 0.06);
+      if (p < 0.22) root.scale.set((p / 0.22) * 1.28);
+      else if (p < 0.68) root.scale.set(1.1 + Math.sin(p * Math.PI * 4) * 0.05);
       else {
-        const fp = (p - 0.7) / 0.3;
-        label.y = y - fp * 34;
-        label.alpha = 1 - fp;
+        const fp = (p - 0.68) / 0.32;
+        root.y = safeY - fp * 38;
+        root.alpha = 1 - fp;
       }
       if (p >= 1) {
         this.removeTransientTicker(tick);
-        label.parent?.removeChild(label);
-        label.destroy();
+        root.parent?.removeChild(root);
+        root.destroy({ children: true });
       }
     };
     this.addTransientTicker(tick);
@@ -3159,34 +3223,50 @@ export class FruitSliceEndlessScene implements Scene {
   private spawnCenterBanner(text: string): void {
     const root = new PIXI.Container();
     root.position.set(Game.logicWidth / 2, this.layout.cliffOuterTopY - 96);
-    root.scale.set(0.75);
+    root.scale.set(0.72);
     this.textEffectLayer.addChild(root);
 
-    const label = new PIXI.Text(text, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 27,
-      fill: 0xfffef4,
-      fontWeight: '900',
-      stroke: 0x5c260a,
-      strokeThickness: 5,
-      lineJoin: 'round',
-    });
-    label.anchor.set(0.5);
-    label.resolution = 2;
-
-    const w = Math.max(240, Math.min(Game.logicWidth - 64, Math.ceil(label.width) + 64));
-    const h = 56;
-    const bg = createStorybookNineSlice(
-      'titlePlaque',
-      w,
-      h,
-      { left: 48, top: 16, right: 48, bottom: 16 },
-      { fill: 0xd67422, stroke: 0x4b230b, radius: h / 2, strokeWidth: 4 },
-    );
-    root.addChild(bg, label);
+    // 必杀横斩优先使用专属手绘艺术字贴图；其余轻快提示采用无框绘本立体字（零程序椭圆框！）
+    const feverTex = text.includes('必杀') ? getStorybookModalV2Tex('calloutFeverSlash') : null;
+    if (feverTex && feverTex.width > 16) {
+      const aura = createSoftWarmAuraSprite(390, 0xff8b24, 0.48);
+      aura.scale.y *= 0.54;
+      const sp = new PIXI.Sprite(feverTex);
+      sp.anchor.set(0.5);
+      sp.scale.set(316 / feverTex.width);
+      root.addChild(aura, sp);
+    } else {
+      const label = new PIXI.Text(text, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 28,
+        fill: 0xfff8d8,
+        fontWeight: '900',
+        stroke: 0x4c1d08,
+        strokeThickness: 7,
+        lineJoin: 'round',
+        dropShadow: true,
+        dropShadowColor: 0x1d0903,
+        dropShadowAlpha: 0.58,
+        dropShadowBlur: 6,
+        dropShadowDistance: 3,
+      });
+      label.anchor.set(0.5);
+      label.resolution = 2;
+      if (label.width > Game.logicWidth - 52) {
+        label.scale.set((Game.logicWidth - 52) / label.width);
+      }
+      const aura = createSoftWarmAuraSprite(
+        Math.min(Game.logicWidth - 20, Math.ceil(label.width * 1.18) + 48),
+        0x220c04,
+        0.56,
+      );
+      aura.scale.y *= 0.34;
+      root.addChild(aura, label);
+    }
 
     let elapsed = 0;
-    const duration = 1.6;
+    const duration = feverTex ? 1.35 : 1.65;
+    const startY = root.y;
     const tick = (): void => {
       if (root.destroyed) {
         this.removeTransientTicker(tick);
@@ -3194,8 +3274,12 @@ export class FruitSliceEndlessScene implements Scene {
       }
       elapsed += Game.ticker.deltaMS / 1000;
       const p = Math.min(elapsed / duration, 1);
-      root.alpha = p < 0.76 ? 1 : 1 - (p - 0.76) / 0.24;
-      root.scale.set(0.75 + Math.sin(Math.min(1, p * 3.5) * Math.PI * 0.5) * 0.25);
+      const pop = p < 0.18 ? 0.72 + (p / 0.18) * 0.36 : p < 0.3 ? 1.08 - ((p - 0.18) / 0.12) * 0.08 : 1;
+      root.scale.set(pop);
+      root.alpha = p < 0.74 ? 1 : 1 - (p - 0.74) / 0.26;
+      if (p > 0.74) {
+        root.y = startY - ((p - 0.74) / 0.26) * 24;
+      }
       if (p >= 1) {
         this.removeTransientTicker(tick);
         root.parent?.removeChild(root);

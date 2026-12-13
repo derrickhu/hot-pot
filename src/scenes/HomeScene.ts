@@ -43,7 +43,7 @@ import { HomeMilestoneGiftPanel } from '@/gameobjects/HomeMilestoneGiftPanel';
 import { MilestoneGiftRewardOverlay } from '@/gameobjects/MilestoneGiftRewardOverlay';
 import { HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID } from '@/config/homeMilestoneGiftAssets';
 import { showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
-import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
+import { runGameplayTransition } from '@/gameobjects/GameplayTransitionOverlay';
 import { preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
 import { AccountDiagnosticOverlay } from '@/gameobjects/AccountDiagnosticOverlay';
 import { CrossPromoOverlay } from '@/gameobjects/CrossPromoOverlay';
@@ -1857,24 +1857,25 @@ export class HomeScene implements Scene {
     this.enteringBowl = true;
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
-    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    Game.stage.addChild(loadingOverlay.container);
     try {
-      loadingOverlay.setProgress(0.12);
-      await loadingOverlay.loadAssets();
-      loadingOverlay.setProgress(0.42);
-      markBowlProgressStarted();
-      await SceneManager.prepare('bowl');
-      loadingOverlay.setProgress(1);
-      SceneManager.switchTo('bowl');
+      const displayTitle = isMasterTourUnlocked()
+        ? `大师巡回 · 第${getMasterTourStage()}战`
+        : `第 ${getBowlLevelIndex() + 1} 关 · 鲜果上桌`;
+      await runGameplayTransition(
+        'bowl',
+        async () => {
+          markBowlProgressStarted();
+          await SceneManager.prepare('bowl');
+        },
+        () => {
+          SceneManager.switchTo('bowl');
+        },
+        displayTitle,
+      );
     } catch (error) {
       console.error('[HomeScene] enter bowl failed', error);
       this.showHomeToast('加载失败，请重试');
     } finally {
-      if (loadingOverlay.container.parent) {
-        loadingOverlay.container.parent.removeChild(loadingOverlay.container);
-      }
-      loadingOverlay.destroy();
       this.enteringBowl = false;
     }
   }
@@ -1889,28 +1890,25 @@ export class HomeScene implements Scene {
     this.enteringFruitSlice = true;
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
-    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    Game.stage.addChild(loadingOverlay.container);
     try {
-      loadingOverlay.setProgress(0.16);
-      await loadingOverlay.loadAssets();
-      loadingOverlay.setProgress(0.46);
-      await SceneManager.prepare('fruitSlice');
-      loadingOverlay.setProgress(1);
-      analytics.track('gameplay_mode_enter', {
-        mode: 'fruit_slice',
-        source: 'home',
-        best_score: getFruitSliceBestScore(),
-      });
-      SceneManager.switchTo('fruitSlice');
+      await runGameplayTransition(
+        'fruitSlice',
+        async () => {
+          await SceneManager.prepare('fruitSlice');
+        },
+        () => {
+          analytics.track('gameplay_mode_enter', {
+            mode: 'fruit_slice',
+            source: 'home',
+            best_score: getFruitSliceBestScore(),
+          });
+          SceneManager.switchTo('fruitSlice');
+        },
+      );
     } catch (error) {
       console.error('[HomeScene] enter fruit slice failed', error);
       this.showHomeToast('加载失败，请重试');
     } finally {
-      if (loadingOverlay.container.parent) {
-        loadingOverlay.container.parent.removeChild(loadingOverlay.container);
-      }
-      loadingOverlay.destroy();
       this.enteringFruitSlice = false;
     }
   }
@@ -1925,30 +1923,28 @@ export class HomeScene implements Scene {
     this.enteringDailyLimited = true;
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
-    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    Game.stage.addChild(loadingOverlay.container);
     try {
-      loadingOverlay.setProgress(0.16);
-      await loadingOverlay.loadAssets();
-      loadingOverlay.setProgress(0.46);
-      await SceneManager.prepare('dailyLimited');
-      loadingOverlay.setProgress(1);
       const dailyLevel = getDailyLimitedLevelForDate();
-      analytics.track('gameplay_mode_enter', {
-        mode: 'daily_limited',
-        source: 'home',
-        level_id: dailyLevel.dayOfMonth,
-        drink_name: dailyLevel.drinkName,
-      });
-      SceneManager.switchTo('dailyLimited');
+      await runGameplayTransition(
+        'dailyLimited',
+        async () => {
+          await SceneManager.prepare('dailyLimited');
+        },
+        () => {
+          analytics.track('gameplay_mode_enter', {
+            mode: 'daily_limited',
+            source: 'home',
+            level_id: dailyLevel.dayOfMonth,
+            drink_name: dailyLevel.drinkName,
+          });
+          SceneManager.switchTo('dailyLimited');
+        },
+        `今日特调 · ${dailyLevel.drinkName}`,
+      );
     } catch (error) {
       console.error('[HomeScene] enter daily limited failed', error);
       this.showHomeToast('加载失败，请重试');
     } finally {
-      if (loadingOverlay.container.parent) {
-        loadingOverlay.container.parent.removeChild(loadingOverlay.container);
-      }
-      loadingOverlay.destroy();
       this.enteringDailyLimited = false;
     }
   }
@@ -1964,28 +1960,27 @@ export class HomeScene implements Scene {
     this.enteringMilkTeaDemo = true;
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
-    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    Game.stage.addChild(loadingOverlay.container);
     try {
-      loadingOverlay.setProgress(0.22);
-      await loadingOverlay.loadAssets();
-      loadingOverlay.setProgress(0.72);
-      await SceneManager.prepare('milkTeaTrayDemo');
-      loadingOverlay.setProgress(1);
-      analytics.track('gameplay_mode_enter', {
-        mode: 'milk_tea_shop',
-        source: 'home',
-        shop_level: readMilkTeaShopProgress().shopLevel,
-      });
-      SceneManager.switchTo('milkTeaTrayDemo');
+      const shopLv = readMilkTeaShopProgress().shopLevel;
+      await runGameplayTransition(
+        'milkTea',
+        async () => {
+          await SceneManager.prepare('milkTeaTrayDemo');
+        },
+        () => {
+          analytics.track('gameplay_mode_enter', {
+            mode: 'milk_tea_shop',
+            source: 'home',
+            shop_level: shopLv,
+          });
+          SceneManager.switchTo('milkTeaTrayDemo');
+        },
+        `果茶店 Lv.${shopLv} 开张`,
+      );
     } catch (error) {
       console.error('[HomeScene] enter milk tea demo failed', error);
       this.showHomeToast('加载失败，请重试');
     } finally {
-      if (loadingOverlay.container.parent) {
-        loadingOverlay.container.parent.removeChild(loadingOverlay.container);
-      }
-      loadingOverlay.destroy();
       this.enteringMilkTeaDemo = false;
     }
   }
@@ -1995,23 +1990,20 @@ export class HomeScene implements Scene {
     this.enteringGacha = true;
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
-    const loadingOverlay = new LoadingOverlay(Game.logicWidth, Game.logicHeight, Game.safeTop);
-    Game.stage.addChild(loadingOverlay.container);
     try {
-      loadingOverlay.setProgress(0.16);
-      await loadingOverlay.loadAssets();
-      loadingOverlay.setProgress(0.46);
-      await SceneManager.prepare('gacha');
-      loadingOverlay.setProgress(1);
-      SceneManager.switchTo('gacha');
+      await runGameplayTransition(
+        'gacha',
+        async () => {
+          await SceneManager.prepare('gacha');
+        },
+        () => {
+          SceneManager.switchTo('gacha');
+        },
+      );
     } catch (error) {
       console.error('[HomeScene] enter gacha failed', error);
       this.showHomeToast('加载失败，请重试');
     } finally {
-      if (loadingOverlay.container.parent) {
-        loadingOverlay.container.parent.removeChild(loadingOverlay.container);
-      }
-      loadingOverlay.destroy();
       this.enteringGacha = false;
     }
   }
