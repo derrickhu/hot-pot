@@ -1,0 +1,268 @@
+{
+  "subtitle": "版本：V1.0.0",
+  "meta_rows": [
+    ["软件全称", "深圳幸运呱科技有限公司别捞水果小游戏软件"],
+    ["软件简称", "别捞水果"],
+    ["版本号", "V1.0.0"],
+    ["软件分类", "游戏软件 / 微信小游戏软件"],
+    ["开发语言与渲染", "TypeScript、JavaScript；PixiJS 7（WebGL 2D）"],
+    ["后端与数据存储", "腾讯云 CloudBase 云函数 + 本地持久化双轨同步"],
+    ["著作权人", "深圳幸运呱科技有限公司"]
+  ],
+  "blocks": [
+    {"type": "h1", "text": "1 引言"},
+    {"type": "h2", "text": "1.1 软件概述与编写目的"},
+    {"type": "p", "text": "《别捞水果》是一款面向微信小游戏平台的竖屏鲜果主题复合休闲游戏软件（软件全称：深圳幸运呱科技有限公司别捞水果小游戏软件，版本号：V1.0.0）。本软件并非单一关卡消除或孤立切水果工具，而是以「夏日果坊 1-15 星跨玩法荣誉中枢」与「全游外观收集换装」作为统一骨架，将捞水果分拣消除、果茶店托盘网格互换、果切无尽斜坡物理切消、每日限定 31 主题手账四种差异化局内玩法有机耦合，形成「多玩法产出统一金币与星分 -> 驱动果坊星级与果茶店营业分红 -> 抽取并升星跨场景外观藏品 -> 实时反哺全部玩法视觉表现」的原创复合循环。"},
+    {"type": "p", "text": "本《设计说明书》旨在从系统总体架构、跨玩法状态联动模型、四大局内玩法核心算法、彩蛋碎片合成与每日轮换店经济、四维全景图鉴以及云端持久化同步等维度，结合 20 张纯净实机运行截图与真实源代码清单，完整阐述本软件的原创设计与工程实现。"},
+    {"type": "h2", "text": "1.2 运行环境与工程分包规格"},
+    {"type": "table", "caption": "表 1-1 软件运行环境与工程规格", "headers": ["项目", "规格说明"], "rows": [
+      ["运行终端", "支持微信小游戏运行环境的 iOS、Android 及 HarmonyOS 移动终端"],
+      ["画面与适配", "竖屏 9:16，逻辑宽 750px，动态逻辑高度自适应刘海屏与底部安全区"],
+      ["前端技术栈", "TypeScript 5.7、PixiJS 7.3 WebGL 2D 渲染引擎、Vite 6 打包构建"],
+      ["分包按需加载", "主包加 10 个业务分包（bowl_game、bowl_core、bowl_themes、bowl_badges、catalog_assets、daily_limited、daily_recipes、fruit_slice、gacha_assets、milk_tea_demo）"],
+      ["云端服务架构", "腾讯云 CloudBase Node.js 云函数（登录鉴权、存档同步、世界榜单、通关率统计、游戏圈校验）"],
+      ["开放数据域", "独立 openDataContext 子域画布渲染微信好友排行榜"]
+    ], "col_ratios": [0.26, 0.74]},
+    {"type": "h2", "text": "1.3 软件核心差异化原创设计总览"},
+    {"type": "p", "text": "为区别于市面上结构单一的传统休闲消除软件，本软件在玩法联动架构、外观养成系统、局内物理算法与收集体系上构建了六项具备明确代码实现的差异化模块，具体对照见表 1-2。"},
+    {"type": "table", "caption": "表 1-2 核心原创模块与源码文件对照", "headers": ["差异化模块", "核心机制说明", "主要源码文件"], "rows": [
+      ["夏日果坊星级中枢", "实时汇总 4 玩法进度与外观总星级，评定 1-15 星称号并驱动果茶店最高 +40% 营业分红", "src/game/CrossModeSynergy.ts"],
+      ["1-3 星碎片合成与每日轮换店", "19 款跨玩法藏品支持 1-3 星碎片合成、6.5% 整件直出余片无损留存、满星转果徽与日期哈希轮换货架", "src/game/CosmeticCollectionState.ts\nsrc/game/GachaState.ts"],
+      ["8 动物店长解剖锚点跨场景换装", "8 位原创动物店长配置独立头饰坐标与倾角表，在首页、果茶店窗口、结算页与游戏圈全场景同步", "src/config/cosmetics.ts\nsrc/gameobjects/HomeHeroStage.ts"],
+      ["零分配藏品星级视觉光效", "2 星解锁外缘微光星点、3 星解锁流金光环，预绘静态节点复用作零每帧内存分配驱动", "src/gameobjects/CosmeticStarAura.ts"],
+      ["三套独立局内算法引擎", "2D 流体阻尼分拣物理、6 格托盘邻格多波级联互换引擎、双斜坡管道多子步圆球碰撞与净分日上限", "src/game/BowlPhysicsEngine.ts\nsrc/game/MilkTeaShopEngine.ts\nsrc/game/FruitSliceMechanics.ts"],
+      ["四维全景图鉴与 31 主题手账", "水果、徽章、换装、冰饮手账四页签统一归口，每集齐 8 项触发阶梯金币奖励", "src/game/CatalogRewardState.ts\nsrc/game/DailyJournalState.ts"]
+    ], "col_ratios": [0.21, 0.43, 0.36]},
+
+    {"type": "h1", "text": "2 系统总体架构与活态主城交互"},
+    {"type": "h2", "text": "2.1 客户端四层模块化架构"},
+    {"type": "p", "text": "软件客户端采用严格的单向依赖分层架构，将场景表现层、跨玩法经济中枢层、各玩法独立物理与规则引擎层以及底层平台服务层完全解耦，保证 8 个独立场景之间可共享统一的金币钱包、万能道具券、果坊星级与外观穿戴状态。软件整体分层架构见图 2-1。"},
+    {"type": "arch_layers", "caption": "图 2-1 别捞水果客户端四层软件架构图", "layers": [
+      {"title": "表现与场景层（src/scenes, src/gameobjects）", "detail": "LoadingOverlay / HomeScene / BowlScene / MilkTeaTrayDemoScene / FruitSliceEndlessScene / DailyLimitedScene / GachaScene / CatalogScene / LeaderboardScene / HomeHeroStage / CosmeticStarAura", "arrow": "订阅状态快照并触发用户交互事件"},
+      {"title": "跨玩法星级与经济中枢层（src/game）", "detail": "CrossModeSynergy（1-15星与分红） / CosmeticCollectionState（19藏品3星碎片与每日店） / GachaState / UniversalToolTickets / Wallet / CatalogRewardState / DailyActivityState", "arrow": "统一结算产出、扣减通用资源并驱动全局状态"},
+      {"title": "四大局内核心算法引擎层（src/game）", "detail": "BowlPhysicsEngine（2D流体分拣） / MilkTeaShopEngine（托盘网格多波互换） / FruitSliceMechanics + FruitSliceCoinRewards（斜坡碰撞与净分上限） / DailyLimitedLogic + DailyJournalState", "arrow": "读写本地持久化键与上报云端增量快照"},
+      {"title": "基础设施与云端服务层（src/core, cloudfunctions）", "detail": "Game（WebGL生命周期） / SceneManager / PersistService / TextureCache / AudioManager / CloudSyncManager / hotpot-api 云函数 / openDataContext 好友榜子域"}
+    ]},
+    {"type": "h2", "text": "2.2 合规冷启动加载与首屏分包调度"},
+    {"type": "p", "text": "应用冷启动后由入口函数 main（见源程序文档{ref:src/main.ts#main}）依次执行渲染上下文初始化、合规启动加载页挂载、云端权威存档同步与八大场景注册。启动首屏完整展示软件名称「别捞水果」、CADPA 8+ 适龄提示图标、动态资源加载进度条、48 字《健康游戏忠告》及著作权人信息。为缩短首屏等待时间，主城仅预加载轻量化 gacha_assets 与 catalog_assets 分包，6MB 级的主玩法素材包延后至玩家进入对应关卡时按需加载。启动加载首屏与进入后的活态夏日果坊主城实机界面见图 2-2 与图 2-3。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "00_loading.jpg", "caption": "图 2-2 客户端启动加载界面（含适龄标、动态进度条与健康游戏忠告）"},
+      {"file": "01_home_hero.jpg", "caption": "图 2-3 活态夏日果坊主城（3星缩脖夜师傅、3星樱花冰晶碗与四玩法入口）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/main.ts",
+      "symbol": "main",
+      "max_lines": 28,
+      "title": "代码清单 2-1：客户端冷启动初始化、云端存档门控与八大场景注册（main.ts）"
+    },
+    {"type": "h2", "text": "2.3 活态主城多动物店长互动与每日福利体系"},
+    {"type": "p", "text": "主城中央由 HomeHeroStage 构成双层活态展示舞台：木窗台内实时渲染玩家当前委派营业的动物店长（支持呆呆卡皮巴拉、大嘴鹈鹕、大眼呆呆蛙、歪脖长颈鹿、方脸藏狐、缩脖夜师傅、呆呆六角恐龙、爆炸头羊驼共 8 位角色）与所佩戴的 4 款帽饰，点击店长触发物理弹跳动画及基于「是否佩戴帽饰」差异化切换的专属对白气泡；吧台前景实时渲染玩家当前装备的瓷碗碗沿、果汤汤底以及 6 颗随波形轻晃的手绘鲜果。右侧福利入口整合七日签到与跨四大玩法的每日目标任务，统一发放金币、星光果徽与全游万能道具券。店长切换互动与每日福利看板实机画面见图 2-4 与图 2-5。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "02_home_alpaca_chat.jpg", "caption": "图 2-4 主城动物店长换装与点击气泡互动（3星爆炸头羊驼与柠檬草帽）"},
+      {"file": "03_home_welfare.jpg", "caption": "图 2-5 每日福利看板（七日签到与跨玩法每日目标联动奖励）"}
+    ]},
+
+    {"type": "h1", "text": "3 原创核心机制：夏日果坊星级中枢与跨玩法联动"},
+    {"type": "h2", "text": "3.1 五维星分汇聚模型与 1-15 星动态称号"},
+    {"type": "p", "text": "为打破多个休闲玩法彼此割裂的通病，本软件在 CrossModeSynergy 模块中构建了全游统一的「夏日果坊星级」荣誉与收益中枢（见源程序文档{ref:src/game/CrossModeSynergy.ts#getFruitShopStarSummary}）。玩家在任意玩法中的成长积累都会被量化为确定性星分，汇总后按 15 档递增阈值（0 至 312 分）评定 1 星至 15 星果坊等级，解锁「见习果摊」至「至尊鲜果王国」共 15 级动态称号，并按星级线性提升果茶店营业分红比例（1 星 0%，15 星封顶 +40%）。星分构成规则见表 3-1。"},
+    {"type": "table", "caption": "表 3-1 夏日果坊星级五维星分汇总与联动公式", "headers": ["数据来源模块", "统计维度", "星分计算公式", "星分上限与跨玩法作用"], "rows": [
+      ["捞水果主关卡", "已解锁鲜果图鉴种数", "floor(鲜果数 / 3)", "最高约 30 分；推动总星级与果茶店菜单分红"],
+      ["每日限定手账", "已收集限定冰饮配方数", "配方数 × 2", "最高 62 分；将每日挑战转化为长期经营收益"],
+      ["果切无尽挑战", "历史单局最高分", "min(30, floor(最高分 / 1000) × 2)", "最高 30 分；激励无尽冲分反哺主城荣誉"],
+      ["果茶店经营", "当前果茶店等级", "max(0, 店铺等级 - 1) × 4", "最高 44 分；店铺成长与星级形成正循环"],
+      ["彩蛋外观藏品", "藏品拥有件数与总星级", "拥有件数 × 5 + 藏品总星级 × 3", "最高 168+ 分；赋予收集与升星明确中枢定位"]
+    ], "col_ratios": [0.18, 0.22, 0.28, 0.32]},
+    {
+      "type": "code",
+      "file": "src/game/CrossModeSynergy.ts",
+      "symbol": "getFruitShopStarSummary",
+      "max_lines": 34,
+      "title": "代码清单 3-1：夏日果坊 1-15 星五维星分汇总与分红比例计算（CrossModeSynergy.ts）"
+    },
+    {"type": "h2", "text": "3.2 跨玩法分红反哺与全游万能道具券体系"},
+    {"type": "p", "text": "果茶店每次营业结算时调用 getMilkTeaShopMenuSynergy（见源程序文档{ref:src/game/CrossModeSynergy.ts#getMilkTeaShopMenuSynergy}），将果坊总星级、已解锁鲜果数、限定配方数与外观皮肤数共同折算为额外营业分红金币，并在主城果茶店入口按钮及结算界面明示当前分红比例。同时，本软件摒弃各玩法独立囤积零散道具的繁琐设计，通过 UniversalToolTickets 模块（见源程序文档{ref:src/game/UniversalToolTickets.ts#consumeUniversalToolTicket}）统一管理全游通用的「万能道具券」：玩家在捞水果、果茶店、果切无尽、每日限定四个玩法中点击下方任意辅助道具时，均优先核销通用万能道具券，无券时再引导观看激励视频，既统一了心智又规范了道具流转。"},
+    {
+      "type": "code",
+      "file": "src/game/CrossModeSynergy.ts",
+      "symbol": "getMilkTeaShopMenuSynergy",
+      "max_lines": 26,
+      "title": "代码清单 3-2：基于全游星级与图鉴进度的果茶店营业分红联动（CrossModeSynergy.ts）"
+    },
+    {
+      "type": "code",
+      "file": "src/game/UniversalToolTickets.ts",
+      "symbol": "consumeUniversalToolTicket",
+      "max_lines": 22,
+      "title": "代码清单 3-3：全游四大玩法统一的万能道具券扣减与状态持久化（UniversalToolTickets.ts）"
+    },
+
+    {"type": "h1", "text": "4 四大差异化鲜果玩法核心设计与算法实现"},
+    {"type": "h2", "text": "4.1 玩法一：捞水果 2D 流体阻尼分拣与大师巡回赛"},
+    {"type": "p", "text": "「捞水果」为主线闯关玩法，内含 40 个循序渐进的主题关卡及通关后开放的无限词缀「大师巡回赛」。玩家从圆形果汤大碗中点选与顶部订单盘匹配的鲜果凑齐 3 个交付，误捞或非当前目标鲜果落入 5 格暂存碟，暂存碟满时判定失败并可选择复活。关卡逐步引入「冻果」（入暂存碟倒计时融化，完成订单加速破冰）、「隐藏遮挡」及三层水深层次（深层浸没果、半浸中层果、表层鲜亮果），并实时应用玩家穿戴的典藏碗沿、果汤贴图及 2-3 星碗沿星光特效。"},
+    {"type": "p", "text": "局内碗中水果的浮沉与相互挤推由自研的 BowlPhysicsEngine 驱动（见源程序文档{ref:src/game/BowlPhysicsEngine.ts#stepBowlFluidRigidPhysics}）：引擎在圆形碗壁软边界内执行多迭代球体分离、针对长条形水果（如香蕉、甘蔗段）的轴向微调防穿插，以及液面阻力阻尼与打乱工具触发的径向流体搅动冲量。捞水果实机对局与过关结算画面见图 4-1 与图 4-2。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "04_bowl_gameplay.jpg", "caption": "图 4-1 捞水果 2D 流体大碗对局（穿戴典藏樱花碗沿、蜜桃汤底与冻果机制）"},
+      {"file": "05_bowl_clear.jpg", "caption": "图 4-2 捞水果通关结算界面（当前营业店长缩脖夜师傅祝贺与连胜赏金）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/BowlPhysicsEngine.ts",
+      "symbol": "stepBowlFluidRigidPhysics",
+      "max_lines": 25,
+      "title": "代码清单 4-1：捞水果大碗 2D 流体阻尼与边界碰撞步进算法（BowlPhysicsEngine.ts）"
+    },
+    {"type": "h2", "text": "4.2 玩法二：果茶店托盘网格邻格连锁互换与营业分红"},
+    {"type": "p", "text": "「果茶店」是将空间规划与跨玩法经营深度结合的策略模式。棋盘由动态障碍格、金币解锁格与视频解锁格组成，玩家将底部待选的 6 格木质饮品托盘拖放至空位，触发 MilkTeaShopEngine 的核心连锁算法：首先由 buildPrimarySwapMoves（见源程序文档{ref:src/game/MilkTeaShopEngine.ts#buildPrimarySwapMoves}）扫描新落盘四邻格托盘，按同款饮品聚集度与完成出餐优先级计算最优单向或双向饮品交换路径；随后由 buildCascadeMergeWave（见源程序文档{ref:src/game/MilkTeaShopEngine.ts#buildCascadeMergeWave}）持续执行多波级联吸附合并，任意托盘集齐 6 杯同款饮品即自动打包交付顶部顾客订单袋。"},
+    {"type": "p", "text": "在视觉与数值双维度上，果茶店均与主城保持实时联动：开放式木窗后方直接复用玩家在主城委派的动物店长与所戴帽饰（如图 4-3 中的呆呆六角恐龙佩戴鎏金皇冠）；每局结算时叠加 CrossModeSynergy 计算的跨玩法口碑分红，并累积店铺经验解锁新招牌饮品（见图 4-4）。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "06_milktea_gameplay.jpg", "caption": "图 4-3 果茶店托盘网格对局（木窗同步首页动物店长与帽饰、6格木盘与订单栏）"},
+      {"file": "07_milktea_clear.jpg", "caption": "图 4-4 果茶店店铺升级与跨玩法口碑分红结算（含口碑分红金币明细）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/MilkTeaShopEngine.ts",
+      "symbol": "buildPrimarySwapMoves",
+      "max_lines": 26,
+      "title": "代码清单 4-2：果茶店新落托盘与四邻格饮品最优交换规划算法（MilkTeaShopEngine.ts）"
+    },
+    {
+      "type": "code",
+      "file": "src/game/MilkTeaShopEngine.ts",
+      "symbol": "buildCascadeMergeWave",
+      "max_lines": 26,
+      "title": "代码清单 4-3：果茶店多波级联聚集吸附与满盘打包判定（MilkTeaShopEngine.ts）"
+    },
+    {"type": "h2", "text": "4.3 玩法三：果切无尽双斜坡滑轨物理碰撞与净分金币上限"},
+    {"type": "p", "text": "「果切无尽」采用自研厨房双斜坡滑轨与下方竖直缓冲管道布局。玩家点击上方鲜果阵中底部未受阻挡的鲜果，使其沿斜坡重力滚动跌入中央管道；当管道内相邻两颗同款鲜果直接接触时，触发瞬时斩切消除、连击倍率累积及穿戴刀光的双 Pass 亮底特效（2 星刀光星芒增亮、3 星刀光追加对称流金星辉）；管道底部内置可解锁扩展槽位以应对高压堆积。"},
+    {"type": "p", "text": "为保证滚落与卡槽手感真实可控，FruitSliceMechanics 模块实现了多子步圆球刚体步进器 stepCircleFruitPhysics（见源程序文档{ref:src/game/FruitSliceMechanics.ts#stepCircleFruitPhysics}），精细求解斜坡法向反弹、肩部开口限流与球间弹性分离。同时为防止无尽模式刷分破坏全游经济平衡，FruitSliceCoinRewards 模块采用净分分档与每日 80 金币硬上限结算机制（见源程序文档{ref:src/game/FruitSliceCoinRewards.ts#settleFruitSliceCoinReward}）。果切实机与战绩金币入账界面见图 4-5 与图 4-6。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "08_fruitslice_gameplay.jpg", "caption": "图 4-5 果切无尽模式（厨房双斜坡滑道、中央缓冲管道与解锁槽位）"},
+      {"file": "09_fruitslice_settle.jpg", "caption": "图 4-6 果切无尽战绩结算（净分制金币入账与每日上限管控）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/FruitSliceMechanics.ts",
+      "symbol": "stepCircleFruitPhysics",
+      "max_lines": 28,
+      "title": "代码清单 4-4：果切双斜坡管道多子步圆球重力与碰撞步进器（FruitSliceMechanics.ts）"
+    },
+    {
+      "type": "code",
+      "file": "src/game/FruitSliceCoinRewards.ts",
+      "symbol": "settleFruitSliceCoinReward",
+      "max_lines": 30,
+      "title": "代码清单 4-5：果切净分分档与每日金币池上限防通胀结算（FruitSliceCoinRewards.ts）"
+    },
+    {"type": "h2", "text": "4.4 玩法四：每日限定 31 主题特调配方与月度手账日历"},
+    {"type": "p", "text": "「每日限定」按公历日期轮换 31 道原创夏日冷饮主题（如蓝莓桑葚茶、菠萝冰、青柠百香果等）。局内由上半区多层叠牌解锁栈、中区明牌矩阵、两个带星标的目标水果收集盘及底部 7 格木质暂存槽组成：带星标的目标鲜果点击直接飞入对应果盘，其余鲜果进入暂存槽凑齐 3 张同款自动消除以腾出空间并翻开压牌。"},
+    {"type": "p", "text": "首通当日限定关卡后，DailyJournalState 模块（见源程序文档{ref:src/game/DailyJournalState.ts#recordDailyThemeClear}）在月度日历手账上点亮对应日期印章，解锁专属特调配方收录进全景图鉴并直接增加夏日果坊星分（+2 分/道），支持月度 3/7/15/25 天阶梯礼盒领取与历史漏签日补签挑战。实机盘面与月度手账日历见图 4-7 与图 4-8。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "10_daily_limited_gameplay.jpg", "caption": "图 4-7 每日限定挑战盘面（蓝莓桑葚茶主题、多层压牌栈与双目标果盘）"},
+      {"file": "11_daily_journal.jpg", "caption": "图 4-8 12 月特调手账日历（月度阶梯进度、打卡记录与配方查阅）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/DailyJournalState.ts",
+      "symbol": "recordDailyThemeClear",
+      "max_lines": 26,
+      "title": "代码清单 4-6：每日限定主题通关手账打点与月度记录持久化（DailyJournalState.ts）"
+    },
+
+    {"type": "h1", "text": "5 鲜果彩蛋机、碎片合成升星与每日轮换碎片店"},
+    {"type": "h2", "text": "5.1 彩蛋保底、紫变金反转与十连同出余片留存"},
+    {"type": "p", "text": "「鲜果彩蛋机」是全游四大玩法金币产出的核心收集出口（单抽 60 金币，十连 540 金币享受九折且必出至少 1 颗 SSR 传说金蛋）。彩蛋池涵盖 19 款跨玩法真实生效藏品（7 位原创搞笑动物店长、4 款跨场景头饰、4 款捞水果典藏碗沿与汤底、4 款手绘果切炫彩刀光），以碎片收集为主轴、同时保留 6.5% 整件直出惊喜，并设计了 SSR 金蛋「紫变金」反转开蛋演出。"},
+    {"type": "p", "text": "为彻底解决传统抽卡中「先攒碎片后抽到整件浪费进度」的体验缺陷，本软件在 GachaState.pullGachaTen（见源程序文档{ref:src/game/GachaState.ts#pullGachaTen}）与 CosmeticCollectionState.grantCosmeticFromGacha（见源程序文档{ref:src/game/CosmeticCollectionState.ts#grantCosmeticFromGacha}）中实现了无损留存与同批次校准：若玩家原有碎片或同一次十连先出碎片后直出整件，整件直接解锁 1 星且所有原有碎片 100% 保留滚入 2 星进度，同时十连展示界面会自动刷新前序碎片卡的目标门槛并在整件卡下方明示「余 N 片留升星」。彩蛋机主界面与十连同出实景见图 5-1 与图 5-2。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "12_gacha_machine.jpg", "caption": "图 5-1 鲜果彩蛋机主界面（顶部果坊星级中枢、四位新店长展台与十连保底）"},
+      {"file": "13_gacha_ten_pull.jpg", "caption": "图 5-2 十连大丰收展示（整件皇冠丝带含余片留升星、碎片签与万能券混出）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/GachaState.ts",
+      "symbol": "pullGachaTen",
+      "max_lines": 26,
+      "title": "代码清单 5-1：十连保底结算与同批次先碎后整目标门槛自动校准（GachaState.ts）"
+    },
+    {"type": "h2", "text": "5.2 1-3 星碎片合成升星与满星溢出自动折算"},
+    {"type": "p", "text": "全部 19 款扭蛋藏品采用统一的 1 星解锁、2 星微光特效、3 星流金典藏三阶成长结构，具体碎片门槛与溢出保护规则见表 5-1。玩家在兑换亭手动触发 synthesizeOrUpgradeCosmetic（见源程序文档{ref:src/game/CosmeticCollectionState.ts#synthesizeOrUpgradeCosmetic}）完成合成或升星；一旦升至 3 星满星，升星瞬间余留碎片及后续再次抽出的同款碎片或整件均自动折算为「星光果徽」，彻底消除后期抽重废件问题。"},
+    {"type": "table", "caption": "表 5-1 藏品 1-3 星碎片门槛、重复整件与满星溢出折算规则", "headers": ["藏品品阶", "1星解锁 / 2星 / 3星门槛", "1-2星抽重整件折算", "满3星溢出碎片折算", "满3星抽重整件折算"], "rows": [
+      ["典藏 SR（紫蛋）", "10 片 / 15 片 / 25 片", "自动折算 +6 碎片", "每片自动转 +3 果徽", "自动折算 +18 果徽"],
+      ["传说 SSR（金蛋）", "20 片 / 25 片 / 40 片", "自动折算 +12 碎片", "每片自动转 +5 果徽", "自动折算 +45 果徽"]
+    ], "col_ratios": [0.18, 0.24, 0.19, 0.19, 0.20]},
+    {
+      "type": "code",
+      "file": "src/game/CosmeticCollectionState.ts",
+      "symbol": "grantCosmeticFromGacha",
+      "max_lines": 28,
+      "title": "代码清单 5-2：整件直出解锁、原有碎片无损保留与满星转果徽处理（CosmeticCollectionState.ts）"
+    },
+    {
+      "type": "code",
+      "file": "src/game/CosmeticCollectionState.ts",
+      "symbol": "synthesizeOrUpgradeCosmetic",
+      "max_lines": 28,
+      "title": "代码清单 5-3：手动合成解锁、1-3 星升阶及满星零头碎片折算（CosmeticCollectionState.ts）"
+    },
+    {"type": "h2", "text": "5.3 每日轮换碎片店与零开销藏品星光特效"},
+    {"type": "p", "text": "「藏品兑换亭」首页为「今日特惠」每日轮换碎片店，由 pickRotatingCosmeticIds（见源程序文档{ref:src/game/CosmeticCollectionState.ts#pickRotatingCosmeticIds}）基于当日日期与刷新次数哈希确定性选出 2 款 SR 与 2 款 SSR 限购碎片包，并优先过滤已满 3 星的藏品，保证货架精准服务于玩家尚未集满的目标；顶部同时提供每日限购 1 张的「50 果徽换万能道具券」及每日限 2 次的激励视频换一批刷新入口。兑换亭各分类页签超过 4 件藏品（如 7 位动物店长）时自动启用带遮罩的纵向拖拽滚动与滚动条。实机画面见图 5-3 与图 5-4。"},
+    {"type": "p", "text": "为在不增加数值膨胀、不影响中低端机帧率的前提下赋予 2 星与 3 星直观的视觉区分，软件自主编写了超轻量级 CosmeticStarAura 组件（见源程序文档{ref:src/gameobjects/CosmeticStarAura.ts#configure}）：1 星及以下直接隐藏零开销；2 星与 3 星仅在配置时静态预绘 3 至 5 枚四角星芒与一层柔光圈，逐帧仅更新透明度、缩放与微幅正弦位移，实现零每帧对象分配、零 WebGL Filter 开销，在首页、果茶店与捞水果大碗实时生效。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "14_gacha_daily_shop.jpg", "caption": "图 5-3 藏品兑换亭今日特惠（每日轮换碎片货架、果徽限购券与广告刷新）"},
+      {"file": "15_gacha_shopkeepers.jpg", "caption": "图 5-4 藏品兑换亭店长页签（7位动物店长滚动货架、1-3星进度与满星流金提示）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/CosmeticCollectionState.ts",
+      "symbol": "pickRotatingCosmeticIds",
+      "max_lines": 26,
+      "title": "代码清单 5-4：每日轮换碎片店确定性选品与满 3 星自动过滤算法（CosmeticCollectionState.ts）"
+    },
+    {
+      "type": "code",
+      "file": "src/gameobjects/CosmeticStarAura.ts",
+      "symbol": "configure",
+      "max_lines": 34,
+      "title": "代码清单 5-5：零每帧分配的 2 星微光与 3 星流金藏品星光组件（CosmeticStarAura.ts）"
+    },
+
+    {"type": "h1", "text": "6 四维全景图鉴、多维排行榜与云端持久化架构"},
+    {"type": "h2", "text": "6.1 四维全景图鉴收集与 8 项阶梯金币奖励"},
+    {"type": "p", "text": "「全景图鉴」将四大玩法的全部收集要素归口至「水果图鉴」「徽章图鉴」「果坊换装」「冰饮制作」四个页签：支持 75 种以上多姿态鲜果收集、40 枚关卡主题徽章、全套 8 位动物店长 / 4 款帽饰 / 4 款手绘刀光 / 典藏碗沿与汤底的一键试穿换装（已拥有扭蛋藏品右上角同步展示金星等级），以及 31 道每日限定特调冰饮配方查阅。CatalogRewardState 模块（见源程序文档{ref:src/game/CatalogRewardState.ts#claimNextCatalogMilestone}）汇总全图鉴收集总数，每集齐 8 项即可领取阶梯金币奖励，持续为彩蛋机输送金币。图鉴实机画面见图 6-1 与图 6-2。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "16_catalog_fruits.jpg", "caption": "图 6-1 全景图鉴水果页签（75+手绘鲜果收集进度与每8项阶梯金币奖励）"},
+      {"file": "17_catalog_wardrobe.jpg", "caption": "图 6-2 全景图鉴果坊换装页签（8位店长、4款帽饰、4款刀光与金星标展示）"}
+    ]},
+    {
+      "type": "code",
+      "file": "src/game/CatalogRewardState.ts",
+      "symbol": "claimNextCatalogMilestone",
+      "max_lines": 26,
+      "title": "代码清单 6-1：四维全景图鉴收集总数核算与阶梯金币领取（CatalogRewardState.ts）"
+    },
+    {"type": "h2", "text": "6.2 双模式排行榜、系统设置与按需隐私合规"},
+    {"type": "p", "text": "排行榜模块支持「捞水果进度榜（含大师巡回赛阶段）」与「果切挑战最高分榜」双模式切换，并提供云端「世界榜」与基于微信开放数据域（openDataContext）绘制的「好友榜」双维度视图。软件严格遵循隐私按需授权原则：冷启动时不主动弹出隐私协议或用户信息授权框，仅当玩家主动进入排行榜、游戏圈或点击头像授权时按需触发微信官方隐私接口。设置界面集中管理账号 ID 复制、背景音乐、游戏音效、触感震动、隐私保护与好友分享开关，界面简洁无调试入口。实机画面见图 6-3 与图 6-4。"},
+    {"type": "image_pair", "max_h": 88, "items": [
+      {"file": "18_leaderboard.jpg", "caption": "图 6-3 多玩法排行榜界面（捞水果/果切双榜与世界/好友视图切换）"},
+      {"file": "19_settings.jpg", "caption": "图 6-4 系统设置弹窗（账号ID、音乐音效震动开关与隐私保护入口）"}
+    ]},
+    {"type": "h2", "text": "6.3 本地双轨持久化与 CloudBase 云函数接口"},
+    {"type": "p", "text": "客户端以 PersistService 封装微信本地存储读写，并通过 CloudSyncManager 在冷启动、关键结算及切后台（onHide）节点执行云端增量同步与时间戳冲突合并，确保更换设备或重装后关卡进度、19 款藏品星级与碎片、果坊星级、图鉴手账与金币余额不丢失。云端基于腾讯云 CloudBase Node.js 云函数 hotpot-api 提供统一 REST 路由分发（见源程序文档{ref:cloudfunctions/hotpot-api/index.js#exports.main}），完整接口定义见表 6-1。"},
+    {"type": "table", "caption": "表 6-1 CloudBase 云函数 hotpot-api 接口路由一览", "headers": ["HTTP 路由", "处理模块", "核心业务职责"], "rows": [
+      ["POST /login", "lib/auth.js", "校验微信登录凭证并签发用户会话令牌"],
+      ["POST /save/pull", "lib/save.js", "冷启动拉取云端权威存档快照与版本时间戳"],
+      ["POST /save/push", "lib/save.js", "增量合并推送全游本地存档键值至云端数据库"],
+      ["POST /rank/submit", "lib/rank.js", "按捞水果进度与果切最高分双榜校验并写入成绩"],
+      ["POST /rank/list", "lib/rank.js", "分页查询世界榜 Top 记录与当前玩家自身排名"],
+      ["POST /level/pass-rates", "lib/level-pass-rates.js", "聚合统计关卡启动与通关率供难度监控"],
+      ["POST /game-club/decrypt", "lib/game-club.js", "校验微信游戏圈加密发帖数据并发放活动金币"]
+    ], "col_ratios": [0.24, 0.24, 0.52]},
+    {
+      "type": "code",
+      "file": "cloudfunctions/hotpot-api/index.js",
+      "symbol": "exports.main",
+      "max_lines": 32,
+      "title": "代码清单 6-2：CloudBase 云函数统一路由分发与异常封装（cloudfunctions/hotpot-api/index.js）"
+    }
+  ]
+}

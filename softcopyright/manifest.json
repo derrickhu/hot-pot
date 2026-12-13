@@ -1,0 +1,103 @@
+{
+  "project_root": "..",
+  "output_dir": ".",
+  "pics_dir": "./pics",
+  "software_full_name": "深圳幸运呱科技有限公司别捞水果小游戏软件",
+  "software_short_name": "别捞水果",
+  "software_version": "V1.0.0",
+  "applicant_name": "深圳幸运呱科技有限公司",
+  "source": {
+    "include_roots": ["src", "cloudfunctions/hotpot-api", "openDataContext"],
+    "extensions": [".ts", ".js"],
+    "front_priority": [
+      "src/main.ts",
+      "src/game/CrossModeSynergy.ts",
+      "src/game/CatalogRewardState.ts",
+      "src/game/UniversalToolTickets.ts",
+      "src/game/GachaState.ts",
+      "src/game/CosmeticCollectionState.ts"
+    ],
+    "tail_priority": [
+      "src/game/DailyJournalState.ts",
+      "src/game/BowlPhysicsEngine.ts",
+      "src/game/MilkTeaShopEngine.ts",
+      "src/game/FruitSliceMechanics.ts",
+      "src/game/FruitSliceCoinRewards.ts",
+      "src/gameobjects/CosmeticStarAura.ts",
+      "cloudfunctions/hotpot-api/index.js"
+    ],
+    "exclude_files": [
+      "GmToolsOverlay.ts",
+      "PublishHub.ts",
+      "pixiUnsafeEvalPatch.ts"
+    ],
+    "exclude_globs": [
+      "**/node_modules/**",
+      "**/analytics-ingest/**",
+      "**/__tests__/**",
+      "**/*.test.ts"
+    ],
+    "exclude_method_names": [
+      "showGmPanel",
+      "openGmPanel",
+      "buildGmButton",
+      "handleGmPass"
+    ],
+    "drop_line_substrings": [
+      "PublishHub.syncRemoteManageConfig",
+      "PublishHub.isGmAllowed",
+      "PublishHub.initLifecycle",
+      "from '@/core/PublishHub'",
+      "GM测试",
+      "GM通关",
+      "调试工坊"
+    ],
+    "term_replacements": [],
+    "strip_comments": true,
+    "lines_per_page": 52,
+    "front_pages": 30,
+    "back_pages": 30,
+    "header_suffix": " 源程序"
+  },
+  "doc": {
+    "doc_type": "设计说明书",
+    "doc_spec_path": "./doc_spec.json"
+  },
+  "registration": {
+    "category": "游戏软件 / 小游戏软件",
+    "platform": "微信小游戏（TypeScript + PixiJS 7 自研客户端）",
+    "languages": "TypeScript、JavaScript",
+    "engine": "PixiJS 7.3（2D WebGL 渲染）+ Vite 打包 + 微信小游戏适配层",
+    "screen_spec": "竖屏 9:16（逻辑宽 750px，动态高度自适应全面屏及安全区）",
+    "backend": "腾讯云 CloudBase 云函数（Node.js）",
+    "storage": "本地持久化存储 + CloudBase 云端存档双向同步",
+    "tech_tags": "游戏软件、小程序",
+    "purpose": "开发一款以夏日果坊星级中枢联动四种鲜果休闲玩法与全游外观收集体系的竖屏微信小游戏软件。",
+    "domain": "数字娱乐、休闲益智游戏、移动互联网",
+    "main_functions": "本软件是一款以夏日果坊经营与星级成长为核心主线的竖屏多玩法联动休闲小游戏，由客户端主程序与云端数据服务组成。其核心差异化功能在于通过统一的果坊1至15星荣誉中枢与跨玩法藏品收集体系，将四种独立交互玩法有机串联为完整成长闭环。第一，夏日果坊星级中枢模块实时汇总捞水果鲜果收集、每日限定31道特调配方、果切无尽最高分、果茶店店铺等级及彩蛋藏品星级五大维度星分，动态计算15级果坊称号并反向提供果茶店最高40%的营业金币分红加成。第二，四大差异化鲜果玩法模块：捞水果关卡采用2D流体阻尼分拣与三层水深层次、冻果融化机制及40关加无限词缀大师巡回赛；果茶店模块支持在棋盘放置6格饮品托盘并触发四邻格同款饮品自动吸附互换与多波级联出餐，且窗口实时复用首页营业动物店长；果切无尽模块通过多子步圆球碰撞引擎实现双斜坡管道滑落与碰触切消，并内置净分制每日80金币上限防止数值膨胀；每日限定模块按月历轮换31道冷饮主题关卡并联动月度手账日历与补签系统。第三，鲜果彩蛋与碎片升星体系提供19款跨玩法外观藏品（含7位原创搞笑动物店长、4款解剖锚点帽饰、4款碗沿汤底与4款炫彩刀光），支持1至3星碎片合成升星、2星微光与3星流金轻量特效、十连保底与整件直出余片无损留存、满星溢出自动转星光果徽，以及基于日期哈希自动屏蔽满星项的每日轮换碎片店。第四，四维全景图鉴与云端同步模块整合水果图鉴、关卡徽章、果坊换装与冰饮手账四页签阶梯奖励，并支持全游通用万能道具券、双模式世界及好友排行榜、隐私按需授权与云端存档同步。",
+    "tech_features": "采用TypeScript与PixiJS自主封装十子包按需加载架构、2D流体阻尼与斜坡物理步进引擎、零每帧分配藏品星级粒子组件，结合CloudBase云函数实现跨端存档同步与多维榜单。",
+    "summary": "《别捞水果》是一款面向微信小游戏平台的竖屏复合鲜果休闲软件。与单一消除或单玩法切水果软件不同，本软件原创设计了夏日果坊1至15星跨玩法星级荣誉中枢、全游统一金币与万能道具券流转、19款跨玩法外观的1至3星碎片合成升星与每日轮换碎片店，以及8位原创动物店长跨场景解剖锚点换装体系。局内集成2D流体阻尼捞水果、托盘网格邻格连锁互换果茶店、双斜坡管道物理切消果切无尽及31主题每日限定手账四大玩法，配套四维全景图鉴、双模式排行榜与CloudBase云端同步，形成结构完整、特征鲜明的原创休闲游戏系统。",
+    "content_scale": [
+      "- 跨玩法联动中枢：1★~15★ 果坊星级称号体系 + 最高 +40% 果茶店营业分红联动",
+      "- 四大差异化局内玩法：捞水果（40 关 + 无限大师巡回赛）、果茶店（多级托盘邻格互换）、果切无尽（双斜坡管道物理 + 防通胀日上限）、每日限定（31 主题配方 + 月度手账）",
+      "- 原创外观与升星体系：8 位原创动物店长 + 4 款跨场景帽饰 + 4 款炫彩刀光 + 多款碗沿汤底（19 款扭蛋藏品 1★~3★ 碎片合成与每日轮换碎片店）",
+      "- 四维全景图鉴：75+ 鲜果多姿态图鉴 + 40 枚关卡徽章 + 果坊换装衣橱 + 31 道冰饮手账",
+      "- 微信小游戏工程规模：10 个独立按需懒加载分包 + CloudBase 存档/榜单/通关率/游戏圈云端接口"
+    ]
+  },
+  "audit": {
+    "min_screenshots": 18,
+    "min_code_blocks": 10,
+    "require_loading_shot": true,
+    "forbidden_terms": [
+      "羊了个羊",
+      "消个水果",
+      "xiao_chu",
+      "xiaochu",
+      "调试工坊",
+      "GM测试",
+      "GM通关",
+      "后门"
+    ]
+  }
+}
