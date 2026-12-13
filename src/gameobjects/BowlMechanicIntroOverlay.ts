@@ -1,18 +1,16 @@
 import * as PIXI from 'pixi.js';
-
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
-
-/**
- * bowl_common_modal_panel.png 九宫格边距（约 1328×646），避免整图非等比拉伸导致圆角/边框/角标水果变形。
- * 若换图后边角仍略糊，可微调四边像素。
- */
-const COMMON_MODAL_PANEL_NINE_SLICE = {
-  left: 200,
-  top: 110,
-  right: 200,
-  bottom: 110,
-} as const;
+import {
+  createFullBleedDim,
+  createStorybookCtaPill,
+  createStorybookRibbonBadge,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import { TextureCache } from '@/utils/TextureCache';
 
 export const BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY = 'bowl_common_modal_panel';
 export const BOWL_COMMON_MODAL_BUTTON_TEXTURE_KEY = 'bowl_common_modal_button';
@@ -20,42 +18,78 @@ export const BOWL_COMMON_MODAL_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_common_mo
 export const BOWL_COMMON_MODAL_BUTTON_ASSET = `${BOWL_IMAGES_ROOT}/bowl_common_modal_button.png`;
 
 export interface BowlMechanicIntroContent {
-  /** 顶部标题，例如「新机制：冰块」 */
+  /** 顶部标题，例如「新机制：冰块」「新机制：冻果」 */
   title: string;
-  /** 主体文本（自动换行） */
+  /** 主体文本（自动换行，内置冰块/冻果会自动升级为精简双胶囊亮点卡片） */
   body: string;
   /** 中央展示图：自定义 Container；由调用方组装（可叠水果贴图 + 冰/冻视觉） */
   iconBuilder: () => PIXI.Container;
-  /** 底部按钮文案，默认「我知道了」 */
+  /** 底部按钮文案，默认「开始体验 ▸」 */
   buttonLabel?: string;
 }
 
+interface SparkleBurstNode {
+  gfx: PIXI.Graphics;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  rotSpeed: number;
+}
+
+interface OrbitSparkle {
+  gfx: PIXI.Graphics;
+  radius: number;
+  angle: number;
+  speed: number;
+  phase: number;
+}
+
+function backOutEase(t: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  const x = Math.max(0, Math.min(1, t));
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function drawFourPointStar(g: PIXI.Graphics, rOuter: number, rInner: number): void {
+  const pts: number[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const r = i % 2 === 0 ? rOuter : rInner;
+    const a = (i * Math.PI) / 4 - Math.PI / 2;
+    pts.push(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.drawPolygon(pts);
+}
+
 /**
- * 首次解锁特殊机制（冰块、冻果等）时弹出的说明面板：
- * 半透明蒙层 + 圆角面板 + 标题 / 图 / 文字 / 确认按钮。
- *
- * 使用流程：
- *   const overlay = new BowlMechanicIntroOverlay(W, H);
- *   container.addChild(overlay);
- *   overlay.show(content, () => { ... });   // 用户点确认后回调
+ * 旗舰版「解锁新机制 · 冰爽惊喜发现」弹窗：
+ * - 彻底废弃旧版厚重棕框，启用全新手绘冰蓝晴空水晶金边绘本发现卡（bowl_common_modal_panel.png）；
+ * - 背后旋转清透冰金圣芒 + 4 角菱星惊喜爆发粒子 + 中央悬浮冰晶聚焦展台（图标轻盈浮空 + 环绕闪烁星屑 + NEW 徽章）；
+ * - 将冗长文字拆炼为 2 枚高对比清爽玩法胶囊（如「暂存碟 10 秒融化」「完成订单加速破冰」），一眼秒懂且充满新鲜感！
  */
 export class BowlMechanicIntroOverlay extends PIXI.Container {
-  private readonly dim = new PIXI.Graphics();
-  private readonly panel = new PIXI.Container();
-  private readonly panelSliceHost = new PIXI.Container();
-  private panelNineSlice: PIXI.NineSlicePlane | null = null;
-  private readonly panelBg = new PIXI.Graphics();
-  private readonly titleText: PIXI.Text;
-  private readonly bodyText: PIXI.Text;
-  private readonly iconHost = new PIXI.Container();
-  private readonly confirmBtn = new PIXI.Container();
-  private readonly confirmSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private readonly confirmBg = new PIXI.Graphics();
-  private readonly confirmLabel: PIXI.Text;
-
   private widthLogic: number;
   private heightLogic: number;
+
+  private readonly dim: PIXI.Graphics;
+  private readonly raysRoot = new PIXI.Container();
+  private readonly stageRoot = new PIXI.Container();
+  private readonly boardSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly boardFallback = new PIXI.Graphics();
+  private readonly contentLayer = new PIXI.Container();
+  private readonly burstLayer = new PIXI.Container();
+
+  private boardTex: PIXI.Texture | null = null;
+  private heroIconWrap: PIXI.Container | null = null;
+  private heroIconBaseY = 0;
+  private readonly orbitSparkles: OrbitSparkle[] = [];
+  private readonly burstParticles: SparkleBurstNode[] = [];
+
   private confirmHandler: (() => void) | null = null;
+  private activeContent: BowlMechanicIntroContent | null = null;
+  private elapsed = 0;
+  private tickerAttached = false;
 
   constructor(width: number, height: number) {
     super();
@@ -64,218 +98,557 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     this.eventMode = 'static';
     this.visible = false;
 
-    this.dim.eventMode = 'static';
-    this.dim.cursor = 'default';
-    this.dim.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-    });
+    this.dim = createFullBleedDim(0.64, 0x0e1d2b, () => {});
     this.addChild(this.dim);
 
-    this.panel.eventMode = 'static';
-    this.panel.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-    });
-    this.panelSliceHost.eventMode = 'none';
-    this.panelSliceHost.visible = false;
-    this.panel.addChild(this.panelSliceHost, this.panelBg);
+    this.raysRoot.eventMode = 'none';
+    this.burstLayer.eventMode = 'none';
+    this.stageRoot.eventMode = 'static';
+    this.stageRoot.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
+    this.boardSprite.anchor.set(0.5);
+    this.boardSprite.eventMode = 'none';
 
-    this.titleText = new PIXI.Text('', {
-      fontSize: 36,
-      fill: 0xfff7d6,
-      fontWeight: '900',
-      stroke: 0x6a3210,
-      strokeThickness: 5,
-      align: 'center',
-    });
-    this.titleText.anchor.set(0.5, 0);
-    this.panel.addChild(this.titleText);
+    this.stageRoot.addChild(this.boardFallback, this.boardSprite, this.contentLayer);
+    this.addChild(this.raysRoot, this.stageRoot, this.burstLayer);
 
-    this.iconHost.eventMode = 'none';
-    this.panel.addChild(this.iconHost);
-
-    this.bodyText = new PIXI.Text('', {
-      fontSize: 26,
-      fill: 0xffffff,
-      fontWeight: '600',
-      stroke: 0x3a200c,
-      strokeThickness: 3,
-      align: 'center',
-      wordWrap: true,
-      wordWrapWidth: Math.max(120, Math.min(width * 0.92, 720) - 92),
-      lineHeight: 36,
-    });
-    this.bodyText.anchor.set(0.5, 0);
-    this.panel.addChild(this.bodyText);
-
-    this.confirmLabel = new PIXI.Text('我知道了', {
-      fontSize: 30,
-      fill: 0xffffff,
-      fontWeight: '900',
-      stroke: 0x6a3210,
-      strokeThickness: 4,
-    });
-    this.confirmLabel.anchor.set(0.5);
-
-    this.confirmSprite.anchor.set(0.5);
-    this.confirmSprite.eventMode = 'none';
-    this.confirmSprite.visible = false;
-    this.confirmBtn.addChild(this.confirmSprite, this.confirmBg);
-    this.confirmBtn.addChild(this.confirmLabel);
-    this.confirmBtn.eventMode = 'static';
-    this.confirmBtn.cursor = 'pointer';
-    this.confirmBtn.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      const h = this.confirmHandler;
-      this.hide();
-      h?.();
-    });
-    this.panel.addChild(this.confirmBtn);
-
-    this.addChild(this.panel);
+    void preloadStorybookModalBoardsV2();
   }
 
-  setSkinTextures(panelTexture?: PIXI.Texture | null, buttonTexture?: PIXI.Texture | null): void {
-    if (panelTexture) {
-      if (!this.panelNineSlice || this.panelNineSlice.texture !== panelTexture) {
-        this.panelNineSlice?.destroy();
-        this.panelNineSlice = null;
-        this.panelSliceHost.removeChildren();
-        const slice = new PIXI.NineSlicePlane(
-          panelTexture,
-          COMMON_MODAL_PANEL_NINE_SLICE.left,
-          COMMON_MODAL_PANEL_NINE_SLICE.top,
-          COMMON_MODAL_PANEL_NINE_SLICE.right,
-          COMMON_MODAL_PANEL_NINE_SLICE.bottom,
-        );
-        slice.eventMode = 'none';
-        this.panelNineSlice = slice;
-        this.panelSliceHost.addChild(slice);
-      }
-      this.panelSliceHost.visible = true;
-    } else {
-      this.panelSliceHost.visible = false;
-      this.panelNineSlice?.destroy();
-      this.panelNineSlice = null;
-      this.panelSliceHost.removeChildren();
+  setSkinTextures(panelTexture?: PIXI.Texture | null, _buttonTexture?: PIXI.Texture | null): void {
+    if (panelTexture && panelTexture !== PIXI.Texture.EMPTY && panelTexture.width > 4) {
+      this.boardTex = panelTexture;
     }
-    if (buttonTexture) {
-      this.confirmSprite.texture = buttonTexture;
-      this.confirmSprite.visible = true;
+    if (this.visible && this.activeContent) {
+      this.rebuildVisuals(this.activeContent, true);
     }
   }
 
   resize(width: number, height: number): void {
     this.widthLogic = width;
     this.heightLogic = height;
-    const panelWMax = Math.min(width * 0.92, 720);
-    this.bodyText.style.wordWrapWidth = Math.max(120, panelWMax - 92);
+    if (this.visible && this.activeContent) {
+      this.rebuildVisuals(this.activeContent, true);
+    }
   }
 
   show(content: BowlMechanicIntroContent, onConfirm: () => void): void {
+    this.activeContent = content;
     this.confirmHandler = onConfirm;
-
-    this.titleText.text = content.title;
-    this.bodyText.text = content.body;
-    this.confirmLabel.text = content.buttonLabel ?? '我知道了';
-
-    this.iconHost.removeChildren();
-    const icon = content.iconBuilder();
-    this.iconHost.addChild(icon);
-
-    this.redraw();
+    this.elapsed = 0;
     this.visible = true;
+    this.rebuildVisuals(content, false);
+    this.spawnDiscoverySparkleBurst();
+    this.attachTicker();
+    void this.ensureAssetsReady(content);
   }
 
   hide(): void {
     this.visible = false;
-    this.iconHost.removeChildren();
+    this.activeContent = null;
     this.confirmHandler = null;
+    this.detachTicker();
+    this.clearBurstParticles();
   }
 
-  private redraw(): void {
+  fastForwardEntrance(sec = 0.72): void {
+    const steps = Math.max(1, Math.round(sec / (1 / 60)));
+    for (let i = 0; i < steps; i += 1) {
+      this.stepAnimation(1 / 60);
+    }
+  }
+
+  private async ensureAssetsReady(content: BowlMechanicIntroContent): Promise<void> {
+    const needModal = !getStorybookModalV2Tex('ctaBlue') || !getStorybookModalV2Tex('stageRaysGold');
+    const needBoard = !this.boardTex && !TextureCache.get(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY);
+    if (!needModal && !needBoard) return;
+
+    await preloadStorybookModalBoardsV2().catch(() => {});
+    if (needBoard) {
+      await TextureCache.load(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY, BOWL_COMMON_MODAL_PANEL_ASSET).catch(() => {});
+    }
+    if (this.visible && this.activeContent === content && !this.destroyed) {
+      this.rebuildVisuals(content, true);
+    }
+  }
+
+  private rebuildVisuals(content: BowlMechanicIntroContent, skipResetAnim: boolean): void {
+    this.clearChildren(this.raysRoot);
+    this.clearChildren(this.contentLayer);
+    this.orbitSparkles.length = 0;
+    this.heroIconWrap = null;
+
     const W = this.widthLogic;
     const H = this.heightLogic;
+    const isCompact = H < 1420;
 
-    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
-    this.dim.clear();
-    this.dim.beginFill(0x1a1510, 0.62);
-    this.dim.drawRect(-bleedX, 0, W + bleedX * 2, H);
-    this.dim.endFill();
+    // 1. 严格 1:1 等比展示冰蓝晴空水晶绘本发现卡（660×879），零拉伸变形！
+    const tex = this.boardTex ?? TextureCache.get(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY);
+    const natW = tex && tex.width > 4 ? tex.width : 660;
+    const natH = tex && tex.height > 4 ? tex.height : 879;
+    const maxH = isCompact ? Math.round(H * 0.62) : Math.round(H * 0.54);
+    const maxW = Math.round(W * 0.84);
+    const sc = Math.min(maxW / natW, maxH / natH);
+    const panelW = Math.round(natW * sc);
+    const panelH = Math.round(natH * sc);
 
-    /** 主面板最大宽度（逻辑像素）；略放大以免说明贴边或被 nine slice 内侧装饰裁切 */
-    const panelW = Math.min(W * 0.92, 720);
-    /** 正文距面板左右内边距（双侧）；描边会外扩，留白略大 */
-    const bodySideInset = 46;
-    const titleH = 52;
-    const titleGap = 18;
-    const iconH = 132;
-    const iconGap = 20;
-    const bodyMetrics = this.bodyText.style;
-    bodyMetrics.wordWrapWidth = Math.max(120, panelW - bodySideInset * 2);
-    const bodyTextHeight = this.bodyText.height;
-    const bodyGap = 36;
-    const btnH = 76;
-    const padTop = 44;
-    const padBottom = 52;
-    const panelH = padTop + titleH + titleGap + iconH + iconGap + bodyTextHeight + bodyGap + btnH + padBottom;
-
-    if (
-      this.panelSliceHost.visible &&
-      this.panelNineSlice &&
-      this.panelNineSlice.texture.width > 0 &&
-      this.panelNineSlice.texture.height > 0
-    ) {
-      this.panelBg.visible = false;
-      const ns = this.panelNineSlice;
-      ns.position.set(-panelW / 2, -panelH / 2);
-      ns.width = panelW;
-      ns.height = panelH;
+    const cx = Math.round(W / 2);
+    const cy = Math.round(H * 0.50);
+    this.stageRoot.position.set(cx, cy);
+    if (!skipResetAnim) {
+      this.stageRoot.scale.set(0.74);
+      this.stageRoot.alpha = 0;
     } else {
-      this.panelBg.visible = true;
-      this.panelBg.clear();
-      this.panelBg.lineStyle(4, 0xffe89d, 0.95);
-      this.panelBg.beginFill(0x6a3a18, 0.96);
-      this.panelBg.drawRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 26);
-      this.panelBg.endFill();
-      this.panelBg.lineStyle(2, 0xffe89d, 0.45);
-      this.panelBg.drawRoundedRect(-panelW / 2 + 10, -panelH / 2 + 10, panelW - 20, panelH - 20, 20);
-      this.panelBg.lineStyle(0);
+      this.stageRoot.scale.set(1);
+      this.stageRoot.alpha = 1;
     }
 
-    let cursorY = -panelH / 2 + padTop;
-    this.titleText.position.set(0, cursorY);
-    cursorY += titleH + titleGap;
-
-    this.iconHost.position.set(0, cursorY + iconH / 2);
-    cursorY += iconH + iconGap;
-
-    this.bodyText.position.set(0, cursorY);
-    cursorY += bodyTextHeight + bodyGap;
-
-    const btnW = Math.min(panelW * 0.6, 320);
-    if (this.confirmSprite.visible && this.confirmSprite.texture.width > 0 && this.confirmSprite.texture.height > 0) {
-      this.confirmBg.visible = false;
-      this.confirmSprite.width = btnW;
-      this.confirmSprite.height = btnH;
-    } else {
-      this.confirmBg.visible = true;
-      this.confirmBg.clear();
-      this.confirmBg.lineStyle(3, 0x6a3210, 0.6);
-      this.confirmBg.beginFill(0xffb24c, 1);
-      this.confirmBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 22);
-      this.confirmBg.endFill();
-      this.confirmBg.beginFill(0xffd58a, 0.55);
-      this.confirmBg.drawRoundedRect(-btnW / 2 + 6, -btnH / 2 + 6, btnW - 12, btnH * 0.42, 18);
-      this.confirmBg.endFill();
-      this.confirmBg.lineStyle(0);
+    // 2. 背后旋转清透冰金惊喜圣芒
+    this.raysRoot.position.set(cx, cy - Math.round(panelH * 0.14));
+    const raysTex = getStorybookModalV2Tex('stageRaysGold');
+    if (raysTex) {
+      const sp = new PIXI.Sprite(raysTex);
+      sp.anchor.set(0.5);
+      sp.scale.set((panelW * 1.62) / Math.max(raysTex.width, raysTex.height));
+      sp.blendMode = PIXI.BLEND_MODES.ADD;
+      sp.tint = 0xa8f2ff;
+      sp.alpha = 0.48;
+      this.raysRoot.addChild(sp);
     }
-    this.confirmBtn.position.set(0, cursorY + btnH / 2);
+    const glow = createSoftWarmAuraSprite(Math.round(panelW * 0.96), 0x8de8ff, 0.5);
+    this.raysRoot.addChild(glow);
 
-    this.panel.position.set(W / 2, H / 2);
+    this.boardFallback.clear();
+    if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 4) {
+      this.boardSprite.texture = tex;
+      this.boardSprite.width = panelW;
+      this.boardSprite.height = panelH;
+      this.boardSprite.visible = true;
+      this.boardFallback.visible = false;
+    } else {
+      this.boardSprite.visible = false;
+      this.boardFallback.visible = true;
+      this.boardFallback.beginFill(0xf4fcff, 0.98);
+      this.boardFallback.lineStyle(8, 0x62c5e6, 1);
+      this.boardFallback.drawRoundedRect(-panelW / 2, -panelH / 2, panelW, panelH, 30);
+      this.boardFallback.endFill();
+    }
+
+    // 3. 顶部惊喜丝带「✦ 发现新机制 ✦」 + 大号水润机制名称（如「冻果」「冰块」）
+    const rawName = content.title.replace(/^新机制[：:]\s*/, '').trim() || content.title;
+    const isFrozen = rawName.includes('冻果');
+    const isIce = rawName.includes('冰块');
+
+    const ribbon = createStorybookRibbonBadge('✦ 发现新机制 ✦', Math.min(panelW * 0.56, 268), 44, 19);
+    ribbon.position.set(0, Math.round(-panelH * 0.355));
+    this.contentLayer.addChild(ribbon);
+
+    const nameTitle = new PIXI.Text(rawName, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: isCompact ? 38 : 44,
+      fill: 0x1c75a8,
+      fontWeight: '900',
+      stroke: 0xffffff,
+      strokeThickness: 7,
+      lineJoin: 'round',
+      letterSpacing: 4,
+      dropShadow: true,
+      dropShadowColor: 0x68c4ea,
+      dropShadowAlpha: 0.45,
+      dropShadowDistance: 3,
+      dropShadowBlur: 2,
+    });
+    nameTitle.anchor.set(0.5);
+    nameTitle.resolution = 2;
+    nameTitle.position.set(0, Math.round(-panelH * 0.255));
+    this.contentLayer.addChild(nameTitle);
+
+    // 4. 中央悬浮冰晶聚光展台（冰蓝魔法光环 + 悬浮展示图 + 环绕闪烁四角星 + NEW 徽章）
+    const stageY = Math.round(-panelH * 0.045);
+    const stageR = isCompact ? 76 : 86;
+    const spotlight = new PIXI.Container();
+    spotlight.position.set(0, stageY);
+
+    const innerAura = createSoftWarmAuraSprite(Math.round(stageR * 3.0), 0x8ceeff, 0.52);
+    spotlight.addChild(innerAura);
+
+    const ring = new PIXI.Graphics();
+    ring.beginFill(0xdcf7ff, 0.72);
+    ring.lineStyle(3.5, 0x63c8eb, 0.95);
+    ring.drawCircle(0, 0, stageR);
+    ring.endFill();
+    ring.lineStyle(2, 0xffffff, 0.9);
+    ring.drawCircle(0, 0, stageR - 7);
+    spotlight.addChild(ring);
+
+    // 6 颗环绕冰晶四角星屑
+    for (let i = 0; i < 6; i += 1) {
+      const sp = new PIXI.Graphics();
+      sp.beginFill(i % 2 === 0 ? 0xffffff : 0xffe46b, 0.96);
+      drawFourPointStar(sp, i % 2 === 0 ? 9 : 7, i % 2 === 0 ? 3 : 2.5);
+      sp.endFill();
+      spotlight.addChild(sp);
+      this.orbitSparkles.push({
+        gfx: sp,
+        radius: stageR + 12 + (i % 2) * 8,
+        angle: (i * Math.PI * 2) / 6,
+        speed: 0.55 + (i % 3) * 0.14,
+        phase: i * 1.1,
+      });
+    }
+
+    // 悬浮的主角机制图标
+    const iconWrap = new PIXI.Container();
+    const builtIcon = content.iconBuilder();
+    const targetScale = isCompact ? 0.96 : 1.08;
+    builtIcon.scale.set(targetScale);
+    iconWrap.addChild(builtIcon);
+    this.heroIconBaseY = 0;
+    this.heroIconWrap = iconWrap;
+    spotlight.addChild(iconWrap);
+
+    // 右上角手绘 NEW 徽章
+    const newBadgeTex = getStorybookModalV2Tex('badgeNew');
+    if (newBadgeTex) {
+      const nbWrap = new PIXI.Container();
+      const nb = new PIXI.Sprite(newBadgeTex);
+      nb.anchor.set(0.5);
+      nb.scale.set(66 / Math.max(newBadgeTex.width, newBadgeTex.height));
+      const newTxt = new PIXI.Text('NEW', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 13.5,
+        fill: 0xfffef4,
+        fontWeight: '900',
+        stroke: 0x992312,
+        strokeThickness: 3.5,
+      });
+      newTxt.anchor.set(0.5);
+      newTxt.resolution = 2;
+      newTxt.position.set(0, -1);
+      nbWrap.addChild(nb, newTxt);
+      nbWrap.position.set(Math.round(stageR * 0.72), -Math.round(stageR * 0.76));
+      spotlight.addChild(nbWrap);
+    }
+    this.contentLayer.addChild(spotlight);
+
+    // 5. 精简高可读玩法要点区（零大段枯燥文字，2 枚清爽手绘色块胶囊 1 秒读懂！）
+    const innerW = Math.round(panelW * 0.76);
+    const rulesY = Math.round(panelH * 0.178);
+    if (isFrozen) {
+      this.mountDualRuleChips(
+        innerW,
+        rulesY,
+        '冻住的鲜果需要放进暂存碟解冻',
+        { icon: 'frost', text: '10秒自动融化', bg: 0xdff5ff, border: 0x4fb4de, fill: 0x16628c },
+        { icon: 'bolt', text: '完成订单加速破冰', bg: 0xfff1d2, border: 0xe69f34, fill: 0x9c4a0d },
+      );
+    } else if (isIce) {
+      this.mountDualRuleChips(
+        innerW,
+        rulesY,
+        '晶莹冰块会占住暂存空位，注意绕开哦',
+        { icon: 'cube', text: '不可交付订单', bg: 0xdff5ff, border: 0x4fb4de, fill: 0x16628c },
+        { icon: 'warn', text: '勿误入暂存碟', bg: 0xffe8df, border: 0xe57554, fill: 0xa63218 },
+      );
+    } else {
+      const bodyTxt = new PIXI.Text(content.body, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: isCompact ? 19 : 21,
+        fill: 0x4a3828,
+        fontWeight: '800',
+        align: 'center',
+        wordWrap: true,
+        wordWrapWidth: innerW - 16,
+        lineHeight: 30,
+      });
+      bodyTxt.anchor.set(0.5);
+      bodyTxt.resolution = 2;
+      bodyTxt.position.set(0, rulesY);
+      this.contentLayer.addChild(bodyTxt);
+    }
+
+    // 6. 底部明快立体手绘按钮（「太棒了，开捞！▸」）
+    const btnLabel = content.buttonLabel && content.buttonLabel !== '我知道了'
+      ? content.buttonLabel
+      : '太棒了，开始体验 ▸';
+    const btnW = Math.min(innerW - 22, 316);
+    const btnH = isCompact ? 64 : 70;
+    const confirmBtn = this.buildSkyBlueCta(btnLabel, btnW, btnH, () => {
+      AudioManager.playButtonSound();
+      const h = this.confirmHandler;
+      this.hide();
+      h?.();
+    });
+    confirmBtn.position.set(0, Math.round(panelH * 0.342));
+    this.contentLayer.addChild(confirmBtn);
+  }
+
+  private drawChipMiniIcon(kind: 'frost' | 'bolt' | 'cube' | 'warn'): PIXI.Graphics {
+    const g = new PIXI.Graphics();
+    if (kind === 'frost') {
+      // 清晰六角冰晶雪花
+      g.lineStyle(2.2, 0x1d8bc4, 1);
+      for (let i = 0; i < 3; i += 1) {
+        const a = (i * Math.PI) / 3;
+        g.moveTo(Math.cos(a) * -8, Math.sin(a) * -8);
+        g.lineTo(Math.cos(a) * 8, Math.sin(a) * 8);
+      }
+      g.lineStyle(0);
+      g.beginFill(0x52c4f2, 1);
+      g.drawCircle(0, 0, 3.2);
+      g.endFill();
+      g.beginFill(0xffffff, 0.95);
+      g.drawCircle(0, 0, 1.4);
+      g.endFill();
+    } else if (kind === 'bolt') {
+      // 明亮暖金闪电
+      g.beginFill(0xffbe2e, 1);
+      g.lineStyle(1.8, 0x9c4a0d, 1);
+      g.drawPolygon([1, -9, -6, 1, 0, 1, -2, 9, 6, -1, 0, -1]);
+      g.endFill();
+    } else if (kind === 'cube') {
+      // 透亮迷你冰块
+      g.beginFill(0x8ee4ff, 0.95);
+      g.lineStyle(2, 0x1f7db0, 1);
+      g.drawRoundedRect(-7.5, -7.5, 15, 15, 3.5);
+      g.endFill();
+      g.lineStyle(0);
+      g.beginFill(0xffffff, 0.85);
+      g.drawRoundedRect(-4.8, -5.2, 5.2, 2.8, 1.2);
+      g.endFill();
+    } else {
+      // 珊瑚警示三角徽标
+      g.beginFill(0xf26744, 1);
+      g.lineStyle(1.8, 0x94240d, 1);
+      g.drawPolygon([0, -8.5, 8.5, 7, -8.5, 7]);
+      g.endFill();
+      g.lineStyle(0);
+      g.beginFill(0xffffff, 1);
+      g.drawRoundedRect(-1.2, -4, 2.4, 6.2, 1);
+      g.drawCircle(0, 4.4, 1.3);
+      g.endFill();
+    }
+    return g;
+  }
+
+  private mountDualRuleChips(
+    innerW: number,
+    centerY: number,
+    subtitle: string,
+    chip1: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; text: string; bg: number; border: number; fill: number },
+    chip2: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; text: string; bg: number; border: number; fill: number },
+  ): void {
+    const sub = new PIXI.Text(subtitle, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 17,
+      fill: 0x5c4632,
+      fontWeight: '800',
+    });
+    sub.anchor.set(0.5);
+    sub.resolution = 2;
+    sub.position.set(0, centerY - 30);
+    if (sub.width > innerW - 8) sub.scale.set((innerW - 8) / sub.width);
+    this.contentLayer.addChild(sub);
+
+    const makeChip = (cfg: typeof chip1, maxW: number): PIXI.Container => {
+      const c = new PIXI.Container();
+      const icon = this.drawChipMiniIcon(cfg.icon);
+      const t = new PIXI.Text(cfg.text, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 16.5,
+        fill: cfg.fill,
+        fontWeight: '900',
+      });
+      t.anchor.set(0, 0.5);
+      t.resolution = 2;
+      const iconSpan = 20;
+      const padX = 14;
+      const rawInnerW = iconSpan + 4 + t.width;
+      const cw = Math.min(maxW, Math.ceil(rawInnerW + padX * 2));
+      const ch = 40;
+      const availTextW = cw - padX * 2 - iconSpan - 4;
+      if (t.width > availTextW && availTextW > 10) {
+        t.scale.set(availTextW / t.width);
+      }
+      const actualInnerW = iconSpan + 4 + t.width;
+      const startX = -actualInnerW / 2;
+      icon.position.set(Math.round(startX + iconSpan / 2), 0);
+      t.position.set(Math.round(startX + iconSpan + 4), -0.5);
+
+      const g = new PIXI.Graphics();
+      g.beginFill(cfg.bg, 0.98);
+      g.lineStyle(2.4, cfg.border, 0.95);
+      g.drawRoundedRect(-cw / 2, -ch / 2, cw, ch, ch / 2);
+      g.endFill();
+      c.addChild(g, icon, t);
+      return c;
+    };
+
+    const maxEach = Math.round((innerW - 10) / 2);
+    const c1 = makeChip(chip1, maxEach);
+    const c2 = makeChip(chip2, maxEach);
+    const gap = 10;
+    const w1 = c1.width;
+    const w2 = c2.width;
+    const totalW = w1 + gap + w2;
+    c1.position.set(Math.round(-totalW / 2 + w1 / 2), centerY + 14);
+    c2.position.set(Math.round(-totalW / 2 + w1 + gap + w2 / 2), centerY + 14);
+    this.contentLayer.addChild(c1, c2);
+  }
+
+  private buildSkyBlueCta(label: string, w: number, h: number, onTap: () => void): PIXI.Container {
+    const tex = getStorybookModalV2Tex('ctaBlue');
+    if (!tex) {
+      return createStorybookCtaPill(label, w, h, 'green', onTap, { fontSize: 24 });
+    }
+    const btn = new PIXI.Container();
+    const sp = new PIXI.Sprite(tex);
+    sp.anchor.set(0.5);
+    sp.width = w;
+    sp.height = h;
+    btn.addChild(sp);
+
+    const txt = new PIXI.Text(label, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 24,
+      fill: 0xfffef8,
+      fontWeight: '900',
+      stroke: 0x104770,
+      strokeThickness: 5.5,
+      lineJoin: 'round',
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    txt.position.set(0, -1.5);
+    if (txt.width > w - 34) txt.scale.set((w - 34) / txt.width);
+    btn.addChild(txt);
+
+    btn.eventMode = 'static';
+    btn.cursor = 'pointer';
+    btn.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+    btn.on('pointerdown', () => btn.scale.set(0.95));
+    btn.on('pointerup', () => btn.scale.set(1));
+    btn.on('pointerupoutside', () => btn.scale.set(1));
+    btn.on('pointertap', onTap);
+    return btn;
+  }
+
+  private spawnDiscoverySparkleBurst(): void {
+    this.clearBurstParticles();
+    const cx = this.widthLogic / 2;
+    const cy = this.heightLogic * 0.44;
+    const colors = [0x8eeeff, 0xffffff, 0xffe46b, 0x7df2c8];
+    for (let i = 0; i < 22; i += 1) {
+      const g = new PIXI.Graphics();
+      g.beginFill(colors[i % colors.length]!, 0.95);
+      drawFourPointStar(g, 7 + (i % 4) * 2.5, 2.5 + (i % 2));
+      g.endFill();
+      const angle = (i / 22) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      const speed = 170 + Math.random() * 240;
+      g.position.set(cx + Math.cos(angle) * 24, cy + Math.sin(angle) * 24);
+      this.burstLayer.addChild(g);
+      this.burstParticles.push({
+        gfx: g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 0,
+        maxLife: 1.0 + Math.random() * 0.65,
+        rotSpeed: (Math.random() - 0.5) * 5,
+      });
+    }
+  }
+
+  private clearBurstParticles(): void {
+    for (const p of this.burstParticles) {
+      if (!p.gfx.destroyed) {
+        p.gfx.parent?.removeChild(p.gfx);
+        p.gfx.destroy();
+      }
+    }
+    this.burstParticles.length = 0;
+  }
+
+  private readonly onTick = (): void => {
+    if (!this.visible) return;
+    const dt = Math.min(0.05, Game.ticker.deltaMS / 1000);
+    this.stepAnimation(dt);
+  };
+
+  private stepAnimation(dt: number): void {
+    this.elapsed += dt;
+
+    // 1. 惊喜弹性弹出
+    const p = Math.min(1, this.elapsed / 0.30);
+    if (p < 1) {
+      const eased = backOutEase(p);
+      this.stageRoot.scale.set(0.74 + 0.26 * eased);
+      this.stageRoot.alpha = Math.min(1, p * 2.2);
+    } else {
+      this.stageRoot.scale.set(1);
+      this.stageRoot.alpha = 1;
+    }
+
+    // 2. 背后冰金圣芒旋转 + 展台主角轻盈浮空 + 环绕冰星闪烁
+    this.raysRoot.rotation += dt * 0.22;
+    if (this.heroIconWrap) {
+      this.heroIconWrap.y = this.heroIconBaseY + Math.sin(this.elapsed * 2.6) * 5.5;
+      this.heroIconWrap.rotation = Math.sin(this.elapsed * 1.8) * 0.04;
+    }
+    for (const o of this.orbitSparkles) {
+      const a = o.angle + this.elapsed * o.speed;
+      o.gfx.position.set(Math.cos(a) * o.radius, Math.sin(a) * o.radius);
+      const twinkle = 0.55 + 0.45 * Math.sin(this.elapsed * 4.5 + o.phase);
+      o.gfx.scale.set(0.65 + twinkle * 0.45);
+      o.gfx.alpha = 0.45 + twinkle * 0.55;
+    }
+
+    // 3. 惊喜爆发星芒粒子衰减
+    for (let i = this.burstParticles.length - 1; i >= 0; i -= 1) {
+      const b = this.burstParticles[i]!;
+      b.life += dt;
+      if (b.life >= b.maxLife) {
+        b.gfx.parent?.removeChild(b.gfx);
+        b.gfx.destroy();
+        this.burstParticles.splice(i, 1);
+        continue;
+      }
+      b.vx *= 0.94;
+      b.vy *= 0.94;
+      b.gfx.x += b.vx * dt;
+      b.gfx.y += b.vy * dt;
+      b.gfx.rotation += b.rotSpeed * dt;
+      b.gfx.alpha = Math.max(0, 1 - b.life / b.maxLife);
+    }
+  }
+
+  private attachTicker(): void {
+    if (this.tickerAttached) return;
+    this.tickerAttached = true;
+    Game.ticker.add(this.onTick);
+  }
+
+  private detachTicker(): void {
+    if (!this.tickerAttached) return;
+    this.tickerAttached = false;
+    Game.ticker.remove(this.onTick);
+  }
+
+  private clearChildren(container: PIXI.Container): void {
+    const list = container.removeChildren();
+    for (const child of list) {
+      if (!child.destroyed) {
+        child.destroy({ children: true });
+      }
+    }
+  }
+
+  override destroy(options?: boolean | PIXI.IDestroyOptions): void {
+    this.detachTicker();
+    this.clearBurstParticles();
+    super.destroy(options);
   }
 }
 
-/** 在 BowlScene 用：把 PIXI.Texture 包成「图标 Container」，可叠加冰块贴图模拟冻果 */
+/** 在 BowlScene 用：把 PIXI.Texture 包成「图标 Container」，可叠加晶莹冰块贴图与高亮冰霜框模拟冻果 */
 export function buildIntroIcon(opts: {
   texture: PIXI.Texture | null | undefined;
   withFrost?: boolean;
@@ -283,33 +656,38 @@ export function buildIntroIcon(opts: {
   fallbackFill?: number;
 }): PIXI.Container {
   const wrap = new PIXI.Container();
-  const targetSize = 132;
-  const fruitSize = targetSize;
-  if (opts.texture) {
+  const targetSize = 114;
+  if (opts.texture && opts.texture !== PIXI.Texture.EMPTY && opts.texture.width > 2) {
     const sprite = new PIXI.Sprite(opts.texture);
     sprite.anchor.set(0.5);
-    const ratio = fruitSize / Math.max(sprite.texture.width || fruitSize, sprite.texture.height || fruitSize);
+    const ratio = targetSize / Math.max(sprite.texture.width || targetSize, sprite.texture.height || targetSize);
     sprite.scale.set(ratio);
     wrap.addChild(sprite);
   } else {
     const g = new PIXI.Graphics();
     g.beginFill(opts.fallbackFill ?? 0x88c7ff, 1);
-    g.drawCircle(0, 0, fruitSize / 2);
+    g.drawCircle(0, 0, targetSize * 0.45);
     g.endFill();
     wrap.addChild(g);
   }
 
   if (opts.withFrost) {
     const frostTexture = opts.frostTexture;
-    if (frostTexture) {
+    if (frostTexture && frostTexture !== PIXI.Texture.EMPTY && frostTexture.width > 2) {
       const frost = new PIXI.Sprite(frostTexture);
       frost.anchor.set(0.5);
-      frost.alpha = 0.58;
-      const frostSide = targetSize * 1.38;
+      frost.alpha = 0.66;
+      const frostSide = targetSize * 1.24;
       const frostMax = Math.max(frost.texture.width || frostSide, frost.texture.height || frostSide);
       frost.scale.set(frostSide / frostMax);
       wrap.addChild(frost);
     }
+    // 外缘补一圈冰晶闪烁反光斜线，让「冻果」更晶莹剔透有新鲜感
+    const shine = new PIXI.Graphics();
+    shine.beginFill(0xffffff, 0.48);
+    shine.drawPolygon([-38, -46, -16, -46, -46, -16, -46, -38]);
+    shine.endFill();
+    wrap.addChild(shine);
   }
 
   return wrap;
