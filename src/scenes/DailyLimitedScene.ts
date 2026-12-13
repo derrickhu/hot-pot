@@ -79,6 +79,10 @@ import {
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
+import {
+  createCelebrationResultShell,
+  createSomberFailReviveShell,
+} from '@/utils/storybookResultKits';
 import { TextureCache } from '@/utils/TextureCache';
 import { shareGame } from '@/utils/wechatShare';
 import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
@@ -3798,137 +3802,82 @@ export class DailyLimitedScene implements Scene {
       return;
     }
 
-    // 挑战失败 / 复活弹窗（一体化绘本紧凑看板，与今日特调开局完全同风格）
-    const { root, stage } = createCompactStorybookBoardShell('暂存碟满啦', undefined, false, false);
-    this.overlayLayer.addChild(root);
-
-    const stripW = 468;
-    const stripH = 166;
-    const infoY = -64;
-    const stripTex = getStorybookModalV2Tex('questStrip');
-    if (stripTex) {
-      const sp = new PIXI.Sprite(stripTex);
-      sp.anchor.set(0.5);
-      sp.width = stripW;
-      sp.height = stripH;
-      sp.position.set(0, infoY);
-      stage.addChild(sp);
-    }
-
+    // 挑战失败 / 复活弹窗：全游统一阴雨冷灰低落氛围 + 萌宠冷汗 + 高对比跳脱暖金救场卡 & 翡翠绿呼吸复活主钮
     const remainingTargets = Math.max(0, this.targetCount() - this.collected);
     const total = Math.max(1, this.targetCount());
-    const progressText = new PIXI.Text(`差 ${remainingTargets} 颗目标果解锁「${this.level.drinkName}」`, {
-      fontFamily: FONT,
-      fontSize: 22,
-      fill: 0x5c2e12,
-      fontWeight: '900',
-      align: 'center',
-      wordWrap: true,
-      wordWrapWidth: stripW - 44,
-    });
-    progressText.anchor.set(0.5);
-    progressText.resolution = 2;
-    progressText.position.set(0, infoY - 38);
-    stage.addChild(progressText);
-
-    // 内嵌暖木进度槽
-    const barW = stripW - 92;
-    const barH = 22;
-    const barY = infoY + 8;
     const ratio = Math.min(1, this.collected / total);
-    const barG = new PIXI.Graphics();
-    barG.beginFill(0xe8d7b8, 1);
-    barG.lineStyle(2.5, 0x6b4322, 0.9);
-    barG.drawRoundedRect(-barW / 2, barY - barH / 2, barW, barH, barH / 2);
-    barG.endFill();
-    if (ratio > 0) {
-      barG.lineStyle(0);
-      barG.beginFill(0x63c73e, 1);
-      barG.drawRoundedRect(-barW / 2 + 2, barY - barH / 2 + 2, Math.max(barH, (barW - 4) * ratio), barH - 4, (barH - 4) / 2);
-      barG.endFill();
-    }
-    stage.addChild(barG);
+    const isUrgentClose = remainingTargets > 0 && (remainingTargets <= 3 || ratio >= 0.45);
+    const progressText = isUrgentClose
+      ? `太可惜啦！差 ${remainingTargets} 颗解锁「${this.level.drinkName}」`
+      : `暂存碟已满 · 还差 ${remainingTargets} 颗完成今日特调`;
 
-    const reviveHint = new PIXI.Text('复活将暂存水果全部上移并重新洗牌', {
-      fontFamily: FONT,
-      fontSize: 17,
-      fill: 0xb85212,
-      fontWeight: '800',
+    const failModal = createSomberFailReviveShell({
+      titleText: '暂存碟满啦',
+      progressText,
+      progressRatio: ratio,
+      isUrgentClose,
+      rescueCard: {
+        headerText: '✦ 复活立刻获双倍救场增益 ✦',
+        perks: [
+          { iconKind: 'clear', title: '上移暂存果', sub: '瞬间腾空暂存槽' },
+          { iconKind: 'shuffle', title: '全盘重洗', sub: '立刻露出目标果' },
+        ],
+      },
+      reviveBtn: {
+        label: '免费复活 · 立刻翻盘',
+        badgeText: '超值救场',
+        onTap: () => {
+          AudioManager.playButtonSound();
+          void this.reviveFromFailByAd();
+        },
+      },
+      secondaryButtons: [
+        {
+          label: '再来一局',
+          onTap: () => {
+            AudioManager.playButtonSound();
+            this.startRound();
+          },
+        },
+        {
+          label: '返回首页',
+          onTap: () => {
+            AudioManager.playButtonSound();
+            SceneManager.switchTo('home');
+          },
+        },
+      ],
     });
-    reviveHint.anchor.set(0.5);
-    reviveHint.resolution = 2;
-    reviveHint.position.set(0, infoY + 46);
-    stage.addChild(reviveHint);
-
-    // 主行动钮：手绘芒果橙 + 矢量播放图标（杜绝 Unicode ▶ Emoji）
-    const reviveBtn = createStorybookCtaPill(
-      '看广告复活继续',
-      336,
-      78,
-      'orange',
-      () => {
-        AudioManager.playButtonSound();
-        void this.reviveFromFailByAd();
-      },
-      { fontSize: 25, leftIcon: createStorybookVideoIcon(1.0) },
-    );
-    reviveBtn.position.set(0, 92);
-    stage.addChild(reviveBtn);
-
-    // 次行动行：苹果绿「再来一局」+ 暖奶「返回首页」
-    const retryBtn = createStorybookCtaPill(
-      '再来一局',
-      210,
-      62,
-      'green',
-      () => {
-        AudioManager.playButtonSound();
-        this.startRound();
-      },
-      { fontSize: 22 },
-    );
-    retryBtn.position.set(-114, 184);
-    stage.addChild(retryBtn);
-
-    const homeBtn = createStorybookCtaPill(
-      '返回首页',
-      210,
-      62,
-      'cream',
-      () => {
-        AudioManager.playButtonSound();
-        SceneManager.switchTo('home');
-      },
-      { fontSize: 22 },
-    );
-    homeBtn.position.set(114, 184);
-    stage.addChild(homeBtn);
+    this.overlayLayer.addChild(failModal);
   }
 
   private showDailyClearRewardOverlay(): void {
-    const { root, stage } = createCompactStorybookBoardShell('特调完成', undefined, false, false);
+    AudioManager.playBadgeUnlockSound();
+    const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
+      titleText: '特调完成',
+      ribbonText: `✦ ${this.level.drinkName} ✦`,
+      tallBoard: true,
+      showStars: true,
+      celebrateBurst: true,
+      showMascot: true,
+    });
     this.overlayLayer.addChild(root);
 
-    const sub = new PIXI.Text(`「${this.level.drinkName}」制作完成！`, {
-      fontFamily: FONT,
-      fontSize: 25,
-      fill: 0x5c2e12,
-      fontWeight: '900',
-    });
-    sub.anchor.set(0.5);
-    sub.resolution = 2;
-    sub.position.set(0, -158);
-    stage.addChild(sub);
+    const innerW = Math.round(panelW * 0.78);
+    const cardScale = Math.min(1, (innerW - 14) / 446);
+    const cardY = Math.round(-panelH * 0.068);
+    const cardOffsetX = Math.round(115 * cardScale);
 
-    // 双奖励手绘陶瓷卡：金币 + 秘制配方卡
+    // 双奖励发光手绘陶瓷卡：通关金币 + 秘制配方卡（带 NEW 惊喜徽标）
     const coinCard = this.createStorybookRewardCard(
       '通关金币',
       `+${DAILY_LIMITED_CLEAR_REWARD_COINS}`,
       createCoinIcon(50),
       null,
     );
-    coinCard.position.set(-118, -28);
-    stage.addChild(coinCard);
+    coinCard.scale.set(cardScale);
+    coinCard.position.set(-cardOffsetX, cardY);
+    contentLayer.addChild(coinCard);
 
     const recipeIcon = new PIXI.Container();
     const tex = TextureCache.get(this.level.recipeCard.textureKey);
@@ -3946,13 +3895,34 @@ export class DailyLimitedScene implements Scene {
       recipeIcon,
       () => this.showRecipeCardPreview(),
     );
-    recipeCard.position.set(118, -28);
-    stage.addChild(recipeCard);
+    const newTex = getStorybookModalV2Tex('badgeNew');
+    if (newTex) {
+      const nbWrap = new PIXI.Container();
+      const nb = new PIXI.Sprite(newTex);
+      nb.anchor.set(0.5);
+      nb.scale.set(56 / Math.max(newTex.width, newTex.height));
+      const nt = new PIXI.Text('NEW', {
+        fontFamily: FONT,
+        fontSize: 12,
+        fill: 0xfffef4,
+        fontWeight: '900',
+        stroke: 0x992312,
+        strokeThickness: 3,
+      });
+      nt.anchor.set(0.5);
+      nt.resolution = 2;
+      nbWrap.addChild(nb, nt);
+      nbWrap.position.set(76, -86);
+      recipeCard.addChild(nbWrap);
+    }
+    recipeCard.scale.set(cardScale);
+    recipeCard.position.set(cardOffsetX, cardY);
+    contentLayer.addChild(recipeCard);
 
     const shareBtn = createStorybookCtaPill(
       '分享秘制配方给好友',
-      344,
-      74,
+      Math.min(innerW - 14, 344),
+      isCompact ? 64 : 72,
       'orange',
       () => {
         AudioManager.playButtonSound();
@@ -3972,71 +3942,88 @@ export class DailyLimitedScene implements Scene {
           this.toast('请在微信小游戏中分享');
         }
       },
-      { fontSize: 23 },
+      { fontSize: isCompact ? 21 : 23 },
     );
-    shareBtn.position.set(0, 126);
-    stage.addChild(shareBtn);
+    shareBtn.position.set(0, Math.round(panelH * 0.215));
+    contentLayer.addChild(shareBtn);
 
+    const secGap = 14;
+    const secW = Math.floor((Math.min(innerW - 10, 386) - secGap) / 2);
+    const secH = isCompact ? 54 : 60;
+    const secY = Math.round(panelH * 0.345);
     const replayBtn = createStorybookCtaPill(
       '再来一局',
-      210,
-      62,
+      secW,
+      secH,
       'green',
       () => {
         AudioManager.playButtonSound();
         this.startRound();
       },
-      { fontSize: 22 },
+      { fontSize: 21 },
     );
-    replayBtn.position.set(-114, 206);
-    stage.addChild(replayBtn);
+    replayBtn.position.set(-Math.round(secW / 2 + secGap / 2), secY);
+    contentLayer.addChild(replayBtn);
 
     const homeBtn = createStorybookCtaPill(
       '返回首页',
-      210,
-      62,
+      secW,
+      secH,
       'cream',
       () => {
         AudioManager.playButtonSound();
         SceneManager.switchTo('home');
       },
-      { fontSize: 22 },
+      { fontSize: 21 },
     );
-    homeBtn.position.set(114, 206);
-    stage.addChild(homeBtn);
+    homeBtn.position.set(Math.round(secW / 2 + secGap / 2), secY);
+    contentLayer.addChild(homeBtn);
   }
 
   private showDailyRepeatClearOverlay(): void {
-    const { root, stage } = createCompactStorybookBoardShell('重温通关', undefined, false, false);
+    AudioManager.playBadgeUnlockSound();
+    const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
+      titleText: '重温通关',
+      ribbonText: `✦ 今日配方已收入图鉴 ✦`,
+      tallBoard: false,
+      showStars: true,
+      celebrateBurst: true,
+      showMascot: true,
+    });
     this.overlayLayer.addChild(root);
 
+    const innerW = Math.round(panelW * 0.78);
     const coinCard = this.createStorybookRewardCard(
       '复刷奖励金币',
       `+${this.lastClearRewardCoins}`,
       createCoinIcon(52),
       null,
     );
-    coinCard.position.set(0, -64);
-    stage.addChild(coinCard);
+    coinCard.scale.set(isCompact ? 0.88 : 0.96);
+    coinCard.position.set(0, Math.round(-panelH * 0.035));
+    contentLayer.addChild(coinCard);
 
-    const msg = new PIXI.Text('今日秘制配方已收入图鉴，明日再来解锁新饮品！', {
+    const msg = new PIXI.Text('今日秘制配方已收藏，明日再来解锁全新饮品！', {
       fontFamily: FONT,
-      fontSize: 19,
-      fill: 0x6b3a18,
+      fontSize: isCompact ? 16 : 18,
+      fill: 0x7a4822,
       fontWeight: '800',
       align: 'center',
-      wordWrap: true,
-      wordWrapWidth: 420,
     });
     msg.anchor.set(0.5);
     msg.resolution = 2;
-    msg.position.set(0, 74);
-    stage.addChild(msg);
+    if (msg.width > innerW - 14) msg.scale.set((innerW - 14) / msg.width);
+    msg.position.set(0, Math.round(panelH * 0.178));
+    contentLayer.addChild(msg);
 
+    const secGap = 14;
+    const secW = Math.floor((Math.min(innerW - 10, 386) - secGap) / 2);
+    const secH = isCompact ? 56 : 62;
+    const secY = Math.round(panelH * 0.305);
     const replayBtn = createStorybookCtaPill(
       '再来一局',
-      210,
-      66,
+      secW,
+      secH,
       'green',
       () => {
         AudioManager.playButtonSound();
@@ -4044,13 +4031,13 @@ export class DailyLimitedScene implements Scene {
       },
       { fontSize: 22 },
     );
-    replayBtn.position.set(-114, 168);
-    stage.addChild(replayBtn);
+    replayBtn.position.set(-Math.round(secW / 2 + secGap / 2), secY);
+    contentLayer.addChild(replayBtn);
 
     const homeBtn = createStorybookCtaPill(
       '返回首页',
-      210,
-      66,
+      secW,
+      secH,
       'cream',
       () => {
         AudioManager.playButtonSound();
@@ -4058,8 +4045,8 @@ export class DailyLimitedScene implements Scene {
       },
       { fontSize: 22 },
     );
-    homeBtn.position.set(114, 168);
-    stage.addChild(homeBtn);
+    homeBtn.position.set(Math.round(secW / 2 + secGap / 2), secY);
+    contentLayer.addChild(homeBtn);
   }
 
   private createStorybookRewardCard(

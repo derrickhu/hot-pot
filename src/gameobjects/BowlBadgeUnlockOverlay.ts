@@ -3,12 +3,20 @@ import { AudioManager } from '@/core/AudioManager';
 import type { BowlBadgeDef } from '@/config/bowlBadges';
 import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
 import { toolLabel, type ToolKind } from '@/game/ToolInventory';
-import { createFullBleedDim } from '@/utils/storybookModalBoards';
+import {
+  createFullBleedDim,
+  createStorybookCtaPill,
+  getStorybookModalV2Tex,
+  preloadStorybookModalBoardsV2,
+} from '@/utils/storybookModalBoards';
+import { drawFourPointStar } from '@/utils/storybookResultKits';
+import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 
-const BADGE_ICON_SIZE = 252;
+const BADGE_ICON_SIZE = 236;
 const BADGE_CENTER_X = 0;
-const BADGE_CENTER_Y = 58;
+const BADGE_CENTER_Y = 38;
 const BADGE_ROOT_BASE_Y = BADGE_CENTER_Y - BADGE_ICON_SIZE / 2;
+const CONFETTI_COLORS = [0xff5e78, 0xffd23f, 0x5bd464, 0x4db5ff, 0xff9442, 0xfff6d4];
 
 export interface BowlBadgeShareRewardResult {
   status: 'claimed' | 'already_claimed' | 'unavailable' | 'failed';
@@ -31,29 +39,45 @@ export interface BowlBadgeUnlockOverlayOptions {
   shareReward?: BowlBadgeShareRewardOptions;
 }
 
+interface BadgeConfetti {
+  gfx: PIXI.Graphics;
+  vx: number;
+  vy: number;
+  rotSpeed: number;
+  life: number;
+  maxLife: number;
+}
+
+/**
+ * 旗舰版「恭喜解锁新徽章」庆典弹层：
+ * - 彻底替换古早程序三角扇形射线与旧绿色程序矩形按钮（含丑箭头 ↗）；
+ * - 统一采用手绘水彩旋转金光光轮（stageRaysGold）+ 五彩礼花喷发 + 红金荣耀丝带（ribbonV3）+ 悬浮光环与 NEW 徽标 + 最新手绘立体翡翠绿分享按钮。
+ */
 export class BowlBadgeUnlockOverlay extends PIXI.Container {
+  private readonly screenW: number;
+  private readonly screenH: number;
   private readonly maskGfx: PIXI.Graphics;
+  private readonly confettiLayer = new PIXI.Container();
   private readonly panelRoot: PIXI.Container;
   private readonly titleRoot: PIXI.Container;
   private readonly badgeRoot: PIXI.Container;
   private readonly auraRoot: PIXI.Container;
-  private readonly raySpinner: PIXI.Container;
-  private readonly ringSpinner: PIXI.Container;
+  private readonly rayOuter = new PIXI.Container();
+  private readonly rayInner = new PIXI.Container();
   private readonly sparkleRoot: PIXI.Container;
+  private readonly newBadgeWrap = new PIXI.Container();
+  private readonly titleRibbon = new PIXI.Container();
   private readonly titleText: PIXI.Text;
-  private readonly titleSprite: PIXI.Sprite;
   private readonly badgeTitle: PIXI.Text;
   private readonly hintText: PIXI.Text;
   private readonly shareRewardRoot: PIXI.Container;
-  private readonly shareButtonSprite: PIXI.Sprite;
-  private readonly shareButtonBg: PIXI.Graphics;
-  private readonly shareButtonText: PIXI.Text;
-  private readonly shareButtonArrow: PIXI.Text;
-  private readonly rewardIconHost: PIXI.Container;
+  private readonly shareBtnHost = new PIXI.Container();
+  private readonly rewardRow = new PIXI.Container();
+  private readonly rewardIconHost = new PIXI.Container();
   private readonly rewardHintText: PIXI.Text;
-  private readonly sparkles: Array<{ node: PIXI.DisplayObject; phase: number }> = [];
+  private readonly sparkles: Array<{ node: PIXI.DisplayObject; radius: number; angle: number; speed: number; phase: number }> = [];
+  private readonly confetti: BadgeConfetti[] = [];
   private readonly tick = (delta: number): void => this.updateAnimation(delta);
-  private titleTexture: PIXI.Texture | null = null;
   private shareRewardOptions: BowlBadgeShareRewardOptions | null = null;
   private shareRewardBusy = false;
   private onClose: () => void = () => {};
@@ -62,166 +86,143 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
 
   constructor(w: number, h: number) {
     super();
+    this.screenW = w;
+    this.screenH = h;
     this.visible = false;
     this.eventMode = 'static';
 
-    this.maskGfx = createFullBleedDim(0.72, 0x050505);
+    this.maskGfx = createFullBleedDim(0.74, 0x160d06);
     this.addChild(this.maskGfx);
 
+    this.confettiLayer.eventMode = 'none';
+    this.addChild(this.confettiLayer);
+
     this.panelRoot = new PIXI.Container();
-    this.panelRoot.position.set(w / 2, Math.round(h * 0.42));
+    this.panelRoot.position.set(w / 2, Math.round(h * 0.43));
     this.addChild(this.panelRoot);
-
-    this.titleRoot = new PIXI.Container();
-    this.titleRoot.position.set(0, -188);
-    this.panelRoot.addChild(this.titleRoot);
-
-    this.titleText = new PIXI.Text('恭喜通关\n新徽章!', {
-      fontSize: 40,
-      fill: 0xfff06a,
-      fontWeight: '900',
-      stroke: 0x6d2a10,
-      strokeThickness: 8,
-      dropShadow: true,
-      dropShadowBlur: 4,
-      dropShadowDistance: 3,
-      dropShadowColor: 0x2c1208,
-      lineJoin: 'round',
-      align: 'center',
-      lineHeight: 50,
-    });
-    this.titleText.anchor.set(0.5);
-    this.titleRoot.addChild(this.titleText);
-
-    this.titleSprite = new PIXI.Sprite();
-    this.titleSprite.anchor.set(0.5);
-    this.titleSprite.visible = false;
-    this.titleRoot.addChild(this.titleSprite);
 
     this.auraRoot = new PIXI.Container();
     this.auraRoot.position.set(BADGE_CENTER_X, BADGE_CENTER_Y);
     this.panelRoot.addChild(this.auraRoot);
 
-    this.raySpinner = this.createRaySpinner(18, 68, 160, 0xfff0a2, 0.38);
-    this.auraRoot.addChild(this.raySpinner);
-
-    this.ringSpinner = this.createRaySpinner(12, 92, 138, 0xffffff, 0.18);
-    this.ringSpinner.rotation = Math.PI / 12;
-    this.auraRoot.addChild(this.ringSpinner);
+    this.auraRoot.addChild(createSoftWarmAuraSprite(360, 0xffe066, 0.58));
+    this.auraRoot.addChild(this.rayOuter, this.rayInner);
 
     this.sparkleRoot = new PIXI.Container();
     this.auraRoot.addChild(this.sparkleRoot);
     this.mountSparkles();
 
+    this.titleRoot = new PIXI.Container();
+    this.titleRoot.position.set(0, -182);
+    this.panelRoot.addChild(this.titleRoot);
+    this.titleRoot.addChild(this.titleRibbon);
+
+    this.titleText = new PIXI.Text('✦ 恭喜解锁新徽章 ✦', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 34,
+      fill: 0xfff06a,
+      fontWeight: '900',
+      stroke: 0x6d2a10,
+      strokeThickness: 7,
+      dropShadow: true,
+      dropShadowBlur: 4,
+      dropShadowDistance: 2.5,
+      dropShadowColor: 0x2c1208,
+      lineJoin: 'round',
+    });
+    this.titleText.anchor.set(0.5);
+    this.titleText.position.set(0, -6);
+    this.titleText.resolution = 2;
+    this.titleRoot.addChild(this.titleText);
+
     this.badgeRoot = new PIXI.Container();
     this.badgeRoot.position.set(BADGE_CENTER_X - BADGE_ICON_SIZE / 2, BADGE_ROOT_BASE_Y);
     this.panelRoot.addChild(this.badgeRoot);
 
+    this.newBadgeWrap.position.set(102, BADGE_CENTER_Y - 94);
+    this.panelRoot.addChild(this.newBadgeWrap);
+
     this.badgeTitle = new PIXI.Text('', {
-      fontSize: 28,
-      fill: 0xfff7d4,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 30,
+      fill: 0xfff8dc,
       fontWeight: '900',
       stroke: 0x5a2b16,
-      strokeThickness: 5,
-      lineJoin: 'round',
-    });
-    this.badgeTitle.anchor.set(0.5, 0);
-    this.badgeTitle.position.set(0, 150);
-    this.panelRoot.addChild(this.badgeTitle);
-
-    this.shareRewardRoot = new PIXI.Container();
-    this.shareRewardRoot.position.set(w / 2, Math.round(h * 0.64));
-    this.shareRewardRoot.eventMode = 'static';
-    this.shareRewardRoot.cursor = 'pointer';
-    this.shareRewardRoot.hitArea = new PIXI.Rectangle(-178, -44, 356, 116);
-    this.shareRewardRoot.on('pointertap', (e: PIXI.FederatedPointerEvent) => {
-      e.stopPropagation();
-      void this.handleShareRewardTap();
-    });
-    this.addChild(this.shareRewardRoot);
-
-    this.shareButtonBg = new PIXI.Graphics();
-    this.shareRewardRoot.addChild(this.shareButtonBg);
-
-    this.shareButtonSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-    this.shareButtonSprite.anchor.set(0.5);
-    this.shareButtonSprite.visible = false;
-    this.shareRewardRoot.addChild(this.shareButtonSprite);
-
-    this.shareButtonText = new PIXI.Text('分享', {
-      fontSize: 40,
-      fill: 0xffffff,
-      fontWeight: '900',
-      stroke: 0x5b3a32,
       strokeThickness: 6,
       lineJoin: 'round',
     });
-    this.shareButtonText.anchor.set(0.5);
-    this.shareButtonText.position.set(-38, -6);
-    this.shareRewardRoot.addChild(this.shareButtonText);
+    this.badgeTitle.anchor.set(0.5, 0);
+    this.badgeTitle.resolution = 2;
+    this.badgeTitle.position.set(0, 152);
+    this.panelRoot.addChild(this.badgeTitle);
 
-    this.shareButtonArrow = new PIXI.Text('↗', {
-      fontSize: 42,
-      fill: 0xffa61f,
-      fontWeight: '900',
-      stroke: 0x7d3f13,
-      strokeThickness: 4,
-      lineJoin: 'round',
-    });
-    this.shareButtonArrow.anchor.set(0.5);
-    this.shareButtonArrow.position.set(94, -8);
-    this.shareRewardRoot.addChild(this.shareButtonArrow);
+    this.shareRewardRoot = new PIXI.Container();
+    this.shareRewardRoot.position.set(w / 2, Math.round(h * 0.67));
+    this.shareRewardRoot.eventMode = 'static';
+    this.shareRewardRoot.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
+    this.addChild(this.shareRewardRoot);
 
-    this.rewardIconHost = new PIXI.Container();
-    this.rewardIconHost.position.set(-82, 82);
-    this.shareRewardRoot.addChild(this.rewardIconHost);
+    this.shareRewardRoot.addChild(this.shareBtnHost);
+    this.rewardRow.position.set(0, 62);
+    this.shareRewardRoot.addChild(this.rewardRow);
+    this.rewardRow.addChild(this.rewardIconHost);
 
     this.rewardHintText = new PIXI.Text('', {
-      fontSize: 28,
-      fill: 0xffffff,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0xfff4d4,
       fontWeight: '900',
       stroke: 0x3b2316,
       strokeThickness: 4,
       lineJoin: 'round',
     });
     this.rewardHintText.anchor.set(0, 0.5);
-    this.rewardHintText.position.set(-42, 82);
-    this.shareRewardRoot.addChild(this.rewardHintText);
+    this.rewardHintText.resolution = 2;
+    this.rewardRow.addChild(this.rewardHintText);
 
-    this.hintText = new PIXI.Text('点击任意处关闭', {
-      fontSize: 24,
+    this.hintText = new PIXI.Text('点击任意处继续', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 23,
       fill: 0xfdf1d4,
       fontWeight: '800',
       stroke: 0x3b2316,
       strokeThickness: 4,
     });
     this.hintText.anchor.set(0.5);
-    this.hintText.position.set(w / 2, Math.round(h * 0.78));
+    this.hintText.resolution = 2;
+    this.hintText.position.set(w / 2, Math.round(h * 0.81));
     this.addChild(this.hintText);
 
     this.on('pointertap', () => {
       AudioManager.playButtonSound();
       this.close();
     });
+
+    this.rebuildOpticalDecor();
+    void preloadStorybookModalBoardsV2().then(() => {
+      if (!this.destroyed) {
+        this.rebuildOpticalDecor();
+        if (this.visible) this.refreshShareRewardVisual();
+      }
+    });
   }
 
-  setTitleTexture(texture: PIXI.Texture | null): void {
-    this.titleTexture = texture;
-    this.refreshTitleVisual();
-  }
+  /** 兼容既有调用签名（已统一为手绘红金丝带荣耀标题） */
+  setTitleTexture(_texture: PIXI.Texture | null): void {}
 
   show(options: BowlBadgeUnlockOverlayOptions): void {
     this.onClose = options.onClose;
     this.closing = false;
     this.animationTime = 0;
-    this.panelRoot.scale.set(0.92);
-    this.panelRoot.alpha = 0.96;
-    this.refreshTitleVisual();
+    this.panelRoot.scale.set(0.86);
+    this.panelRoot.alpha = 0;
+    this.rebuildOpticalDecor();
     mountBowlBadgeIcon(this.badgeRoot, options.badge, options.texture, BADGE_ICON_SIZE);
     this.badgeTitle.text = options.badge.title;
     this.shareRewardOptions = options.shareReward ?? null;
     this.shareRewardBusy = false;
     this.refreshShareRewardVisual();
+    this.spawnConfettiBurst();
     this.visible = true;
     PIXI.Ticker.shared.remove(this.tick);
     PIXI.Ticker.shared.add(this.tick);
@@ -230,7 +231,16 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
 
   hide(): void {
     PIXI.Ticker.shared.remove(this.tick);
+    this.clearConfetti();
     this.visible = false;
+  }
+
+  /** 供自动化验收脚本快进入场动画至稳定展示态 */
+  fastForwardEntrance(sec = 0.7): void {
+    const steps = Math.max(1, Math.round(sec * 60));
+    for (let i = 0; i < steps; i += 1) {
+      this.updateAnimation(1);
+    }
   }
 
   private close(): void {
@@ -242,6 +252,60 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     this.onClose();
   }
 
+  private rebuildOpticalDecor(): void {
+    this.rayOuter.removeChildren();
+    this.rayInner.removeChildren();
+    const raysTex = getStorybookModalV2Tex('stageRaysGold');
+    if (raysTex) {
+      const r1 = new PIXI.Sprite(raysTex);
+      r1.anchor.set(0.5);
+      r1.width = 470;
+      r1.height = 470;
+      r1.alpha = 0.72;
+      r1.blendMode = PIXI.BLEND_MODES.ADD;
+      this.rayOuter.addChild(r1);
+
+      const r2 = new PIXI.Sprite(raysTex);
+      r2.anchor.set(0.5);
+      r2.width = 360;
+      r2.height = 360;
+      r2.alpha = 0.42;
+      r2.rotation = Math.PI / 7;
+      r2.blendMode = PIXI.BLEND_MODES.ADD;
+      this.rayInner.addChild(r2);
+    }
+
+    this.titleRibbon.removeChildren();
+    const ribTex = getStorybookModalV2Tex('ribbonV3');
+    if (ribTex) {
+      const sp = new PIXI.Sprite(ribTex);
+      sp.anchor.set(0.5);
+      const targetW = Math.min(480, this.screenW * 0.74);
+      sp.scale.set(targetW / Math.max(1, ribTex.width));
+      this.titleRibbon.addChild(sp);
+    }
+
+    this.newBadgeWrap.removeChildren();
+    const nbTex = getStorybookModalV2Tex('badgeNew');
+    if (nbTex) {
+      const sp = new PIXI.Sprite(nbTex);
+      sp.anchor.set(0.5);
+      sp.scale.set(72 / Math.max(nbTex.width, nbTex.height));
+      const nt = new PIXI.Text('NEW', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15,
+        fill: 0xfffef4,
+        fontWeight: '900',
+        stroke: 0x992312,
+        strokeThickness: 3.5,
+      });
+      nt.anchor.set(0.5);
+      nt.resolution = 2;
+      nt.position.set(0, -1);
+      this.newBadgeWrap.addChild(sp, nt);
+    }
+  }
+
   private async handleShareRewardTap(): Promise<void> {
     const reward = this.shareRewardOptions;
     if (!reward || this.shareRewardBusy) {
@@ -250,39 +314,27 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
 
     AudioManager.playButtonSound();
     this.shareRewardBusy = true;
-    this.shareButtonText.text = '分享中';
-    if (reward.canClaim) {
-      this.rewardHintText.text = `分享完成后领取${toolLabel(reward.toolKind)} +1`;
-      this.rewardHintText.visible = true;
-      this.rewardIconHost.visible = true;
-    }
+    this.refreshShareRewardVisual();
     try {
       const result = await reward.onShare();
       if (result.status === 'claimed') {
         reward.canClaim = false;
         reward.ownedCount = result.count ?? reward.ownedCount + 1;
         this.rewardHintText.text = `获得${toolLabel(reward.toolKind)} +1 · 已有 ${reward.ownedCount}`;
-        this.rewardHintText.visible = true;
-        this.rewardIconHost.visible = true;
+        this.rewardRow.visible = true;
       } else if (result.status === 'already_claimed') {
         reward.canClaim = false;
-        this.rewardHintText.visible = false;
-        this.rewardIconHost.visible = false;
+        this.rewardRow.visible = false;
       } else if (result.status === 'unavailable') {
         this.rewardHintText.text = '请在微信小游戏中分享领取';
-        this.rewardHintText.visible = true;
-        this.rewardIconHost.visible = true;
+        this.rewardRow.visible = true;
       } else {
         this.rewardHintText.text = '分享未完成，请稍后再试';
-        this.rewardHintText.visible = true;
-        this.rewardIconHost.visible = true;
+        this.rewardRow.visible = true;
       }
     } finally {
       this.shareRewardBusy = false;
-      this.shareButtonText.text = reward.canClaim ? '分享' : '已领取';
-      this.shareButtonArrow.visible = reward.canClaim;
-      this.shareRewardRoot.cursor = reward.canClaim ? 'pointer' : 'default';
-      this.drawShareButtonBg(reward.canClaim);
+      this.refreshShareRewardVisual();
     }
   }
 
@@ -292,163 +344,100 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
     if (!reward) {
       return;
     }
-    const enabled = reward.canClaim && !this.shareRewardBusy;
-    this.shareRewardRoot.cursor = this.shareRewardBusy ? 'default' : 'pointer';
-    this.shareButtonText.text = reward.canClaim ? '分享' : '已领取';
-    this.shareButtonArrow.visible = reward.canClaim;
-    this.rewardHintText.text = reward.canClaim
-      ? '+1（今日0/1）'
-      : `今日已领取 · 已有 ${reward.ownedCount}`;
-    this.rewardHintText.visible = reward.canClaim;
-    this.rewardIconHost.visible = reward.canClaim;
-    this.drawShareButtonBg(enabled);
-    this.mountShareButtonTexture(reward.buttonTexture ?? null);
-    this.mountRewardIcon(reward.iconTexture ?? null, reward.toolKind);
-  }
 
-  private mountShareButtonTexture(texture: PIXI.Texture | null): void {
-    const hasTexture = !!texture && texture.width > 0 && texture.height > 0;
-    this.shareButtonSprite.visible = hasTexture;
-    this.shareButtonBg.visible = !hasTexture;
-    this.shareButtonText.visible = !hasTexture;
-    this.shareButtonArrow.visible = !hasTexture && this.shareButtonArrow.visible;
-    if (!hasTexture || !texture) {
-      return;
+    const oldBtns = this.shareBtnHost.removeChildren();
+    for (const b of oldBtns) {
+      if (!b.destroyed) b.destroy({ children: true });
     }
-    this.shareButtonSprite.texture = texture;
-    const targetW = 260;
-    const scale = targetW / Math.max(1, texture.width);
-    this.shareButtonSprite.scale.set(scale);
-  }
 
-  private drawShareButtonBg(enabled: boolean): void {
-    const g = this.shareButtonBg;
-    g.clear();
-    const outer = enabled ? 0x6b4b42 : 0x5f5a55;
-    const face = enabled ? 0xc9f6a6 : 0xb8b2aa;
-    const inner = enabled ? 0xe3ffc7 : 0xd2ccc4;
-    g.beginFill(0x2e2018, 0.28);
-    g.drawRoundedRect(-164, -44, 328, 76, 20);
-    g.endFill();
-    g.lineStyle(5, outer, 1);
-    g.beginFill(face);
-    g.drawRoundedRect(-168, -50, 336, 78, 18);
-    g.endFill();
-    g.lineStyle(2, 0xffffff, 0.55);
-    g.beginFill(inner, 0.7);
-    g.drawRoundedRect(-156, -42, 312, 42, 16);
-    g.endFill();
-  }
+    const label = this.shareRewardBusy
+      ? '分享中...'
+      : reward.canClaim
+        ? '分享炫耀领道具'
+        : '继续分享炫耀';
+    const cta = createStorybookCtaPill(
+      label,
+      328,
+      74,
+      reward.canClaim ? 'green' : 'orange',
+      () => {
+        void this.handleShareRewardTap();
+      },
+      { fontSize: 25 },
+    );
+    if (this.shareRewardBusy) cta.alpha = 0.72;
+    this.shareBtnHost.addChild(cta);
 
-  private mountRewardIcon(texture: PIXI.Texture | null, kind: ToolKind): void {
     this.rewardIconHost.removeChildren();
-    if (texture && texture.width > 0 && texture.height > 0) {
-      const sp = new PIXI.Sprite(texture);
+    const hasIcon = Boolean(reward.iconTexture && reward.iconTexture.width > 0);
+    if (hasIcon && reward.iconTexture) {
+      const sp = new PIXI.Sprite(reward.iconTexture);
       sp.anchor.set(0.5);
-      const side = 58;
-      const scale = side / Math.max(texture.width, texture.height);
-      sp.scale.set(scale);
+      sp.scale.set(40 / Math.max(reward.iconTexture.width, reward.iconTexture.height));
       this.rewardIconHost.addChild(sp);
-      return;
-    }
-    this.drawFallbackToolIcon(kind);
-  }
-
-  private drawFallbackToolIcon(kind: ToolKind): void {
-    const g = new PIXI.Graphics();
-    g.lineStyle(3, 0x2f3d40, 1);
-    g.beginFill(0xf7fbff);
-    g.drawCircle(0, 0, 20);
-    g.endFill();
-    if (kind === 'remove') {
-      g.lineStyle(5, 0x6b4b2a, 1);
-      g.moveTo(4, 8);
-      g.lineTo(22, 26);
-      g.lineStyle(0);
-      g.beginFill(0x7cc7ff);
-      g.drawRoundedRect(-18, -14, 28, 16, 6);
-      g.endFill();
-      g.beginFill(0x2f79bd);
-      for (let i = 0; i < 4; i += 1) {
-        g.drawRect(-15 + i * 6, 2, 3, 16);
-      }
-      g.endFill();
-    }
-    this.rewardIconHost.addChild(g);
-  }
-
-  private refreshTitleVisual(): void {
-    if (this.titleTexture) {
-      this.titleSprite.texture = this.titleTexture;
-      const maxW = 392;
-      const maxH = 182;
-      const scale = Math.min(maxW / Math.max(1, this.titleTexture.width), maxH / Math.max(1, this.titleTexture.height));
-      this.titleSprite.scale.set(scale);
-      this.titleSprite.visible = true;
-      this.titleText.visible = false;
-      return;
     }
 
-    this.titleSprite.visible = false;
-    this.titleText.visible = true;
-  }
-
-  private createRaySpinner(
-    count: number,
-    innerR: number,
-    outerR: number,
-    color: number,
-    alpha: number,
-  ): PIXI.Container {
-    const root = new PIXI.Container();
-    const g = new PIXI.Graphics();
-    for (let i = 0; i < count; i += 1) {
-      const a = (Math.PI * 2 * i) / count;
-      const spread = i % 2 === 0 ? 0.055 : 0.034;
-      const out = i % 2 === 0 ? outerR : outerR * 0.78;
-      g.beginFill(color, i % 2 === 0 ? alpha : alpha * 0.58);
-      g.moveTo(Math.cos(a - spread) * innerR, Math.sin(a - spread) * innerR);
-      g.lineTo(Math.cos(a) * out, Math.sin(a) * out);
-      g.lineTo(Math.cos(a + spread) * innerR, Math.sin(a + spread) * innerR);
-      g.closePath();
-      g.endFill();
+    if (reward.canClaim) {
+      this.rewardHintText.text = `分享赠 ${toolLabel(reward.toolKind)} +1（今日0/1）`;
+      this.rewardRow.visible = true;
+    } else if (!this.rewardHintText.text) {
+      this.rewardRow.visible = false;
     }
-    g.blendMode = PIXI.BLEND_MODES.ADD;
-    root.addChild(g);
-    return root;
+    const iconSpan = hasIcon ? 46 : 0;
+    const totalW = iconSpan + this.rewardHintText.width;
+    this.rewardIconHost.position.set(-totalW / 2 + 20, 0);
+    this.rewardHintText.position.set(-totalW / 2 + iconSpan, 0);
   }
 
   private mountSparkles(): void {
-    const points = [
-      [-124, -32, 0],
-      [-96, 82, 0.8],
-      [108, -72, 1.5],
-      [126, 54, 2.2],
-      [-26, -126, 2.8],
-      [48, 116, 3.4],
-    ] as const;
-
-    for (const [x, y, phase] of points) {
+    for (let i = 0; i < 8; i += 1) {
       const star = new PIXI.Graphics();
-      star.beginFill(0xffffff, 0.95);
-      star.moveTo(0, -8);
-      star.lineTo(3, -3);
-      star.lineTo(8, 0);
-      star.lineTo(3, 3);
-      star.lineTo(0, 8);
-      star.lineTo(-3, 3);
-      star.lineTo(-8, 0);
-      star.lineTo(-3, -3);
-      star.closePath();
+      star.beginFill(i % 2 === 0 ? 0xffffff : 0xffe46b, 0.96);
+      drawFourPointStar(star, i % 2 === 0 ? 10 : 7, i % 2 === 0 ? 3.2 : 2.4);
       star.endFill();
-      star.beginFill(0xfff0a2, 0.75);
-      star.drawCircle(0, 0, 2.5);
-      star.endFill();
-      star.position.set(x, y);
       star.blendMode = PIXI.BLEND_MODES.ADD;
       this.sparkleRoot.addChild(star);
-      this.sparkles.push({ node: star, phase });
+      this.sparkles.push({
+        node: star,
+        radius: 132 + (i % 3) * 18,
+        angle: (i * Math.PI * 2) / 8,
+        speed: 0.42 + (i % 2) * 0.16,
+        phase: i * 0.9,
+      });
     }
+  }
+
+  private spawnConfettiBurst(): void {
+    this.clearConfetti();
+    const cx = this.screenW / 2;
+    const cy = this.screenH * 0.42;
+    for (let i = 0; i < 28; i += 1) {
+      const g = new PIXI.Graphics();
+      g.beginFill(CONFETTI_COLORS[i % CONFETTI_COLORS.length]!, 0.95);
+      if (i % 2 === 0) g.drawRoundedRect(-5, -3, 10, 6, 2);
+      else g.drawCircle(0, 0, 4.5);
+      g.endFill();
+      const angle = (i / 28) * Math.PI * 2 + (Math.random() - 0.5) * 0.2;
+      const speed = 180 + Math.random() * 240;
+      g.position.set(cx, cy);
+      this.confettiLayer.addChild(g);
+      this.confetti.push({
+        gfx: g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 120,
+        rotSpeed: (Math.random() - 0.5) * 8,
+        life: 0,
+        maxLife: 1.8 + Math.random() * 0.8,
+      });
+    }
+  }
+
+  private clearConfetti(): void {
+    for (const c of this.confetti) {
+      if (c.gfx.parent) c.gfx.parent.removeChild(c.gfx);
+      if (!c.gfx.destroyed) c.gfx.destroy();
+    }
+    this.confetti.length = 0;
   }
 
   private updateAnimation(delta: number): void {
@@ -456,23 +445,43 @@ export class BowlBadgeUnlockOverlay extends PIXI.Container {
       return;
     }
 
-    this.animationTime += delta / 60;
+    const dt = Math.min(0.05, delta / 60);
+    this.animationTime += dt;
     const t = this.animationTime;
-    const settle = Math.min(1, t * 5);
-    this.panelRoot.scale.set(0.92 + settle * 0.08 + Math.sin(t * 5.8) * 0.012);
-    this.raySpinner.rotation += delta * 0.008;
-    this.ringSpinner.rotation -= delta * 0.0045;
-    this.auraRoot.scale.set(1 + Math.sin(t * 4.2) * 0.035);
-    this.titleRoot.y = -188 + Math.sin(t * 4.6) * 2;
-    const badgeBob = Math.sin(t * 3.8) * 3;
+    const settle = Math.min(1, t * 4.5);
+    this.panelRoot.scale.set(0.86 + settle * 0.14);
+    this.panelRoot.alpha = Math.min(1, t * 5);
+
+    this.rayOuter.rotation += dt * 0.36;
+    this.rayInner.rotation -= dt * 0.22;
+    this.auraRoot.scale.set(1 + Math.sin(t * 3.8) * 0.035);
+    this.titleRoot.y = -182 + Math.sin(t * 4.2) * 2.5;
+    const badgeBob = Math.sin(t * 3.4) * 4;
     this.badgeRoot.y = BADGE_ROOT_BASE_Y + badgeBob;
     this.auraRoot.y = BADGE_CENTER_Y + badgeBob;
+    this.newBadgeWrap.y = BADGE_CENTER_Y - 94 + badgeBob;
+    this.newBadgeWrap.rotation = Math.sin(t * 4.0) * 0.06;
+    this.hintText.alpha = 0.65 + Math.sin(t * 4.0) * 0.35;
 
-    for (const sparkle of this.sparkles) {
-      const pulse = (Math.sin(t * 5 + sparkle.phase) + 1) / 2;
-      sparkle.node.alpha = 0.28 + pulse * 0.72;
-      sparkle.node.scale.set(0.65 + pulse * 0.55);
-      sparkle.node.rotation += delta * 0.018;
+    for (const sp of this.sparkles) {
+      const a = sp.angle + t * sp.speed;
+      sp.node.position.set(Math.cos(a) * sp.radius, Math.sin(a) * sp.radius);
+      const pulse = (Math.sin(t * 5 + sp.phase) + 1) / 2;
+      sp.node.alpha = 0.35 + pulse * 0.65;
+      sp.node.scale.set(0.65 + pulse * 0.5);
+    }
+
+    for (const c of this.confetti) {
+      if (c.life >= c.maxLife) {
+        c.gfx.visible = false;
+        continue;
+      }
+      c.life += dt;
+      c.vy += 380 * dt;
+      c.gfx.x += c.vx * dt;
+      c.gfx.y += c.vy * dt;
+      c.gfx.rotation += c.rotSpeed * dt;
+      c.gfx.alpha = Math.max(0, 1 - Math.max(0, c.life - c.maxLife * 0.6) / (c.maxLife * 0.4));
     }
   }
 }

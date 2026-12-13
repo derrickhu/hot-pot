@@ -4,6 +4,7 @@ import { BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY } from '@/gameobjects/BowlReviveOver
 import {
   createFullBleedDim,
   createStorybookCtaPill,
+  getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
 import { attachStorybookPressScale, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
@@ -74,7 +75,9 @@ export class BowlFailSettlementOverlay extends PIXI.Container {
     const W = this.screenW;
     const H = this.screenH;
     const isCompact = H < 1420;
-    const tex = TextureCache.get(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY);
+    const tex =
+      getStorybookModalV2Tex('failBoard') ??
+      TextureCache.get(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY);
     const natW = tex && tex.width > 4 ? tex.width : 646;
     const natH = tex && tex.height > 4 ? tex.height : 900;
     const sc = Math.min((W * 0.80) / natW, (H * (isCompact ? 0.56 : 0.48)) / natH);

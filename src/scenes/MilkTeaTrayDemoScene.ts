@@ -59,6 +59,10 @@ import {
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
 import {
+  createCelebrationResultShell,
+  createSomberFailReviveShell,
+} from '@/utils/storybookResultKits';
+import {
   attachStorybookPressScale,
   createSoftWarmAuraSprite,
   STORYBOOK_FONT_FAMILY,
@@ -3362,86 +3366,83 @@ export class MilkTeaTrayDemoScene implements Scene {
     });
   }
 
-  /** 统一夏日果店暖木绘本风过关/升级结算面板（零烤死文字、支持 9:16 满屏暗底） */
+  /** 旗舰绘本风营业过关 / 店铺升级新品庆典弹窗（旋转金光圣芒 + 五彩礼花 + 欢呼店长 + 3金星 + 悬浮新品展台） */
   private showRoundClearOverlay(result: MilkTeaShopRoundRewardResult): void {
     AudioManager.playBadgeUnlockSound();
     const isLevelUp = result.levelUps > 0;
-    const { root, stage } = createCompactStorybookBoardShell(
-      isLevelUp ? '店铺升级' : '营业过关',
-      undefined,
-      false,
-      false,
-    );
+    const { root, contentLayer, panelW, panelH, isCompact, addSpotlightStage } = createCelebrationResultShell({
+      titleText: isLevelUp ? '店铺升级' : '营业过关',
+      ribbonText: isLevelUp
+        ? `✦ Lv.${result.previousLevel} → Lv.${result.state.shopLevel} 晋级 ✦`
+        : `✦ 果茶店 Lv.${result.state.shopLevel} ✦`,
+      tallBoard: isLevelUp,
+      showStars: true,
+      celebrateBurst: true,
+      showMascot: true,
+    });
+
+    const innerW = Math.round(panelW * 0.78);
 
     if (isLevelUp) {
-      const levelText = new PIXI.Text(`Lv.${result.previousLevel}  →  Lv.${result.state.shopLevel}`, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 30,
-        fill: 0xd05b10,
-        fontWeight: '900',
-      });
-      levelText.anchor.set(0.5);
-      levelText.resolution = 2;
-      levelText.position.set(0, -144);
-      stage.addChild(levelText);
-
       const previousDef = getMilkTeaShopLevelDef(result.previousLevel);
       const currentDef = getMilkTeaShopLevelDef(result.state.shopLevel);
       const unlocked = this.drinkDefs.slice(previousDef.unlockedDrinkCount, currentDef.unlockedDrinkCount);
       const heroDrink = unlocked[0] ?? this.activeDrinks[0];
       if (heroDrink) {
-        const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.58);
-        aura.position.set(-86, -42);
-        stage.addChild(aura);
-        const cup = this.createDrinkVisual(heroDrink.id, 114, 108);
-        cup.position.set(-86, -42);
-        stage.addChild(cup);
-
-        const tag = new PIXI.Text('解锁招牌新品', {
-          fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 18,
-          fill: 0x995826,
-          fontWeight: '900',
+        const cup = this.createDrinkVisual(heroDrink.id, isCompact ? 96 : 108, isCompact ? 92 : 104);
+        addSpotlightStage(cup, isCompact ? 62 : 70, Math.round(-panelH * 0.095), {
+          showNewBadge: true,
+          tintHex: 0xffdf72,
         });
-        tag.anchor.set(0, 0.5);
-        tag.resolution = 2;
-        tag.position.set(-6, -70);
-        stage.addChild(tag);
 
-        const dName = new PIXI.Text(heroDrink.name, {
+        const tag = new PIXI.Text(`解锁招牌新品 · ${heroDrink.name}`, {
           fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 28,
+          fontSize: isCompact ? 21 : 24,
           fill: 0x5c2c10,
           fontWeight: '900',
         });
-        dName.anchor.set(0, 0.5);
-        dName.resolution = 2;
-        dName.position.set(-6, -34);
-        stage.addChild(dName);
-
-        const coinChip = new PIXI.Text(`+ ${result.coins} 金币`, {
-          fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 22,
-          fill: 0xd06a10,
-          fontWeight: '900',
-        });
-        coinChip.anchor.set(0, 0.5);
-        coinChip.resolution = 2;
-        coinChip.position.set(-6, 4);
-        stage.addChild(coinChip);
+        tag.anchor.set(0.5);
+        tag.resolution = 2;
+        if (tag.width > innerW - 14) tag.scale.set((innerW - 14) / tag.width);
+        tag.position.set(0, Math.round(panelH * 0.068));
+        contentLayer.addChild(tag);
       }
+
+      // 升级金币奖励行
+      const coinRow = new PIXI.Container();
+      coinRow.position.set(0, Math.round(panelH * 0.132));
+      const cIcon = createCoinIcon(15);
+      const cText = new PIXI.Text(
+        result.synergyBonusCoins > 0
+          ? `+${result.coins} 金币（含口碑 +${result.synergyBonusCoins}）`
+          : `营业金币 +${result.coins}`,
+        {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: isCompact ? 18 : 20,
+          fill: 0xd05b10,
+          fontWeight: '900',
+        },
+      );
+      cText.anchor.set(0, 0.5);
+      cText.resolution = 2;
+      const cw = 38 + cText.width;
+      cIcon.position.set(-cw / 2 + 15, 0);
+      cText.position.set(-cw / 2 + 38, 0);
+      coinRow.addChild(cIcon, cText);
+      contentLayer.addChild(coinRow);
     } else {
-      const aura = createSoftWarmAuraSprite(210, 0xffd75e, 0.55);
-      aura.position.set(-72, -84);
-      stage.addChild(aura);
+      const heroY = Math.round(-panelH * 0.112);
+      const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.55);
+      aura.position.set(0, heroY);
+      contentLayer.addChild(aura);
 
-      const coinIcon = createCoinIcon(44);
-      coinIcon.position.set(-72, -84);
-      stage.addChild(coinIcon);
-
+      const coinRow = new PIXI.Container();
+      coinRow.position.set(0, heroY);
+      const coinRadius = isCompact ? 26 : 30;
+      const coinIcon = createCoinIcon(coinRadius);
       const coinVal = new PIXI.Text(`+${result.coins}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 56,
+        fontSize: isCompact ? 46 : 52,
         fill: 0xe86114,
         fontWeight: '900',
         stroke: 0xfff8e4,
@@ -3450,52 +3451,76 @@ export class MilkTeaTrayDemoScene implements Scene {
       });
       coinVal.anchor.set(0, 0.5);
       coinVal.resolution = 2;
-      coinVal.position.set(-14, -84);
-      stage.addChild(coinVal);
+      const iconGap = coinRadius * 2 + 10;
+      const span = iconGap + coinVal.width;
+      coinIcon.position.set(-span / 2 + coinRadius, 0);
+      coinVal.position.set(-span / 2 + iconGap, 0);
+      coinRow.addChild(coinIcon, coinVal);
+      contentLayer.addChild(coinRow);
 
       if (result.synergyBonusCoins > 0) {
-        const syn = new PIXI.Text(`含图鉴口碑加成 +${result.synergyBonusCoins} 币`, {
+        const syn = new PIXI.Text(`含全游果坊口碑分红 +${result.synergyBonusCoins} 币`, {
           fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 17,
+          fontSize: 16,
           fill: 0x9b5a22,
           fontWeight: '800',
         });
         syn.anchor.set(0.5);
         syn.resolution = 2;
-        syn.position.set(0, -24);
-        stage.addChild(syn);
+        syn.position.set(0, heroY + 46);
+        contentLayer.addChild(syn);
       }
 
+      // 清晰升店进度条
       const nextLevelDef = getMilkTeaShopLevelDef(result.state.shopLevel);
-      const hintStr = nextLevelDef.clearsToNext > 0
-        ? `再通 ${Math.max(0, nextLevelDef.clearsToNext - result.state.clearsInLevel)} 局升至 Lv.${result.state.shopLevel + 1}`
-        : '已达最高皇冠店级！';
+      const isMax = nextLevelDef.clearsToNext <= 0;
+      const remaining = Math.max(0, nextLevelDef.clearsToNext - result.state.clearsInLevel);
+      const hintStr = isMax
+        ? '已达最高皇冠店级！'
+        : `再通 ${remaining} 局升至 Lv.${result.state.shopLevel + 1}`;
+      const barY = Math.round(panelH * 0.055);
       const hint = new PIXI.Text(hintStr, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 22,
+        fontSize: isCompact ? 18 : 20,
         fill: 0x6e3d1a,
         fontWeight: '900',
       });
       hint.anchor.set(0.5);
       hint.resolution = 2;
-      hint.position.set(0, 14);
-      stage.addChild(hint);
+      hint.position.set(0, barY - 16);
+      contentLayer.addChild(hint);
+
+      const barW = Math.min(innerW - 44, 336);
+      const barH = 14;
+      const ratio = isMax ? 1 : Math.min(1, result.state.clearsInLevel / Math.max(1, nextLevelDef.clearsToNext));
+      const bar = new PIXI.Graphics();
+      bar.beginFill(0xe5cfa7, 1);
+      bar.lineStyle(2, 0x9c6533, 0.8);
+      bar.drawRoundedRect(-barW / 2, barY + 4, barW, barH, barH / 2);
+      bar.endFill();
+      if (ratio > 0.02) {
+        bar.lineStyle(0);
+        bar.beginFill(0xf59d22, 1);
+        bar.drawRoundedRect(-barW / 2 + 2, barY + 6, Math.max(barH - 4, (barW - 4) * ratio), barH - 4, (barH - 4) / 2);
+        bar.endFill();
+      }
+      contentLayer.addChild(bar);
     }
 
     const nextBtn = createStorybookCtaPill(
-      isLevelUp ? '去尝新杯' : '继续营业',
-      356,
-      84,
+      isLevelUp ? '去尝新杯 ▸' : '继续营业 ▸',
+      Math.min(innerW - 14, 356),
+      isCompact ? 68 : 76,
       'green',
       () => {
         AudioManager.playButtonSound();
         this.dismissOverlay(root);
         this.startRound();
       },
-      { fontSize: 30 },
+      { fontSize: isCompact ? 26 : 29 },
     );
-    nextBtn.position.set(0, 102);
-    stage.addChild(nextBtn);
+    nextBtn.position.set(0, Math.round(panelH * (isLevelUp ? 0.245 : 0.205)));
+    contentLayer.addChild(nextBtn);
 
     let canClaim = canClaimMilkTeaShopDailyShareReward();
     let busy = false;
@@ -3504,8 +3529,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       : '炫耀给好友';
     const shareBtn = createStorybookCtaPill(
       shareLabel,
-      296,
-      62,
+      Math.min(innerW - 54, 296),
+      isCompact ? 52 : 58,
       'cream',
       () => {
         if (busy) return;
@@ -3538,215 +3563,15 @@ export class MilkTeaTrayDemoScene implements Scene {
           busy = false;
         })();
       },
-      { fontSize: 21 },
+      { fontSize: 20 },
     );
-    shareBtn.position.set(0, 192);
-    stage.addChild(shareBtn);
+    shareBtn.position.set(0, Math.round(panelH * (isLevelUp ? 0.365 : 0.335)));
+    contentLayer.addChild(shareBtn);
 
     this.overlayRoot.addChild(root);
   }
 
-  private mountClearShareReward(
-    root: PIXI.Container,
-    centerX: number,
-    centerY: number,
-    result: MilkTeaShopRoundRewardResult,
-  ): void {
-    let canClaim = canClaimMilkTeaShopDailyShareReward();
-    let busy = false;
-
-    const shareButton = this.createShareRewardButton();
-    shareButton.position.set(centerX, centerY);
-    root.addChild(shareButton);
-
-    const rewardRow = new PIXI.Container();
-    rewardRow.position.set(centerX, centerY + 62);
-    root.addChild(rewardRow);
-
-    const coinIcon = createCoinIcon(14);
-    coinIcon.position.set(-58, 0);
-    rewardRow.addChild(coinIcon);
-
-    const rewardHint = new PIXI.Text('', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 24,
-      fill: 0xffffff,
-      fontWeight: '900',
-      stroke: 0x3b2316,
-      strokeThickness: 4,
-      lineJoin: 'round',
-    });
-    rewardHint.anchor.set(0, 0.5);
-    rewardHint.resolution = 2;
-    rewardHint.position.set(-38, 0);
-    rewardRow.addChild(rewardHint);
-
-    const refresh = (): void => {
-      const showRewardHint = canClaim;
-      rewardRow.visible = showRewardHint;
-      if (showRewardHint) {
-        rewardHint.text = `+${MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS}（今日0/1）`;
-      }
-      shareButton.alpha = 1;
-      shareButton.eventMode = !busy ? 'static' : 'none';
-      shareButton.cursor = !busy ? 'pointer' : 'default';
-    };
-    refresh();
-
-    shareButton.on('pointertap', () => {
-      if (busy) {
-        return;
-      }
-      if (!canClaim) {
-        AudioManager.playButtonSound();
-        void shareGameForReward({
-          title: pickMilkTeaShopClearShareTitle(result.levelUps),
-          imageUrl: MILK_TEA_SHOP_CLEAR_SHARE_CARD_PATH,
-          query: 'from=share&entry=milk_tea_shop_clear',
-        });
-        return;
-      }
-      busy = true;
-      refresh();
-      AudioManager.playButtonSound();
-      void (async () => {
-        const shareResult = await shareGameForReward({
-          title: pickMilkTeaShopClearShareTitle(result.levelUps),
-          imageUrl: MILK_TEA_SHOP_CLEAR_SHARE_CARD_PATH,
-          query: 'from=share&entry=milk_tea_shop_clear',
-        });
-        if (shareResult === 'unavailable') {
-          this.showToolToast('请在微信小游戏中分享');
-        } else if (shareResult === 'failed') {
-          this.showToolToast('分享未完成，请稍后再试');
-        } else {
-          const coins = claimMilkTeaShopDailyShareReward();
-          if (coins) {
-            canClaim = false;
-            this.coinBar.refresh();
-            this.coinBar.bump();
-            this.showToolToast(`分享成功，金币 +${coins}`);
-            analytics.track('milk_tea_shop_clear_share', {
-              shop_level: this.currentRound.shopLevel,
-              coins,
-              claimed: true,
-            });
-          } else {
-            canClaim = false;
-            this.showToolToast('今日分享奖励已领取');
-          }
-        }
-        busy = false;
-        refresh();
-      })();
-    });
-  }
-
-  private createShareRewardButton(): PIXI.Container {
-    return this.createPillButton('分享', 230, 70, 0x9be45c, 0x6c7a19, 28);
-  }
-
-  private mountClearResultContent(card: PIXI.Container, result: MilkTeaShopRoundRewardResult): void {
-    const coinIcon = createCoinIcon(42);
-    coinIcon.position.set(-112, 8);
-    card.addChild(coinIcon);
-    const coinText = this.createResultText(`金币 +${result.coins}`, 34, 0xd06a10);
-    coinText.anchor.set(0, 0.5);
-    coinText.position.set(-62, 8);
-    card.addChild(coinText);
-
-    if (result.synergyBonusCoins > 0) {
-      const bonusNote = this.createResultText(`鲜果与冰饮图鉴口碑加成 +${result.synergyBonusCoins}`, 19, 0x9b5a22, 2);
-      bonusNote.position.set(0, 48);
-      card.addChild(bonusNote);
-    }
-
-    const nextLevelDef = getMilkTeaShopLevelDef(result.state.shopLevel);
-    if (nextLevelDef.clearsToNext > 0) {
-      const remaining = Math.max(0, nextLevelDef.clearsToNext - result.state.clearsInLevel);
-      const targetLevel = getMilkTeaShopLevelDef(result.state.shopLevel + 1).level;
-      const hint = this.createEmphasizedResultLine([
-        { text: '再完成', fontSize: 27, fill: 0x7a421d },
-        { text: `${remaining}`, fontSize: 36, fill: 0xd06a10 },
-        { text: '局，果茶店可升级到', fontSize: 27, fill: 0x7a421d },
-        { text: `${targetLevel}`, fontSize: 36, fill: 0xd06a10 },
-        { text: '级', fontSize: 27, fill: 0x7a421d },
-      ]);
-      hint.position.set(0, 98);
-      card.addChild(hint);
-    } else {
-      const hintText = this.createResultText('已达到最高等级', 30, 0x7a421d);
-      hintText.position.set(0, 98);
-      card.addChild(hintText);
-    }
-  }
-
-  private mountLevelUpResultContent(card: PIXI.Container, result: MilkTeaShopRoundRewardResult): void {
-    const levelText = this.createResultText(`Lv.${result.previousLevel} → Lv.${result.state.shopLevel}`, 32, 0x8a4217);
-    levelText.position.set(0, -58);
-    card.addChild(levelText);
-
-    const coinIcon = createCoinIcon(34);
-    coinIcon.position.set(-96, 2);
-    card.addChild(coinIcon);
-    const coinLabel = result.synergyBonusCoins > 0
-      ? `金币 +${result.coins} (图鉴+${result.synergyBonusCoins})`
-      : `金币 +${result.coins}`;
-    const coinText = this.createResultText(coinLabel, result.synergyBonusCoins > 0 ? 23 : 28, 0xd06a10);
-    coinText.anchor.set(0, 0.5);
-    coinText.position.set(-52, 2);
-    card.addChild(coinText);
-
-    const previousDef = getMilkTeaShopLevelDef(result.previousLevel);
-    const currentDef = getMilkTeaShopLevelDef(result.state.shopLevel);
-    const unlocked = this.drinkDefs.slice(previousDef.unlockedDrinkCount, currentDef.unlockedDrinkCount).slice(0, 2);
-    const shown = unlocked.length > 0 ? unlocked : this.activeDrinks.slice(0, 1);
-    if (shown.length > 0) {
-      this.mountLevelUpUnlockSection(card, shown, 64);
-    }
-  }
-
-  private mountLevelUpUnlockSection(card: PIXI.Container, drinks: DrinkDef[], topY: number): void {
-    const section = new PIXI.Container();
-    section.position.set(0, topY);
-
-    const cupHeight = 96;
-    const columnStep = drinks.length > 1 ? 108 : 0;
-
-    const prefix = this.createResultText('新饮品解锁：', 22, 0xa35c23, 3);
-    prefix.anchor.set(0, 0);
-    prefix.position.set(-156, 6);
-    section.addChild(prefix);
-
-    const drinksWrap = new PIXI.Container();
-    drinks.forEach((drink, index) => {
-      const column = this.createUnlockDrinkColumn(drink, cupHeight);
-      column.position.set(index * columnStep, 0);
-      drinksWrap.addChild(column);
-    });
-    drinksWrap.position.set(72, 30);
-    section.addChild(drinksWrap);
-    card.addChild(section);
-  }
-
-  private createUnlockDrinkColumn(drink: DrinkDef, cupHeight: number): PIXI.Container {
-    const root = new PIXI.Container();
-    const maxWidth = 92;
-    const nameGap = 2;
-
-    const cup = this.createDrinkVisual(drink.id, cupHeight, maxWidth);
-    cup.position.set(0, 0);
-    root.addChild(cup);
-
-    const name = this.createResultText(drink.name, 21, 0x7a421d, 2);
-    name.anchor.set(0.5, 0);
-    name.position.set(0, cupHeight * 0.5 + nameGap);
-    root.addChild(name);
-
-    return root;
-  }
-
-  /** 统一夏日果店暖木绘本风复活面板（零烤死假截图，主次按钮清晰） */
+  /** 全游统一阴雨冷灰失败复活页（萌宠冷汗 + 惜败进度条 + 暖金救场卡 + 呼吸扫光翡翠绿复活主钮） */
   private showRoundFailOverlay(): void {
     if (this.failOverlayOpen || this.roundSettled || this.isRoundComplete()) {
       return;
@@ -3761,61 +3586,58 @@ export class MilkTeaTrayDemoScene implements Scene {
     });
     this.endDrag(false);
 
-    const { root, stage } = createCompactStorybookBoardShell('吧台满啦', undefined, false, false);
+    const totalBags = Math.max(1, this.currentRound.orderBagCount);
+    const remaining = Math.max(0, totalBags - this.delivered);
+    const ratio = Math.min(1, this.delivered / totalBags);
+    const isUrgentClose = remaining > 0 && (remaining <= 2 || ratio >= 0.45);
+    const progressText = isUrgentClose
+      ? `太可惜啦！只差 ${remaining} 袋订单就过关`
+      : `吧台已满 · 已完成 ${this.delivered}/${totalBags} 袋订单`;
 
-    const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.45);
-    aura.position.set(0, -104);
-    stage.addChild(aura);
-
-    const bag = this.createOrderBagVisual(100, 90);
-    bag.position.set(0, -104);
-    stage.addChild(bag);
-
-    const prog = new PIXI.Text(
-      `已完成 ${this.delivered}/${this.currentRound.orderBagCount} 袋 · 清空托盘即可继续`,
-      {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 21,
-        fill: 0x6e3d1a,
-        fontWeight: '900',
+    let failRoot!: PIXI.Container;
+    failRoot = createSomberFailReviveShell({
+      titleText: '吧台满啦',
+      progressText,
+      progressRatio: ratio,
+      isUrgentClose,
+      rescueCard: {
+        headerText: '✦ 复活立刻获双倍救场增益 ✦',
+        perks: [
+          { iconKind: 'tray', title: '清空吧台', sub: '瞬间腾空全格子' },
+          { iconKind: 'clear', title: '保留进度', sub: `已交 ${this.delivered} 袋不归零` },
+        ],
       },
-    );
-    prog.anchor.set(0.5);
-    prog.resolution = 2;
-    prog.position.set(0, -14);
-    stage.addChild(prog);
-
-    const reviveBtn = createStorybookCtaPill(
-      '清空棋盘复活',
-      370,
-      86,
-      'orange',
-      () => {
-        AudioManager.playButtonSound();
-        void this.runReviveRewardedAction(root);
+      reviveBtn: {
+        label: '免费复活 · 清台翻盘',
+        badgeText: '超值救场',
+        onTap: () => {
+          AudioManager.playButtonSound();
+          void this.runReviveRewardedAction(failRoot);
+        },
       },
-      { fontSize: 27, leftIcon: createStorybookVideoIcon(0.92) },
-    );
-    reviveBtn.position.set(0, 82);
-    stage.addChild(reviveBtn);
+      secondaryButtons: [
+        {
+          label: '重开本局',
+          onTap: () => {
+            AudioManager.playButtonSound();
+            this.dismissOverlay(failRoot);
+            this.failOverlayOpen = false;
+            this.startRound();
+          },
+        },
+        {
+          label: '返回首页',
+          onTap: () => {
+            AudioManager.playButtonSound();
+            this.dismissOverlay(failRoot);
+            this.failOverlayOpen = false;
+            SceneManager.switchTo('home');
+          },
+        },
+      ],
+    });
 
-    const retryBtn = createStorybookCtaPill(
-      '重开本局',
-      300,
-      64,
-      'cream',
-      () => {
-        AudioManager.playButtonSound();
-        this.dismissOverlay(root);
-        this.failOverlayOpen = false;
-        this.startRound();
-      },
-      { fontSize: 23 },
-    );
-    retryBtn.position.set(0, 178);
-    stage.addChild(retryBtn);
-
-    this.overlayRoot.addChild(root);
+    this.overlayRoot.addChild(failRoot);
   }
 
   private async runReviveRewardedAction(panelRoot: PIXI.Container): Promise<void> {

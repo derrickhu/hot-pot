@@ -2695,6 +2695,7 @@ export class FruitSliceEndlessScene implements Scene {
       bestScore: this.bestScore,
       maxCombo: this.maxComboThisRound,
       matchCount: this.matchCountThisRound,
+      coinsEarned: this.lastCoinReward?.totalCoins ?? 0,
       onRetry: () => {
         AudioManager.playButtonSound();
         this.showStartChoiceOrStartRound('retry');
@@ -2743,29 +2744,36 @@ export class FruitSliceEndlessScene implements Scene {
     const burstRoot = new PIXI.Container();
     burstRoot.position.set(centerX, centerY);
     root.addChild(burstRoot);
+    const rays = new PIXI.Container();
     const raysTex = getStorybookModalV2Tex('stageRaysGold');
-    let rays: PIXI.Container;
     if (raysTex) {
-      rays = new PIXI.Container();
       const rsp = new PIXI.Sprite(raysTex);
       rsp.anchor.set(0.5);
-      rsp.width = 460;
-      rsp.height = 460;
+      rsp.width = 480;
+      rsp.height = 480;
       rsp.alpha = 0.78;
       rsp.blendMode = PIXI.BLEND_MODES.ADD;
       rays.addChild(rsp);
-    } else {
-      rays = this.buildRewardRays(20, 84, 220, 0xffe27a, 0.42);
     }
-    burstRoot.addChild(rays);
+    const softAura = createSoftWarmAuraSprite(340, 0xffe066, 0.56);
+    burstRoot.addChild(softAura, rays);
 
-    const title = new PIXI.Text('获得金币', {
+    const ribbonTex = getStorybookModalV2Tex('ribbonV3');
+    if (ribbonTex) {
+      const rib = new PIXI.Sprite(ribbonTex);
+      rib.anchor.set(0.5);
+      rib.scale.set(Math.min(460, W * 0.72) / Math.max(1, ribbonTex.width));
+      rib.position.set(centerX, centerY - 190);
+      root.addChild(rib);
+    }
+
+    const title = new PIXI.Text('战绩金币入账', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 50,
+      fontSize: 40,
       fill: 0xfff06a,
       fontWeight: '900',
       stroke: 0x6d2a10,
-      strokeThickness: 8,
+      strokeThickness: 7.5,
       lineJoin: 'round',
     });
     title.anchor.set(0.5);
@@ -2773,7 +2781,7 @@ export class FruitSliceEndlessScene implements Scene {
     title.resolution = 2;
     root.addChild(title);
 
-    const coin = createCoinIcon(96);
+    const coin = createCoinIcon(100);
     coin.position.set(centerX, centerY);
     root.addChild(coin);
 
@@ -2787,11 +2795,11 @@ export class FruitSliceEndlessScene implements Scene {
       lineJoin: 'round',
     });
     amount.anchor.set(0.5);
-    amount.position.set(centerX, centerY + 134);
+    amount.position.set(centerX, centerY + 136);
     amount.resolution = 2;
     root.addChild(amount);
 
-    const closeHint = new PIXI.Text('点击任意处入账', {
+    const closeHint = new PIXI.Text('点击任意处查看战绩', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 23,
       fill: 0xfdf1d4,
@@ -2815,7 +2823,7 @@ export class FruitSliceEndlessScene implements Scene {
       elapsed += delta / 60;
       rays.rotation += delta * 0.012;
       const settle = 1 - Math.pow(1 - Math.min(1, elapsed * 4), 3);
-      coin.scale.set(0.75 * settle + Math.sin(elapsed * 4.6) * 0.05 * settle);
+      coin.scale.set(0.82 * settle + Math.sin(elapsed * 4.6) * 0.05 * settle);
       closeHint.alpha = 0.6 + Math.sin(elapsed * 4.2) * 0.4;
     };
     this.addTransientTicker(tick);
@@ -2832,25 +2840,6 @@ export class FruitSliceEndlessScene implements Scene {
 
     this.overlayLayer.addChild(root);
     this.endOverlay = root;
-  }
-
-  private buildRewardRays(count: number, innerR: number, outerR: number, color: number, alpha: number): PIXI.Container {
-    const root = new PIXI.Container();
-    const g = new PIXI.Graphics();
-    for (let i = 0; i < count; i += 1) {
-      const a = (Math.PI * 2 * i) / count;
-      const spread = i % 2 === 0 ? 0.06 : 0.036;
-      const out = i % 2 === 0 ? outerR : outerR * 0.78;
-      g.beginFill(color, i % 2 === 0 ? alpha : alpha * 0.6);
-      g.moveTo(Math.cos(a - spread) * innerR, Math.sin(a - spread) * innerR);
-      g.lineTo(Math.cos(a) * out, Math.sin(a) * out);
-      g.lineTo(Math.cos(a + spread) * innerR, Math.sin(a + spread) * innerR);
-      g.closePath();
-      g.endFill();
-    }
-    g.blendMode = PIXI.BLEND_MODES.ADD;
-    root.addChild(g);
-    return root;
   }
 
   private getFruitSliceCoinProgressHint(score: number): string {

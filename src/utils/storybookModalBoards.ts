@@ -16,6 +16,7 @@ export const STORYBOOK_MODAL_V2_ASSETS = {
   compactBoard: `${MODAL_BOARDS_DIR}/storybook_board_compact_v2.png`,
   giftBoard: `${MODAL_BOARDS_DIR}/home_gift_board_v6.png`,
   dailyBoard: `${MODAL_BOARDS_DIR}/daily_board_bg_v2.png`,
+  failBoard: `${MODAL_BOARDS_DIR}/storybook_fail_board_v2.png`,
   cardNormal: `${MODAL_BOARDS_DIR}/daily_card_normal_v2.png`,
   cardActive: `${MODAL_BOARDS_DIR}/daily_card_active_v2.png`,
   cardClaimed: `${MODAL_BOARDS_DIR}/daily_card_claimed_v2.png`,
@@ -390,4 +391,32 @@ export function createStorybookRibbonBadge(
   if (txt.width > width * 0.66) txt.scale.set((width * 0.66) / txt.width);
   wrap.addChild(txt);
   return wrap;
+}
+
+/** 构造手绘小视频图标（清晰标识激励广告按钮，风格与全游暖木/翡翠按钮统一） */
+export function createStorybookVideoIcon(scale = 0.85): PIXI.Container {
+  const icon = new PIXI.Container();
+  const g = new PIXI.Graphics();
+  g.beginFill(0xfffef6, 0.96);
+  g.lineStyle(2.6, 0x5a280d, 1);
+  g.drawRoundedRect(-15, -10, 22, 20, 5);
+  g.endFill();
+  g.beginFill(0xffd75e, 1);
+  g.lineStyle(2.4, 0x5a280d, 1);
+  g.moveTo(9, -6);
+  g.lineTo(18, -10);
+  g.lineTo(18, 10);
+  g.lineTo(9, 6);
+  g.closePath();
+  g.endFill();
+  g.lineStyle(0);
+  g.beginFill(0x5a280d, 0.92);
+  g.moveTo(-7, -5);
+  g.lineTo(2, 0);
+  g.lineTo(-7, 5);
+  g.closePath();
+  g.endFill();
+  icon.addChild(g);
+  icon.scale.set(scale);
+  return icon;
 }

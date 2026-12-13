@@ -4,8 +4,16 @@ import {
   createCompactStorybookBoardShell,
   createFullBleedDim,
   createStorybookCtaPill,
+  createStorybookVideoIcon,
   getStorybookModalV2Tex,
 } from '@/utils/storybookModalBoards';
+import {
+  createCelebrationResultShell,
+  createSomberFailReviveShell,
+} from '@/utils/storybookResultKits';
+import { createCoinIcon } from '@/gameobjects/CoinBar';
+
+export { createStorybookVideoIcon };
 import {
   attachStorybookPressScale,
   createSoftWarmAuraSprite,
@@ -118,34 +126,6 @@ export function createStorybookModalShell(
     panel.addChild(closeBtn);
   }
   return { root, panel, panelW, panelH };
-}
-
-/** 构造手绘小视频图标（清晰标识激励广告按钮，风格与暖木按钮统一） */
-export function createStorybookVideoIcon(scale = 0.85): PIXI.Container {
-  const icon = new PIXI.Container();
-  const g = new PIXI.Graphics();
-  g.beginFill(0xfffef6, 0.96);
-  g.lineStyle(2.6, 0x5a280d, 1);
-  g.drawRoundedRect(-15, -10, 22, 20, 5);
-  g.endFill();
-  g.beginFill(0xffd75e, 1);
-  g.lineStyle(2.4, 0x5a280d, 1);
-  g.moveTo(9, -6);
-  g.lineTo(18, -10);
-  g.lineTo(18, 10);
-  g.lineTo(9, 6);
-  g.closePath();
-  g.endFill();
-  g.lineStyle(0);
-  g.beginFill(0x5a280d, 0.92);
-  g.moveTo(-7, -5);
-  g.lineTo(2, 0);
-  g.lineTo(-7, 5);
-  g.closePath();
-  g.endFill();
-  icon.addChild(g);
-  icon.scale.set(scale);
-  return icon;
 }
 
 /** 带可选视频角标的统一 3D 釉面行动钮 */
@@ -330,63 +310,27 @@ export interface ReviveModalOpts {
 }
 
 export function buildReviveModal(opts: ReviveModalOpts): PIXI.Container {
-  const { root, stage } = createCompactStorybookBoardShell('续命冲分', undefined, false, false);
-
-  const aura = createSoftWarmAuraSprite(220, 0xffd75e, 0.48);
-  aura.position.set(0, -104);
-  stage.addChild(aura);
-
-  const cap = new PIXI.Text('本局得分', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 21,
-    fill: 0x8f5526,
-    fontWeight: '900',
+  return createSomberFailReviveShell({
+    titleText: '切果槽满啦',
+    heroMetric: {
+      label: '本局当前得分',
+      value: `${opts.score}`,
+      subHint: opts.coinProgressHint || '清槽立刻继续冲刺高分！',
+    },
+    rescueCard: {
+      headerText: '✦ 复活立刻获双倍救场增益 ✦',
+      perks: [
+        { iconKind: 'clear', title: '清空切果槽', sub: '瞬间腾空全槽位' },
+        { iconKind: 'slice', title: '续接高分', sub: '保留连击与分数' },
+      ],
+    },
+    reviveBtn: {
+      label: '免费复活 · 清槽冲分',
+      badgeText: '超值救场',
+      onTap: opts.onRevive,
+    },
+    secondaryButtons: [{ label: '放弃复活 · 直接结算', onTap: opts.onAbandon }],
   });
-  cap.anchor.set(0.5);
-  cap.position.set(0, -142);
-  cap.resolution = 2;
-
-  const scoreLbl = new PIXI.Text(`${opts.score}`, {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 60,
-    fill: 0xe65a14,
-    fontWeight: '900',
-    stroke: 0xfff8e2,
-    strokeThickness: 7,
-    lineJoin: 'round',
-  });
-  scoreLbl.anchor.set(0.5);
-  scoreLbl.position.set(0, -86);
-  scoreLbl.resolution = 2;
-
-  const hint = new PIXI.Text(opts.coinProgressHint || '清空切果槽，继续冲刺高分!', {
-    fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 20,
-    fill: 0x70411c,
-    fontWeight: '800',
-    align: 'center',
-    wordWrap: true,
-    wordWrapWidth: 420,
-  });
-  hint.anchor.set(0.5);
-  hint.position.set(0, -16);
-  hint.resolution = 2;
-  stage.addChild(cap, scoreLbl, hint);
-
-  const reviveBtn = createStorybookCtaPill('免费复活清槽', 368, 84, 'green', opts.onRevive, {
-    fontSize: 27,
-    leftIcon: createStorybookVideoIcon(0.92),
-  });
-  reviveBtn.position.set(0, 82);
-  stage.addChild(reviveBtn);
-
-  const abandonBtn = createStorybookCtaPill('直接结算', 260, 60, 'cream', opts.onAbandon, {
-    fontSize: 22,
-  });
-  abandonBtn.position.set(0, 180);
-  stage.addChild(abandonBtn);
-
-  return root;
 }
 
 export interface SettlementModalOpts {
@@ -395,6 +339,7 @@ export interface SettlementModalOpts {
   bestScore: number;
   maxCombo: number;
   matchCount: number;
+  coinsEarned?: number;
   onRetry: () => void;
   onHome: () => void;
   onLeaderboard: () => void;
@@ -402,64 +347,149 @@ export interface SettlementModalOpts {
 }
 
 export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container {
-  const title = opts.isNewBest ? '刷新纪录!' : '切果战绩';
-  const { root, stage } = createCompactStorybookBoardShell(title, undefined, false, false);
+  const isNewBest = opts.isNewBest;
+  const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
+    titleText: isNewBest ? '刷新纪录!' : '切果战绩',
+    ribbonText: isNewBest ? '✦ 刷新历史新纪录 ✦' : undefined,
+    tallBoard: isNewBest,
+    showStars: isNewBest,
+    celebrateBurst: isNewBest,
+    showMascot: true,
+  });
 
-  const aura = createSoftWarmAuraSprite(240, 0xffd75e, opts.isNewBest ? 0.65 : 0.42);
-  aura.position.set(0, -104);
-  stage.addChild(aura);
+  const innerW = Math.round(panelW * 0.78);
+  const heroY = isNewBest ? Math.round(-panelH * 0.145) : Math.round(-panelH * 0.17);
+
+  const aura = createSoftWarmAuraSprite(isNewBest ? 250 : 210, 0xffd75e, isNewBest ? 0.65 : 0.44);
+  aura.position.set(0, heroY);
+  contentLayer.addChild(aura);
+
+  if (isNewBest) {
+    const trophyTex = getStorybookModalV2Tex('trophy');
+    if (trophyTex) {
+      const trophy = new PIXI.Sprite(trophyTex);
+      trophy.anchor.set(0.5);
+      trophy.scale.set((isCompact ? 90 : 104) / Math.max(trophyTex.width, trophyTex.height));
+      trophy.position.set(-Math.round(innerW * 0.29), heroY - 2);
+      contentLayer.addChild(trophy);
+    }
+  }
 
   const scoreVal = new PIXI.Text(`${opts.score}`, {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 64,
-    fill: opts.isNewBest ? 0xff7612 : 0xd94f14,
+    fontSize: isCompact ? 54 : 62,
+    fill: isNewBest ? 0xff7010 : 0xd94f14,
     fontWeight: '900',
     stroke: 0xfff8e2,
     strokeThickness: 7.5,
     lineJoin: 'round',
   });
-  scoreVal.anchor.set(0.5);
-  scoreVal.position.set(0, -112);
+  scoreVal.anchor.set(isNewBest ? 0 : 0.5, 0.5);
+  scoreVal.position.set(isNewBest ? -Math.round(innerW * 0.11) : 0, heroY - (isNewBest ? 8 : 10));
   scoreVal.resolution = 2;
-  stage.addChild(scoreVal);
+  contentLayer.addChild(scoreVal);
 
-  // 一行紧凑数据条（无厚重套娃框）
-  const statStrip = createParchmentCard(446, 56);
-  statStrip.position.set(0, -34);
-  stage.addChild(statStrip);
+  const gapToBest = Math.max(0, opts.bestScore - opts.score);
+  const subPromptText = isNewBest
+    ? '超神切果！全场最佳新高度'
+    : gapToBest > 0
+      ? `距最高纪录仅差 ${gapToBest} 分，再冲一把！`
+      : '已追平历史最高纪录！';
+  const subPrompt = new PIXI.Text(subPromptText, {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: isCompact ? 16 : 18,
+    fill: isNewBest ? 0xc24c0c : 0x855028,
+    fontWeight: '900',
+  });
+  subPrompt.anchor.set(isNewBest ? 0 : 0.5, 0.5);
+  subPrompt.position.set(isNewBest ? -Math.round(innerW * 0.11) : 0, heroY + 34);
+  subPrompt.resolution = 2;
+  if (isNewBest && subPrompt.width > innerW * 0.58) {
+    subPrompt.scale.set((innerW * 0.58) / subPrompt.width);
+  }
+  contentLayer.addChild(subPrompt);
+
+  // 一行紧凑绘本战绩条（无厚重套娃框）
+  const stripY = isNewBest ? Math.round(-panelH * 0.005) : Math.round(-panelH * 0.015);
+  const stripW = Math.min(innerW, 430);
+  const stripH = isCompact ? 48 : 54;
+  const statStrip = createParchmentCard(stripW, stripH);
+  statStrip.position.set(0, stripY);
+  contentLayer.addChild(statStrip);
 
   const subStats = new PIXI.Text(
     `最高 ${Math.max(opts.bestScore, opts.score)}   ·   连切 ×${Math.max(1, opts.maxCombo)}   ·   切消 ${opts.matchCount}`,
     {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
+      fontSize: isCompact ? 17 : 19,
       fill: 0x6b3d1e,
       fontWeight: '900',
     },
   );
   subStats.anchor.set(0.5);
-  subStats.position.set(0, -34);
+  subStats.position.set(0, stripY);
   subStats.resolution = 2;
-  stage.addChild(subStats);
+  if (subStats.width > stripW - 28) subStats.scale.set((stripW - 28) / subStats.width);
+  contentLayer.addChild(subStats);
 
-  if (opts.isNewBest && opts.onShare) {
-    const shareBtn = createStorybookCtaPill('炫耀新纪录', 340, 70, 'orange', opts.onShare, { fontSize: 24 });
-    shareBtn.position.set(0, 44);
-    stage.addChild(shareBtn);
+  // 若本局有金币入账，展示紧凑金光小徽标
+  if ((opts.coinsEarned ?? 0) > 0) {
+    const coinY = stripY + (isCompact ? 42 : 46);
+    const coinRow = new PIXI.Container();
+    coinRow.position.set(0, coinY);
+    const ic = createCoinIcon(14);
+    const ct = new PIXI.Text(`本局入账 +${opts.coinsEarned} 金币`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 17,
+      fill: 0xc95a0e,
+      fontWeight: '900',
+    });
+    ct.anchor.set(0, 0.5);
+    ct.resolution = 2;
+    const totalW = 36 + ct.width;
+    ic.position.set(-totalW / 2 + 14, 0);
+    ct.position.set(-totalW / 2 + 36, 0);
+    coinRow.addChild(ic, ct);
+    contentLayer.addChild(coinRow);
   }
 
-  const rowY = opts.isNewBest ? 128 : 72;
-  const retryBtn = createStorybookCtaPill('再来一局', 220, 74, 'green', opts.onRetry, { fontSize: 25 });
-  retryBtn.position.set(112, rowY);
-  stage.addChild(retryBtn);
+  // 主行动钮：大号翡翠绿「再来一局 ▸」（清晰主视觉焦点）
+  const primaryY = isNewBest ? Math.round(panelH * 0.165) : Math.round(panelH * 0.155);
+  const retryBtn = createStorybookCtaPill(
+    '再来一局 ▸',
+    Math.min(innerW - 14, 356),
+    isCompact ? 66 : 74,
+    'green',
+    opts.onRetry,
+    { fontSize: isCompact ? 25 : 28 },
+  );
+  retryBtn.position.set(0, primaryY);
+  contentLayer.addChild(retryBtn);
 
-  const homeBtn = createStorybookCtaPill('回首页', 194, 70, 'cream', opts.onHome, { fontSize: 23 });
-  homeBtn.position.set(-112, rowY);
-  stage.addChild(homeBtn);
+  // 破纪录专属芒果橙炫耀钮
+  if (isNewBest && opts.onShare) {
+    const shareBtn = createStorybookCtaPill(
+      '炫耀新纪录',
+      Math.min(innerW - 44, 316),
+      isCompact ? 54 : 60,
+      'orange',
+      opts.onShare,
+      { fontSize: 22 },
+    );
+    shareBtn.position.set(0, Math.round(panelH * 0.275));
+    contentLayer.addChild(shareBtn);
+  }
 
-  const rankBtn = createStorybookCtaPill('查看排行榜', 250, 56, 'cream', opts.onLeaderboard, { fontSize: 20 });
-  rankBtn.position.set(0, rowY + 78);
-  stage.addChild(rankBtn);
+  // 底部并排次级胶囊：排行榜 | 返回首页
+  const secY = isNewBest ? Math.round(panelH * 0.372) : Math.round(panelH * 0.305);
+  const gap = 14;
+  const secW = Math.floor((Math.min(innerW - 14, 370) - gap) / 2);
+  const secH = isCompact ? 50 : 56;
+  const rankBtn = createStorybookCtaPill('排行榜', secW, secH, 'cream', opts.onLeaderboard, { fontSize: 20 });
+  rankBtn.position.set(-Math.round(secW / 2 + gap / 2), secY);
+  const homeBtn = createStorybookCtaPill('返回首页', secW, secH, 'cream', opts.onHome, { fontSize: 20 });
+  homeBtn.position.set(Math.round(secW / 2 + gap / 2), secY);
+  contentLayer.addChild(rankBtn, homeBtn);
 
   return root;
 }

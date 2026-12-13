@@ -15,12 +15,13 @@ import {
   createStorybookRibbonBadge,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
+  STORYBOOK_MODAL_V2_ASSETS,
 } from '@/utils/storybookModalBoards';
 import { attachStorybookPressScale, createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
 export const BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY = 'bowl_fail_revive_panel';
-export const BOWL_FAIL_REVIVE_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_fail_revive_panel.png`;
+export const BOWL_FAIL_REVIVE_PANEL_ASSET = STORYBOOK_MODAL_V2_ASSETS.failBoard;
 
 export interface BowlReviveOverlayOptions {
   onRevive: () => void;
@@ -182,7 +183,10 @@ export class BowlReviveOverlay extends PIXI.Container {
     const isCompact = H < 1420;
 
     // 1. 严格 1:1 等比展示阴雨冷灰木板（646×900），零拉伸变形！
-    const tex = this.boardTex ?? TextureCache.get(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY);
+    const tex =
+      this.boardTex ??
+      getStorybookModalV2Tex('failBoard') ??
+      TextureCache.get(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY);
     const natW = tex && tex.width > 4 ? tex.width : 646;
     const natH = tex && tex.height > 4 ? tex.height : 900;
     const maxH = isCompact ? Math.round(H * 0.64) : Math.round(H * 0.56);

@@ -16,6 +16,10 @@ import {
   preloadStorybookModalBoardsV2,
   type StorybookModalV2Key,
 } from '@/utils/storybookModalBoards';
+import {
+  buildEquippedShopkeeperHead,
+  ensureResultMascotAndBoardsReady,
+} from '@/utils/storybookResultKits';
 import { shareGame } from '@/utils/wechatShare';
 
 export const BOWL_PAUSE_PANEL_TEXTURE_KEY = 'bowl_pause_panel_three_buttons';
@@ -77,28 +81,28 @@ export class SettingsPauseOverlay extends PIXI.Container {
     this.panelScreenH = height;
     this.callbacks = callbacks;
 
-    const dim = createFullBleedDim(0.58, 0x241309, () => {
-      if (this.isHomeMode) {
-        AudioManager.playButtonSound();
-        this.visible = false;
-        this.callbacks.onContinue();
-      }
+    const dim = createFullBleedDim(0.62, 0x241309, () => {
+      AudioManager.playButtonSound();
+      this.visible = false;
+      this.callbacks.onContinue();
     });
     this.addChild(dim);
-
-    if (!this.isHomeMode) {
-      this.addArtworkPausePanel(width, height, callbacks);
-      return;
-    }
 
     this.homeContentRoot.eventMode = 'static';
     this.homeContentRoot.on('pointertap', (e) => e.stopPropagation());
     this.addChild(this.homeContentRoot);
-    this.renderHomeStorybookSettings();
-    void preloadStorybookModalBoardsV2().then(() => {
-      if (!this.destroyed) {
+
+    const renderCurrent = (): void => {
+      if (this.destroyed) return;
+      if (this.isHomeMode) {
         this.renderHomeStorybookSettings();
+      } else {
+        this.renderInGameStorybookPause();
       }
+    };
+    renderCurrent();
+    void ensureResultMascotAndBoardsReady().then(() => {
+      renderCurrent();
     });
   }
 
@@ -114,8 +118,11 @@ export class SettingsPauseOverlay extends PIXI.Container {
   }
 
   refreshStorybookArt(): void {
-    if (this.isHomeMode && !this.destroyed) {
+    if (this.destroyed) return;
+    if (this.isHomeMode) {
       this.renderHomeStorybookSettings();
+    } else {
+      this.renderInGameStorybookPause();
     }
   }
 
@@ -448,55 +455,211 @@ export class SettingsPauseOverlay extends PIXI.Container {
     return row;
   }
 
-  setPanelTexture(texture?: PIXI.Texture | null): void {
-    if (!texture) {
-      return;
+  setPanelTexture(_texture?: PIXI.Texture | null): void {
+    // 局内暂停页已全面升级为一体化绘本看板（compactBoard + 营业店长 + 快速音效开关 + 立体果冻三钮），兼容保留旧接口
+    if (!this.isHomeMode && !this.destroyed) {
+      this.renderInGameStorybookPause();
     }
-    this.pausePanelSprite.texture = texture;
-    this.pausePanelSprite.visible = true;
   }
 
-  private addArtworkPausePanel(width: number, height: number, callbacks: SettingsPauseCallbacks): void {
-    const sourceW = 902;
-    const sourceH = 854;
-    const panelW = Math.min(430, Math.floor(width * 0.84));
-    const panelH = Math.round(panelW * (sourceH / sourceW));
-    const panelX = Math.round((width - panelW) / 2);
-    const panelY = Math.round((height - panelH) / 2 - 14);
-    const scaleX = panelW / sourceW;
-    const scaleY = panelH / sourceH;
+  /** 局内暂停弹窗：彻底替换古早烤死塑料旧图，全面统一最新夏日果店绘本画风 */
+  private renderInGameStorybookPause(): void {
+    const old = this.homeContentRoot.removeChildren();
+    for (const c of old) {
+      if (!c.destroyed) c.destroy({ children: true });
+    }
 
-    this.pausePanelSprite.anchor.set(0);
-    this.pausePanelSprite.position.set(panelX, panelY);
-    this.pausePanelSprite.width = panelW;
-    this.pausePanelSprite.height = panelH;
-    this.pausePanelSprite.visible = false;
-    this.addChild(this.pausePanelSprite);
+    this.musicOn.value = AudioManager.isMusicEnabled();
+    this.soundOn.value = AudioManager.isSoundEnabled();
 
-    const addHotspot = (x: number, y: number, w: number, h: number, onTap: () => void): void => {
-      const root = new PIXI.Container();
-      root.position.set(panelX + x * scaleX, panelY + y * scaleY);
-      root.eventMode = 'static';
-      root.cursor = 'pointer';
-      root.hitArea = new PIXI.Rectangle(0, 0, w * scaleX, h * scaleY);
-      root.on('pointertap', () => {
-        AudioManager.playButtonSound();
-        onTap();
+    const boardW = 660;
+    const boardH = 674;
+    const fitScale = Math.min(1, (this.panelScreenW - 26) / boardW, (this.panelScreenH - 160) / boardH);
+    this.homeContentRoot.position.set(
+      Math.round(this.panelScreenW / 2),
+      Math.round(this.panelScreenH * 0.51),
+    );
+    this.homeContentRoot.scale.set(fitScale);
+
+    // 1. 顶部探头的营业萌宠店长（在木板背后，层次自然）
+    const mascot = buildEquippedShopkeeperHead('cheer', 120);
+    if (mascot) {
+      mascot.wrap.position.set(0, -282);
+      this.homeContentRoot.addChild(mascot.wrap);
+    }
+
+    // 2. 一体化手绘鲜果木框看板
+    const boardTex = getStorybookModalV2Tex('compactBoard');
+    if (boardTex) {
+      const bsp = new PIXI.Sprite(boardTex);
+      bsp.anchor.set(0.5);
+      bsp.width = boardW;
+      bsp.height = boardH;
+      this.homeContentRoot.addChild(bsp);
+    } else {
+      const fb = new PIXI.Graphics();
+      fb.beginFill(0xfff9ec, 1);
+      fb.lineStyle(10, 0xb86d35, 1);
+      fb.drawRoundedRect(-260, -240, 520, 510, 30);
+      fb.endFill();
+      this.homeContentRoot.addChild(fb);
+    }
+
+    // 3. 顶部木匾金字「游戏暂停」 + 右上角手绘关闭钮
+    const title = new PIXI.Text('游戏暂停', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 34,
+      fill: 0xffe454,
+      fontWeight: '900',
+      stroke: 0x5c2b10,
+      strokeThickness: 7,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x4a200a,
+      dropShadowAlpha: 0.32,
+      dropShadowDistance: 2.5,
+      dropShadowBlur: 2,
+    });
+    title.anchor.set(0.5);
+    title.resolution = 2;
+    title.position.set(0, -264);
+    this.homeContentRoot.addChild(title);
+
+    const closeBtn = createStorybookCloseButton(56, () => {
+      AudioManager.playButtonSound();
+      this.visible = false;
+      this.callbacks.onContinue();
+    });
+    closeBtn.position.set(282, -242);
+    this.homeContentRoot.addChild(closeBtn);
+
+    // 4. 局内快捷音频双开关条（音乐 / 音效，随时静音不离场）
+    const audioBarY = -132;
+    const makeMiniToggle = (
+      label: string,
+      iconKey: StorybookModalV2Key,
+      state: { value: boolean },
+      onToggle: (v: boolean) => void,
+    ): PIXI.Container => {
+      const card = new PIXI.Container();
+      const cw = 216;
+      const ch = 64;
+      const bg = new PIXI.Graphics();
+      bg.beginFill(0xfff4d8, 0.96);
+      bg.lineStyle(2.4, 0xd4a46a, 0.9);
+      bg.drawRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
+      bg.endFill();
+      card.addChild(bg);
+
+      const icTex = getStorybookModalV2Tex(iconKey);
+      if (icTex) {
+        const ic = new PIXI.Sprite(icTex);
+        ic.anchor.set(0.5);
+        ic.scale.set(36 / Math.max(icTex.width, icTex.height));
+        ic.position.set(-cw / 2 + 30, 0);
+        card.addChild(ic);
+      }
+
+      const lbl = new PIXI.Text(label, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 20,
+        fill: 0x5c2c10,
+        fontWeight: '900',
       });
-      this.addChild(root);
+      lbl.anchor.set(0, 0.5);
+      lbl.resolution = 2;
+      lbl.position.set(-cw / 2 + 54, 0);
+      card.addChild(lbl);
+
+      const tSp = new PIXI.Sprite(PIXI.Texture.EMPTY);
+      tSp.anchor.set(0.5);
+      tSp.position.set(cw / 2 - 48, 0);
+      const tTxt = new PIXI.Text('', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15,
+        fill: 0xffffff,
+        fontWeight: '900',
+        stroke: 0x3b220e,
+        strokeThickness: 3,
+      });
+      tTxt.anchor.set(0.5);
+      tTxt.resolution = 2;
+      card.addChild(tSp, tTxt);
+
+      const redraw = (on: boolean): void => {
+        const t = getStorybookModalV2Tex(on ? 'toggleOn' : 'toggleOff');
+        if (t) {
+          tSp.texture = t;
+          tSp.width = 74;
+          tSp.height = 38;
+        }
+        tTxt.text = on ? '开' : '关';
+        tTxt.position.set(cw / 2 - 48 + (on ? -14 : 14), -1);
+      };
+      redraw(state.value);
+
+      card.eventMode = 'static';
+      card.cursor = 'pointer';
+      card.hitArea = new PIXI.Rectangle(-cw / 2, -ch / 2, cw, ch);
+      attachStorybookPressScale(card, 1);
+      card.on('pointertap', () => {
+        AudioManager.playButtonSound();
+        state.value = !state.value;
+        redraw(state.value);
+        onToggle(state.value);
+      });
+      return card;
     };
 
-    addHotspot(152, 232, 600, 148, () => {
-      this.visible = false;
-      callbacks.onReplay();
-    });
-    addHotspot(152, 412, 600, 148, () => {
-      this.visible = false;
-      callbacks.onHome();
-    });
-    addHotspot(152, 592, 600, 148, () => {
-      this.visible = false;
-      callbacks.onContinue();
-    });
+    const musicChip = makeMiniToggle('音乐', 'iconMusic', this.musicOn, (on) => AudioManager.setMusicEnabled(on));
+    musicChip.position.set(-116, audioBarY);
+    const sfxChip = makeMiniToggle('音效', 'iconSfx', this.soundOn, (on) => AudioManager.setSoundEnabled(on));
+    sfxChip.position.set(116, audioBarY);
+    this.homeContentRoot.addChild(musicChip, sfxChip);
+
+    // 5. 主次清晰的手绘立体果冻三行动钮
+    const continueBtn = createStorybookCtaPill(
+      '继续游戏 ▸',
+      376,
+      82,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.visible = false;
+        this.callbacks.onContinue();
+      },
+      { fontSize: 28 },
+    );
+    continueBtn.position.set(0, -22);
+
+    const replayBtn = createStorybookCtaPill(
+      '重玩本关',
+      344,
+      70,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        this.visible = false;
+        this.callbacks.onReplay();
+      },
+      { fontSize: 25 },
+    );
+    replayBtn.position.set(0, 78);
+
+    const homeBtn = createStorybookCtaPill(
+      '返回首页',
+      310,
+      62,
+      'cream',
+      () => {
+        AudioManager.playButtonSound();
+        this.visible = false;
+        this.callbacks.onHome();
+      },
+      { fontSize: 22 },
+    );
+    homeBtn.position.set(0, 168);
+
+    this.homeContentRoot.addChild(continueBtn, replayBtn, homeBtn);
   }
 }
