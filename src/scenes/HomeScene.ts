@@ -309,6 +309,7 @@ export class HomeScene implements Scene {
       onClaimed: () => {
         this.homeCoinBar.refresh();
         this.homeCoinBar.bump();
+        this.refreshTopStatusPills();
       },
     });
     this.homeMilestoneGiftPanel = new HomeMilestoneGiftPanel();

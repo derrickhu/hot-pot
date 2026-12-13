@@ -1,127 +1,87 @@
 import * as PIXI from 'pixi.js';
+import { getShopkeeperMascotDef } from '@/config/cosmetics';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
-import { GAME_CLUB_DAILY_POST_COINS } from '@/config/economy';
+import { getBowlLevelIndex } from '@/game/BowlProgress';
+import { getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
+import { getFruitSliceBestScore } from '@/game/FruitSliceProgress';
 import {
-  canClaimGameClubDailyPostReward,
-  claimGameClubDailyPostReward,
-  hasClaimedGameClubRewardToday,
+  canClaimGameClubTask,
+  claimGameClubTaskReward,
+  getGameClubTaskProgress,
+  getTodayGameClubTopic,
+  getVisibleGameClubTaskDefs,
+  isGameClubTaskClaimed,
+  type GameClubTaskDef,
+  type GameClubTopicPrompt,
 } from '@/game/GameClubRewardState';
-import { COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH } from '@/gameobjects/CoinBar';
+import { COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import {
-  fetchDailyPostCount,
+  fetchGameClubMetrics,
   isGameClubButtonSupported,
-  type GameClubDailyPostStatus,
+  type GameClubMetricsStatus,
 } from '@/services/GameClubService';
 import {
   createFullBleedDim,
+  createStorybookRibbonBadge,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
-import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import {
+  attachStorybookPressScale,
+  createStorybookCloseButton,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
-export const GAME_CLUB_WELFARE_PANEL_TEXTURE_KEY = 'game_club_welfare_panel';
-export const GAME_CLUB_WELFARE_PANEL_TEXTURE_PATH = 'assets/images/game_club_welfare_panel_empty_v1.png';
-export const GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_KEY = 'game_club_welfare_enter_btn';
-export const GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_PATH = 'assets/images/game_club_welfare_btn_enter_club_v1.png';
+const TICKET_ICON_KEY = 'home_v2_universal_ticket';
+const TICKET_ICON_PATH = 'subpackages/gacha_assets/assets/images/gacha_v2/universal_ticket_v2.png';
 
-/** 空面板贴图原始尺寸（与 assets/images 内 PNG 一致） */
-const PANEL_ART_W = 766;
-const PANEL_ART_H = 1040;
-const ENTER_BTN_ART_W = 688;
-const ENTER_BTN_ART_H = 244;
-
-/**
- * 面板 UI 锚点：母版贴图像素坐标（左上角原点）。
- * 换图 / 换设备时只改这里，运行时按 panelScale 等比缩放。
- */
-const PANEL_LAYOUT = {
-  closeHit: { cx: 733, cy: 54, r: 34 },
-  /** 任务行：三列等间距，整行在任务卡片内容区内水平居中 */
-  taskRow: {
-    cy: 662,
-    innerX: 80,
-    innerW: 606,
-    gap: 28,
-    rewardSize: 92,
-    progressW: 182,
-    progressH: 26,
-    claimW: 124,
-    claimH: 52,
-  },
-  enterBtn: { cx: 383, cy: 918, w: 344 },
-} as const;
-
-interface PanelLayoutMetrics {
-  artW: number;
-  artH: number;
-  displayW: number;
-  displayH: number;
-  scale: number;
-  x: (artX: number) => number;
-  y: (artY: number) => number;
-  len: (artLen: number) => number;
-  centerX: (artX: number) => number;
-  centerY: (artY: number) => number;
-}
-
-function createPanelLayoutMetrics(artW: number, artH: number, displayW: number): PanelLayoutMetrics {
-  const scale = displayW / artW;
-  const displayH = artH * scale;
-  const x = (artX: number): number => artX * scale;
-  const y = (artY: number): number => artY * scale;
-  const len = (artLen: number): number => artLen * scale;
-  return {
-    artW,
-    artH,
-    displayW,
-    displayH,
-    scale,
-    x,
-    y,
-    len,
-    centerX: (artX: number): number => x(artX) - displayW / 2,
-    centerY: (artY: number): number => y(artY) - displayH / 2,
-  };
-}
+/** 与 DailyActivityOverlay 100% 同源的暖橡木绘本大看板基准尺寸 */
+const BASE_BOARD_W = 716;
+const BASE_BOARD_H = 905;
 
 export interface GameClubWelfareOverlayOptions {
-  onClaimed?: (coins: number) => void;
+  onClaimed?: (coins: number, tickets: number) => void;
 }
 
-/** 游戏圈福利弹层：贴图面板 + 程序绘制任务区 + 进入游戏圈按钮 */
+/**
+ * 暖橡木手绘绘本风「游戏圈茶话会」弹层：
+ * - 视觉 100% 统一全游水彩手绘暖木看板（dailyBoard + questStrip + ctaGreen + ctaStone + sealCheck），零程序椭圆框；
+ * - 顶部由玩家当前店长（默认卡皮巴拉）主持「今日热聊话题」，附「复制话题」一键进圈速发；
+ * - 中部 3 阶梯度真校验任务（首入圈见面礼 → 每日点赞 / 每日评论 / 每日发帖晒图送万能道具券），降低破冰门槛并提升晒图转化；
+ * - 底部手绘大绿主钮 1:1 贴合微信原生 wx.createGameClubButton，且仅在打开本弹层时才按需触发微信隐私授权。
+ */
 export class GameClubWelfareOverlay extends PIXI.Container {
   private readonly screenWidth: number;
   private readonly screenHeight: number;
   private readonly options: GameClubWelfareOverlayOptions;
-  private readonly contentRoot = new PIXI.Container();
-  private readonly taskLayer = new PIXI.Container();
+
+  private readonly dimBg: PIXI.Graphics;
+  private readonly cardRoot = new PIXI.Container();
+  private readonly contentLayer = new PIXI.Container();
   private readonly enterClubRoot = new PIXI.Container();
-  private readonly progressText = new PIXI.Text('');
-  private readonly progressFill = new PIXI.Graphics();
-  private readonly progressTrack = new PIXI.Graphics();
-  private readonly rewardIconBg = new PIXI.Graphics();
-  private readonly rewardCardSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private readonly claimBtnRoot = new PIXI.Container();
-  private readonly claimBtnBg = new PIXI.Graphics();
-  private readonly claimBtnSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private readonly claimBtnLabel = new PIXI.Text('');
-  private panelSprite: PIXI.Sprite | null = null;
-  private enterBtnSprite: PIXI.Sprite | null = null;
-  private panelDisplayW = 0;
-  private panelDisplayH = 0;
-  private panelScale = 1;
-  private progressTrackWidth = 0;
-  private progressTrackHeight = 0;
-  private progressTrackX = 0;
-  private progressTrackY = 0;
+
   private gameClubButton: ReturnType<NonNullable<typeof wx.createGameClubButton>> | null = null;
-  private postCount = 0;
+  private metrics: GameClubMetricsStatus = {
+    joined: false,
+    likeCount: 0,
+    commentCount: 0,
+    postCount: 0,
+    supported: isGameClubButtonSupported(),
+  };
+  private currentTopic: GameClubTopicPrompt | null = null;
   private refreshing = false;
   private artReady = false;
+  private animTime = 0;
+  private mascotSprite: PIXI.Sprite | null = null;
+  private mascotBaseScale = 1;
+  private claimPulseNodes: PIXI.Container[] = [];
+  private animTicker: (() => void) | null = null;
+  private popTicker: (() => void) | null = null;
   private readonly returnRefreshTimers: ReturnType<typeof setTimeout>[] = [];
   private lastStatusErrorToastAt = 0;
+
   private readonly onWxShow = (): void => {
     if (!this.canSyncGameClubNativeButton()) {
       return;
@@ -136,80 +96,17 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     this.options = options;
     this.visible = false;
     this.eventMode = 'static';
-    this.buildBase();
-    void this.loadArt();
-    if (typeof wx !== 'undefined' && wx.onShow) {
-      wx.onShow(this.onWxShow);
-    }
-  }
 
-  static preloadTextures(): Promise<void> {
-    return Promise.all([
-      TextureCache.load(GAME_CLUB_WELFARE_PANEL_TEXTURE_KEY, GAME_CLUB_WELFARE_PANEL_TEXTURE_PATH),
-      TextureCache.load(GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_KEY, GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_PATH),
-      TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
-      preloadStorybookModalBoardsV2(),
-    ]).then(() => undefined);
-  }
-
-  destroy(options?: PIXI.IDestroyOptions | boolean): void {
-    this.destroyGameClubNativeButton();
-    this.clearReturnRefreshTimers();
-    if (typeof wx !== 'undefined' && wx.offShow) {
-      wx.offShow(this.onWxShow);
-    }
-    super.destroy(options);
-  }
-
-  open(): void {
-    this.visible = true;
-    this.syncGameClubNativeButton();
-    void this.refreshStatus();
-  }
-
-  close(): void {
-    this.visible = false;
-    this.clearReturnRefreshTimers();
-    this.destroyGameClubNativeButton();
-  }
-
-  layout(): void {
-    if (!this.canSyncGameClubNativeButton()) {
-      this.destroyGameClubNativeButton();
-      return;
-    }
-    this.syncGameClubNativeButton();
-  }
-
-  private buildBase(): void {
-    const dim = createFullBleedDim(0.52, 0x1a2830, () => {
+    this.dimBg = createFullBleedDim(0.56, 0x241309, () => {
       AudioManager.playButtonSound();
       this.close();
     });
-    this.addChild(dim);
+    this.addChild(this.dimBg);
 
-    this.contentRoot.eventMode = 'static';
-    this.contentRoot.on('pointertap', (event) => event.stopPropagation());
-    this.addChild(this.contentRoot);
-
-    this.rewardCardSprite.anchor.set(0.5);
-    this.rewardCardSprite.visible = false;
-    this.claimBtnSprite.anchor.set(0.5);
-    this.claimBtnSprite.visible = false;
-
-    this.taskLayer.addChild(
-      this.rewardIconBg,
-      this.rewardCardSprite,
-      this.progressTrack,
-      this.progressFill,
-      this.progressText,
-    );
-    this.claimBtnRoot.addChild(this.claimBtnBg, this.claimBtnSprite, this.claimBtnLabel);
-    this.claimBtnRoot.on('pointertap', (event) => {
-      event.stopPropagation();
-      this.handleClaimTap();
-    });
-    this.taskLayer.addChild(this.claimBtnRoot);
+    this.cardRoot.eventMode = 'static';
+    this.cardRoot.on('pointertap', (e) => e.stopPropagation());
+    this.cardRoot.addChild(this.contentLayer);
+    this.addChild(this.cardRoot);
 
     this.enterClubRoot.eventMode = 'static';
     this.enterClubRoot.cursor = 'pointer';
@@ -222,218 +119,567 @@ export class GameClubWelfareOverlay extends PIXI.Container {
         api.showToast?.({ title: '请再点一次进入游戏圈', icon: 'none' });
         return;
       }
-      api?.showToast?.({ title: '游戏圈仅微信内可用', icon: 'none' });
+      api?.showToast?.({ title: '游戏圈仅在微信小游戏内可用', icon: 'none' });
     });
+
+    void this.loadArt();
+    if (typeof wx !== 'undefined' && wx.onShow) {
+      wx.onShow(this.onWxShow);
+    }
+  }
+
+  static preloadTextures(): Promise<void> {
+    return Promise.all([
+      TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
+      TextureCache.load(TICKET_ICON_KEY, TICKET_ICON_PATH),
+      preloadStorybookModalBoardsV2(),
+    ]).then(() => undefined);
+  }
+
+  destroy(options?: PIXI.IDestroyOptions | boolean): void {
+    this.stopPopIn();
+    this.stopAnimLoop();
+    this.destroyGameClubNativeButton();
+    this.clearReturnRefreshTimers();
+    if (typeof wx !== 'undefined' && wx.offShow) {
+      wx.offShow(this.onWxShow);
+    }
+    super.destroy(options);
+  }
+
+  open(): void {
+    this.visible = true;
+    this.refreshTopic();
+    this.renderBoard();
+    this.playPopIn();
+    this.startAnimLoop();
+    void this.refreshStatus();
+  }
+
+  close(): void {
+    this.visible = false;
+    this.stopPopIn();
+    this.stopAnimLoop();
+    this.clearReturnRefreshTimers();
+    this.destroyGameClubNativeButton();
+  }
+
+  layout(): void {
+    if (!this.canSyncGameClubNativeButton()) {
+      this.destroyGameClubNativeButton();
+      return;
+    }
+    this.syncGameClubNativeButton();
   }
 
   private async loadArt(): Promise<void> {
     await GameClubWelfareOverlay.preloadTextures();
-    if (this.destroyed) {
-      return;
-    }
-    this.applyArt();
+    if (this.destroyed) return;
     this.artReady = true;
-    this.renderTaskState({ postCount: 0, supported: isGameClubButtonSupported() });
-    if (this.canSyncGameClubNativeButton()) {
+    if (this.visible) {
+      this.renderBoard();
       this.syncGameClubNativeButton();
     }
   }
 
-  private applyArt(): void {
-    const panelTex = TextureCache.get(GAME_CLUB_WELFARE_PANEL_TEXTURE_KEY);
-    const enterTex = TextureCache.get(GAME_CLUB_WELFARE_ENTER_BTN_TEXTURE_KEY);
-    if (!panelTex || !enterTex) {
-      return;
+  private refreshTopic(): void {
+    const mascot = getShopkeeperMascotDef(getEquippedShopkeeperId());
+    this.currentTopic = getTodayGameClubTopic({
+      bowlLevel: getBowlLevelIndex() + 1,
+      fruitBest: getFruitSliceBestScore(),
+      shopkeeperName: mascot.name,
+    });
+  }
+
+  private renderBoard(): void {
+    // 清理旧节点（保留 enterClubRoot 自身引用以维持指针监听）
+    if (this.enterClubRoot.parent) {
+      this.enterClubRoot.parent.removeChild(this.enterClubRoot);
+    }
+    const oldChildren = this.contentLayer.removeChildren();
+    for (const c of oldChildren) {
+      if (!c.destroyed) c.destroy({ children: true });
+    }
+    const oldEnterChildren = this.enterClubRoot.removeChildren();
+    for (const c of oldEnterChildren) {
+      if (!c.destroyed) c.destroy({ children: true });
+    }
+    this.mascotSprite = null;
+    this.claimPulseNodes = [];
+
+    const W = this.screenWidth;
+    const H = this.screenHeight;
+    const maxW = W - 16;
+    const maxH = H - Math.max(122, Game.safeTop + 72);
+    const fitScale = Math.min(1, maxW / BASE_BOARD_W, maxH / BASE_BOARD_H);
+
+    this.cardRoot.position.set(Math.round(W / 2), Math.round(H / 2 + 16));
+
+    const stage = new PIXI.Container();
+    stage.scale.set(fitScale);
+    this.contentLayer.addChild(stage);
+
+    // 1. 统一暖橡木水彩大看板（daily_board_bg_v2.png）
+    const boardTex = getStorybookModalV2Tex('dailyBoard');
+    if (boardTex) {
+      const boardSp = new PIXI.Sprite(boardTex);
+      boardSp.anchor.set(0.5);
+      boardSp.width = BASE_BOARD_W;
+      boardSp.height = BASE_BOARD_H;
+      stage.addChild(boardSp);
+    } else {
+      const fb = new PIXI.Graphics();
+      fb.beginFill(0xfff9ec, 1);
+      fb.lineStyle(12, 0xb86d35, 1);
+      fb.drawRoundedRect(-276, -340, 552, 700, 34);
+      fb.endFill();
+      stage.addChild(fb);
     }
 
-    this.contentRoot.removeChildren();
-    this.taskLayer.removeChildren();
-    this.taskLayer.addChild(
-      this.rewardIconBg,
-      this.rewardCardSprite,
-      this.progressTrack,
-      this.progressFill,
-      this.progressText,
-      this.claimBtnRoot,
-    );
+    // 2. 顶部手绘招牌大标题
+    const titleText = new PIXI.Text('游戏圈福利', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 35,
+      fill: 0xffe454,
+      fontWeight: '900',
+      stroke: 0x5c2b10,
+      strokeThickness: 7.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x4a200a,
+      dropShadowAlpha: 0.35,
+      dropShadowDistance: 3,
+      dropShadowBlur: 2,
+    });
+    titleText.anchor.set(0.5);
+    titleText.resolution = 2;
+    titleText.position.set(0, -378);
+    stage.addChild(titleText);
 
-    const panelMaxW = Math.min(620, this.screenWidth - 48);
-    const artW = panelTex.width > 0 ? panelTex.width : PANEL_ART_W;
-    const artH = panelTex.height > 0 ? panelTex.height : PANEL_ART_H;
-    const layout = createPanelLayoutMetrics(artW, artH, panelMaxW);
-    this.panelDisplayW = layout.displayW;
-    this.panelDisplayH = layout.displayH;
-    this.panelScale = layout.scale;
-    const panelScale = layout.scale;
-
-    const { taskRow, enterBtn: enterAnchor } = PANEL_LAYOUT;
-    const rewardCardSize = Math.round(layout.len(taskRow.rewardSize));
-    const progressArtW = taskRow.progressW;
-    const progressArtH = taskRow.progressH;
-    const claimArtW = taskRow.claimW;
-    const claimArtH = taskRow.claimH;
-    const rowGap = layout.len(taskRow.gap);
-    const rowInnerW = layout.len(taskRow.innerW);
-    const rowTotalW = rewardCardSize + rowGap + layout.len(progressArtW) + rowGap + layout.len(claimArtW);
-    const rowLeft = layout.x(taskRow.innerX) + (rowInnerW - rowTotalW) / 2;
-    const rowCy = layout.y(taskRow.cy);
-
-    this.progressTrackWidth = Math.round(layout.len(progressArtW));
-    this.progressTrackHeight = Math.max(20, Math.round(layout.len(progressArtH)));
-    this.progressTrackX = rowLeft + rewardCardSize + rowGap;
-    this.progressTrackY = rowCy - this.progressTrackHeight / 2;
-
-    const enterBtnW = layout.len(enterAnchor.w);
-    const enterBtnH = enterBtnW * (ENTER_BTN_ART_H / ENTER_BTN_ART_W);
-    const stackTop = (this.screenHeight - this.panelDisplayH) / 2 - 8;
-
-    this.contentRoot.position.set(this.screenWidth / 2, stackTop + this.panelDisplayH / 2);
-
-    this.panelSprite = new PIXI.Sprite(panelTex);
-    this.panelSprite.anchor.set(0.5);
-    this.panelSprite.width = this.panelDisplayW;
-    this.panelSprite.height = this.panelDisplayH;
-    this.contentRoot.addChild(this.panelSprite);
-
-    const closeHit = new PIXI.Container();
-    closeHit.position.set(
-      layout.centerX(PANEL_LAYOUT.closeHit.cx),
-      layout.centerY(PANEL_LAYOUT.closeHit.cy),
-    );
-    closeHit.eventMode = 'static';
-    closeHit.cursor = 'pointer';
-    closeHit.hitArea = new PIXI.Circle(0, 0, Math.max(18, layout.len(PANEL_LAYOUT.closeHit.r)));
-    closeHit.on('pointertap', (event) => {
-      event.stopPropagation();
+    // 3. 右上角手绘珊瑚红陶瓷关闭钮
+    const closeBtn = createStorybookCloseButton(56, () => {
       AudioManager.playButtonSound();
       this.close();
     });
-    this.contentRoot.addChild(closeHit);
+    closeBtn.position.set(270, -334);
+    stage.addChild(closeBtn);
 
-    this.taskLayer.position.set(-this.panelDisplayW / 2, -this.panelDisplayH / 2);
-    this.contentRoot.addChild(this.taskLayer);
+    // 4. 顶部「卡皮巴拉店长主持 · 今日热聊话题」区（零嵌套框，清透手绘排版）
+    this.buildTopicHostSection(stage);
 
-    const rewardCardX = rowLeft + rewardCardSize / 2;
-    const rewardCardY = rowCy;
-    this.rewardIconBg.clear();
-    const rewardTileTex = getStorybookModalV2Tex('cardNormal');
-    if (rewardTileTex) {
-      this.rewardCardSprite.texture = rewardTileTex;
-      this.rewardCardSprite.width = rewardCardSize;
-      this.rewardCardSprite.height = rewardCardSize;
-      this.rewardCardSprite.position.set(rewardCardX, rewardCardY);
-      this.rewardCardSprite.visible = true;
-    } else {
-      this.rewardCardSprite.visible = false;
-      this.rewardIconBg.beginFill(0xf3e8d1, 0.96);
-      this.rewardIconBg.lineStyle(2, 0xe2d1b2, 1);
-      this.rewardIconBg.drawRoundedRect(
-        rewardCardX - rewardCardSize / 2,
-        rewardCardY - rewardCardSize / 2,
-        rewardCardSize,
-        rewardCardSize,
-        Math.round(12 * panelScale),
-      );
-      this.rewardIconBg.endFill();
-    }
+    // 极细暖木发丝分隔线
+    const divider = new PIXI.Graphics();
+    divider.lineStyle(2, 0xd8bd96, 0.72);
+    divider.moveTo(-244, -124);
+    divider.lineTo(244, -124);
+    stage.addChild(divider);
 
-    const coinTex = TextureCache.get(COIN_ICON_TEXTURE_KEY);
-    if (coinTex) {
-      const coinIcon = new PIXI.Sprite(coinTex);
-      coinIcon.anchor.set(0.5);
-      coinIcon.scale.set(0.40 * panelScale * (artW / 620));
-      coinIcon.position.set(rewardCardX, rewardCardY - Math.round(rewardCardSize * 0.08));
-      this.taskLayer.addChild(coinIcon);
-    }
-
-    const rewardAmount = new PIXI.Text(String(GAME_CLUB_DAILY_POST_COINS), {
-      fontSize: Math.round(34 * panelScale),
-      fill: 0xd07a12,
-      fontWeight: '900',
-      stroke: 0xffffff,
-      strokeThickness: 4,
+    // 5. 三阶梯度互动领奖带（questStrip 手绘底条：首入圈/点赞 + 评论 + 发帖晒图送万能券）
+    const tasks = getVisibleGameClubTaskDefs();
+    tasks.forEach((def, idx) => {
+      const row = this.buildTaskStripRow(def);
+      row.position.set(0, -64 + idx * 96);
+      stage.addChild(row);
     });
-    rewardAmount.anchor.set(0.5);
-    rewardAmount.position.set(
-      rewardCardX,
-      rewardCardY + Math.round(rewardCardSize * 0.22),
-    );
-    rewardAmount.resolution = 2;
-    this.taskLayer.addChild(rewardAmount);
 
-    this.progressTrack.clear();
-    this.progressTrack.beginFill(0xb99a7a);
-    this.progressTrack.lineStyle(3, 0x70432b, 1);
-    this.progressTrack.drawRoundedRect(
-      this.progressTrackX,
-      this.progressTrackY,
-      this.progressTrackWidth,
-      this.progressTrackHeight,
-      this.progressTrackHeight / 2,
-    );
-    this.progressTrack.endFill();
-    this.progressFill.position.set(this.progressTrackX, this.progressTrackY);
+    // 6. 底部状态提示（无框裸排清晰短句）
+    const statusStr = this.resolveStatusLine();
+    const statusTxt = new PIXI.Text(statusStr, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 17,
+      fill: this.metrics.error ? 0xb8461c : 0x7d522c,
+      fontWeight: '800',
+      align: 'center',
+      wordWrap: true,
+      breakWords: true,
+      wordWrapWidth: 480,
+    });
+    statusTxt.anchor.set(0.5);
+    statusTxt.resolution = 2;
+    statusTxt.position.set(0, 198);
+    stage.addChild(statusTxt);
 
-    this.progressText.style = {
-      fontSize: Math.round(22 * panelScale),
-      fill: 0x5b2b14,
+    // 7. 底部超大高光手绘翡翠绿「进入游戏圈领好礼」主按钮（1:1 承接 wx.createGameClubButton）
+    const btnW = 392;
+    const btnH = 84;
+    const ctaTex = getStorybookModalV2Tex('ctaGreen');
+    if (ctaTex) {
+      const sp = new PIXI.Sprite(ctaTex);
+      sp.anchor.set(0.5);
+      sp.width = btnW;
+      sp.height = btnH;
+      this.enterClubRoot.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0x4cb944, 1);
+      g.lineStyle(4, 0x205e1a, 1);
+      g.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, 28);
+      g.endFill();
+      this.enterClubRoot.addChild(g);
+    }
+    const ctaLabel = new PIXI.Text('进入游戏圈领好礼', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 28,
+      fill: 0xffffff,
       fontWeight: '900',
-    };
-    this.progressText.anchor.set(0.5, 0);
-    this.progressText.resolution = 2;
-    this.progressText.position.set(
-      this.progressTrackX + this.progressTrackWidth / 2,
-      this.progressTrackY + this.progressTrackHeight + 4,
-    );
+      stroke: 0x1e5c14,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x16440f,
+      dropShadowAlpha: 0.4,
+      dropShadowBlur: 3,
+      dropShadowDistance: 2,
+    });
+    ctaLabel.anchor.set(0.5);
+    ctaLabel.resolution = 2;
+    ctaLabel.position.set(0, -3);
+    this.enterClubRoot.addChild(ctaLabel);
+    this.enterClubRoot.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
+    this.enterClubRoot.position.set(0, 272);
+    stage.addChild(this.enterClubRoot);
+  }
 
-    const claimW = Math.round(layout.len(claimArtW));
-    const claimH = Math.round(layout.len(claimArtH));
-    this.claimBtnRoot.position.set(
-      rowLeft + rewardCardSize + rowGap + this.progressTrackWidth + rowGap + claimW / 2,
-      rowCy - claimH / 2,
-    );
-    this.claimBtnRoot.hitArea = new PIXI.Rectangle(-claimW / 2, 0, claimW, claimH);
+  private buildTopicHostSection(stage: PIXI.Container): void {
+    const topic = this.currentTopic ?? getTodayGameClubTopic({ bowlLevel: 1, fruitBest: 0, shopkeeperName: '卡皮巴拉' });
 
-    // 进入游戏圈：锚点相对面板母版坐标，随 panelScale 缩放
-    this.enterBtnSprite = new PIXI.Sprite(enterTex);
-    this.enterBtnSprite.anchor.set(0.5);
-    this.enterBtnSprite.width = enterBtnW;
-    this.enterBtnSprite.height = enterBtnH;
-    this.enterBtnSprite.position.set(layout.centerX(enterAnchor.cx), layout.centerY(enterAnchor.cy));
-    this.contentRoot.addChild(this.enterBtnSprite);
+    // 左侧：玩家当前店长立绘（默认呆萌卡皮巴拉，直接与画布自然融合，零程序框！）
+    const mascotDef = getShopkeeperMascotDef(getEquippedShopkeeperId());
+    const mascotTex = TextureCache.get(mascotDef.textureKey)
+      ?? TextureCache.get(`catalog_shopkeeper_${mascotDef.id}`);
+    if (mascotTex && mascotTex !== PIXI.Texture.EMPTY && mascotTex.width > 16) {
+      const sp = new PIXI.Sprite(mascotTex);
+      sp.anchor.set(0.5);
+      const scale = 138 / Math.max(1, Math.max(mascotTex.width, mascotTex.height));
+      sp.scale.set(scale);
+      sp.position.set(-182, -206);
+      stage.addChild(sp);
+      this.mascotSprite = sp;
+      this.mascotBaseScale = scale;
+    }
 
-    this.enterClubRoot.position.set(layout.centerX(enterAnchor.cx), layout.centerY(enterAnchor.cy));
-    this.enterClubRoot.hitArea = new PIXI.Rectangle(-enterBtnW / 2, -enterBtnH / 2, enterBtnW, enterBtnH);
-    this.contentRoot.addChild(this.enterClubRoot);
+    // 右上：手绘珊瑚鎏金缎带「今日热聊 · 话题标签」
+    const ribbon = createStorybookRibbonBadge(`今日热聊 · ${topic.tag}`, 196, 36, 15);
+    ribbon.position.set(-14, -256);
+    stage.addChild(ribbon);
+
+    // 右上角：一键「复制话题」手绘石钮（进圈粘贴直接发帖，大幅降低玩家发帖门槛！）
+    const copyBtn = this.createSmallActionButton('复制话题', 112, 38, 'stone', () => {
+      AudioManager.playButtonSound();
+      this.copyTodayTopicToClipboard(topic);
+    });
+    copyBtn.position.set(188, -256);
+    stage.addChild(copyBtn);
+
+    // 右下：无框大字话题正文（严格 breakWords 2 行清朗排版，绝不越过右木框！）
+    const headline = new PIXI.Text(topic.headline, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      lineHeight: 29,
+      fill: 0x54260c,
+      fontWeight: '900',
+      wordWrap: true,
+      breakWords: true,
+      wordWrapWidth: 342,
+    });
+    headline.anchor.set(0, 0.5);
+    headline.resolution = 2;
+    headline.position.set(-106, -196);
+    stage.addChild(headline);
+
+    const tip = new PIXI.Text('点上方「复制话题」，进圈粘贴直接发帖~', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 15,
+      fill: 0x9b6639,
+      fontWeight: '800',
+    });
+    tip.anchor.set(0, 0.5);
+    tip.resolution = 2;
+    tip.position.set(-106, -148);
+    stage.addChild(tip);
+  }
+
+  private buildTaskStripRow(def: GameClubTaskDef): PIXI.Container {
+    const row = new PIXI.Container();
+    const stripW = 496;
+    const stripH = 84;
+
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = stripW;
+      sp.height = stripH;
+      row.addChild(sp);
+    } else {
+      const fb = new PIXI.Graphics();
+      fb.beginFill(0xfff5de, 1);
+      fb.lineStyle(2.5, 0xd9b88c, 1);
+      fb.drawRoundedRect(-stripW / 2, -stripH / 2, stripW, stripH, 20);
+      fb.endFill();
+      row.addChild(fb);
+    }
+
+    const claimed = isGameClubTaskClaimed(def.id);
+    const progress = getGameClubTaskProgress(def.id, this.metrics);
+    const claimable = canClaimGameClubTask(def.id, this.metrics);
+
+    // 1. 左侧：真实手绘奖励图标（金币 / 金币 + 万能道具券组合）
+    const iconCenterX = -194;
+    if (def.tickets > 0) {
+      const coinIc = createCoinIcon(18);
+      coinIc.position.set(iconCenterX - 18, -12);
+      row.addChild(coinIc);
+
+      const ticketTex = TextureCache.get(TICKET_ICON_KEY);
+      if (ticketTex && ticketTex !== PIXI.Texture.EMPTY && ticketTex.width > 4) {
+        const tSp = new PIXI.Sprite(ticketTex);
+        tSp.anchor.set(0.5);
+        tSp.scale.set(40 / Math.max(1, Math.max(ticketTex.width, ticketTex.height)));
+        tSp.position.set(iconCenterX + 18, -11);
+        row.addChild(tSp);
+      }
+
+      const qtyTxt = new PIXI.Text(`+${def.coins} · 券×${def.tickets}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15,
+        fill: 0xffe45c,
+        fontWeight: '900',
+        stroke: 0x6b2f08,
+        strokeThickness: 4,
+        lineJoin: 'round',
+      });
+      qtyTxt.anchor.set(0.5);
+      qtyTxt.resolution = 2;
+      qtyTxt.position.set(iconCenterX, 22);
+      row.addChild(qtyTxt);
+    } else {
+      const coinIc = createCoinIcon(23);
+      coinIc.position.set(iconCenterX, -11);
+      row.addChild(coinIc);
+
+      const qtyTxt = new PIXI.Text(`+${def.coins}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 18,
+        fill: 0xffe45c,
+        fontWeight: '900',
+        stroke: 0x6b2f08,
+        strokeThickness: 4.5,
+        lineJoin: 'round',
+      });
+      qtyTxt.anchor.set(0.5);
+      qtyTxt.resolution = 2;
+      qtyTxt.position.set(iconCenterX, 21);
+      row.addChild(qtyTxt);
+    }
+
+    // 2. 中部：任务标题 + 清晰文字进度（零丑陋棕色扁进度条！）
+    const titleX = -118;
+    const titleTxt = new PIXI.Text(def.title, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 21,
+      fill: 0x4f230a,
+      fontWeight: '900',
+    });
+    titleTxt.anchor.set(0, 0.5);
+    titleTxt.resolution = 2;
+    titleTxt.position.set(titleX, -14);
+    row.addChild(titleTxt);
+
+    const subText = claimed
+      ? (def.once ? '见面礼已领取 ✓' : '今日奖励已领取 ✓')
+      : claimable
+        ? `已达成 (${progress}/${def.target}) · 快来领奖！`
+        : `${def.subtitle}  (${progress}/${def.target})`;
+    const subColor = claimed ? 0x3b8c42 : claimable ? 0xd95f12 : 0x8f643e;
+    const subTxt = new PIXI.Text(subText, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 15.5,
+      fill: subColor,
+      fontWeight: '800',
+    });
+    subTxt.anchor.set(0, 0.5);
+    subTxt.resolution = 2;
+    if (subTxt.width > 224) subTxt.scale.set(224 / subTxt.width);
+    subTxt.position.set(titleX, 16);
+    row.addChild(subTxt);
+
+    // 3. 右侧：已领绿火漆印章 / 可领跳动绿按钮 / 待完成石钮
+    const actionX = 178;
+    if (claimed) {
+      const sealTex = getStorybookModalV2Tex('sealCheck');
+      if (sealTex) {
+        const seal = new PIXI.Sprite(sealTex);
+        seal.anchor.set(0.5);
+        seal.scale.set(54 / Math.max(1, Math.max(sealTex.width, sealTex.height)));
+        seal.position.set(actionX, 0);
+        row.addChild(seal);
+      } else {
+        const doneTxt = new PIXI.Text('已领', {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 20,
+          fill: 0x3b8c42,
+          fontWeight: '900',
+        });
+        doneTxt.anchor.set(0.5);
+        doneTxt.position.set(actionX, 0);
+        row.addChild(doneTxt);
+      }
+    } else if (claimable) {
+      const btn = this.createSmallActionButton('领取', 112, 48, 'green', () => {
+        this.handleClaimTask(def);
+      });
+      btn.position.set(actionX, 0);
+      row.addChild(btn);
+      this.claimPulseNodes.push(btn);
+    } else {
+      const btn = this.createSmallActionButton('待完成', 112, 46, 'stone', () => {
+        AudioManager.playButtonSound();
+        const api = typeof wx !== 'undefined' ? wx : null;
+        api?.showToast?.({
+          title: `点下方绿色大按钮进游戏圈完成「${def.title}」`,
+          icon: 'none',
+        });
+      });
+      btn.alpha = 0.88;
+      btn.position.set(actionX, 0);
+      row.addChild(btn);
+    }
+
+    return row;
+  }
+
+  private createSmallActionButton(
+    label: string,
+    w: number,
+    h: number,
+    variant: 'green' | 'stone',
+    onTap: () => void,
+  ): PIXI.Container {
+    const root = new PIXI.Container();
+    root.eventMode = 'static';
+    root.cursor = 'pointer';
+    root.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+
+    const tex = getStorybookModalV2Tex(variant === 'green' ? 'ctaGreen' : 'ctaStone');
+    if (tex) {
+      const sp = new PIXI.Sprite(tex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      root.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(variant === 'green' ? 0x4db844 : 0xdcc5a3, 1);
+      g.lineStyle(3, variant === 'green' ? 0x1e5c14 : 0x7b532f, 1);
+      g.drawRoundedRect(-w / 2, -h / 2, w, h, 14);
+      g.endFill();
+      root.addChild(g);
+    }
+
+    const txt = new PIXI.Text(label, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: h >= 46 ? 21 : 17,
+      fill: variant === 'green' ? 0xffffff : 0x5c3416,
+      fontWeight: '900',
+      stroke: variant === 'green' ? 0x1d5b14 : 0xfff7e4,
+      strokeThickness: variant === 'green' ? 4.5 : 2.5,
+      lineJoin: 'round',
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    txt.position.set(0, -1);
+    root.addChild(txt);
+
+    attachStorybookPressScale(root, 1);
+    root.on('pointertap', (e) => {
+      e.stopPropagation();
+      onTap();
+    });
+    return root;
+  }
+
+  private copyTodayTopicToClipboard(topic: GameClubTopicPrompt): void {
+    const api = typeof wx !== 'undefined' ? wx : null;
+    if (api?.setClipboardData) {
+      api.setClipboardData({
+        data: topic.copyText,
+        success: () => {
+          api.showToast?.({ title: '已复制话题！进游戏圈粘贴即可发帖~', icon: 'none', duration: 2200 });
+        },
+        fail: () => {
+          api.showToast?.({ title: '复制失败，请直接进圈分享~', icon: 'none' });
+        },
+      });
+      return;
+    }
+    api?.showToast?.({ title: '已准备话题，进游戏圈直接开聊~', icon: 'none' });
+  }
+
+  private resolveStatusLine(): string {
+    if (this.refreshing) {
+      return '正在同步微信游戏圈互动进度...';
+    }
+    if (this.metrics.error) {
+      return this.metrics.error;
+    }
+    return '进圈点赞 / 留言 / 发帖后返回，进度自动刷新';
+  }
+
+  private handleClaimTask(def: GameClubTaskDef): void {
+    const res = claimGameClubTaskReward(def.id, this.metrics);
+    if (!res.ok) return;
+    AudioManager.playButtonSound();
+    const api = typeof wx !== 'undefined' ? wx : null;
+    const rewardMsg = res.tickets > 0
+      ? `领取成功！+${res.coins} 金币 + 万能道具券 ×${res.tickets}`
+      : `领取成功！+${res.coins} 金币`;
+    api?.showToast?.({ title: rewardMsg, icon: 'none', duration: 2200 });
+    this.options.onClaimed?.(res.coins, res.tickets);
+    this.renderBoard();
+    this.syncGameClubNativeButton();
   }
 
   private async refreshStatus(): Promise<void> {
-    if (this.refreshing || !this.visible) {
-      return;
-    }
+    if (this.refreshing) return;
     this.refreshing = true;
+    if (this.visible) {
+      this.renderBoard();
+      this.syncGameClubNativeButton();
+    }
     try {
-      const status = await fetchDailyPostCount();
-      this.postCount = status.postCount;
-      this.renderTaskState(status);
-      this.showStatusErrorToast(status.error);
-      if (status.postCount >= 1) {
-        this.clearReturnRefreshTimers();
+      const status = await fetchGameClubMetrics();
+      if (this.destroyed) return;
+      this.metrics = status;
+      if (status.error && this.visible) {
+        this.maybeToastStatusError(status.error);
       }
     } finally {
       this.refreshing = false;
+      if (!this.destroyed && this.visible) {
+        this.renderBoard();
+        this.syncGameClubNativeButton();
+      }
     }
+  }
+
+  private maybeToastStatusError(message: string): void {
+    const now = Date.now();
+    if (now - this.lastStatusErrorToastAt < 1800) return;
+    this.lastStatusErrorToastAt = now;
+    const api = typeof wx !== 'undefined' ? wx : null;
+    api?.showToast?.({ title: message, icon: 'none' });
   }
 
   private scheduleReturnRefreshes(): void {
     this.clearReturnRefreshTimers();
-    for (const delayMs of [0, 1500, 4000, 8000]) {
+    void this.refreshStatus();
+    // 微信游戏圈社区计数偶发延迟落库，返回后 1.2s 与 3s 各复查一次
+    for (const delay of [1200, 3000]) {
       const timer = setTimeout(() => {
-        if (!this.visible || this.destroyed) {
-          return;
-        }
+        if (!this.visible || this.destroyed) return;
         void this.refreshStatus();
-      }, delayMs);
+      }, delay);
       this.returnRefreshTimers.push(timer);
     }
   }
@@ -441,109 +687,73 @@ export class GameClubWelfareOverlay extends PIXI.Container {
   private clearReturnRefreshTimers(): void {
     while (this.returnRefreshTimers.length > 0) {
       const timer = this.returnRefreshTimers.pop();
-      if (timer) {
-        clearTimeout(timer);
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  private playPopIn(): void {
+    this.stopPopIn();
+    this.cardRoot.scale.set(0.88);
+    this.dimBg.alpha = 0;
+    let elapsed = 0;
+    const duration = 0.22;
+    const tick = (): void => {
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      const t = Math.min(1, elapsed / duration);
+      const easeOutBack = 1 + 1.8 * Math.pow(t - 1, 3) + 0.8 * Math.pow(t - 1, 2);
+      this.cardRoot.scale.set(easeOutBack);
+      this.dimBg.alpha = t;
+      if (t >= 1) {
+        this.stopPopIn();
+        this.syncGameClubNativeButton();
       }
-    }
-  }
-
-  private showStatusErrorToast(error?: string): void {
-    if (!error) {
-      return;
-    }
-    const now = Date.now();
-    if (now - this.lastStatusErrorToastAt < 5000) {
-      return;
-    }
-    this.lastStatusErrorToastAt = now;
-    const api = typeof wx !== 'undefined' ? wx : null;
-    api?.showToast?.({ title: error, icon: 'none', duration: 2600 });
-  }
-
-  private renderTaskState(status: GameClubDailyPostStatus): void {
-    if (!this.artReady) {
-      return;
-    }
-
-    const done = Math.min(1, this.postCount);
-    const progressW = Math.max(0, Math.min(1, done)) * this.progressTrackWidth;
-    this.progressFill.clear();
-    this.progressFill.beginFill(0xffb347);
-    this.progressFill.drawRoundedRect(
-      0,
-      0,
-      progressW,
-      this.progressTrackHeight,
-      this.progressTrackHeight / 2,
-    );
-    this.progressFill.endFill();
-    this.progressText.text = `${done}/1`;
-
-    const claimable = canClaimGameClubDailyPostReward(this.postCount);
-    const claimed = hasClaimedGameClubRewardToday();
-    const claimW = Math.round(PANEL_LAYOUT.taskRow.claimW * this.panelScale);
-    const claimH = Math.round(PANEL_LAYOUT.taskRow.claimH * this.panelScale);
-
-    this.claimBtnBg.clear();
-    const btnTex = getStorybookModalV2Tex(claimable ? 'ctaOrange' : 'ctaStone');
-    if (btnTex) {
-      this.claimBtnSprite.texture = btnTex;
-      this.claimBtnSprite.width = claimW + 10;
-      this.claimBtnSprite.height = claimH + 6;
-      this.claimBtnSprite.position.set(0, claimH / 2);
-      this.claimBtnSprite.visible = true;
-    } else {
-      this.claimBtnSprite.visible = false;
-      this.claimBtnBg.beginFill(claimable ? 0xffa629 : 0xb5a187);
-      this.claimBtnBg.lineStyle(3, claimable ? 0x7a3408 : 0x5c4734, 1);
-      this.claimBtnBg.drawRoundedRect(-claimW / 2, 0, claimW, claimH, claimH / 2);
-      this.claimBtnBg.endFill();
-    }
-    this.claimBtnLabel.text = claimed ? '已领取' : '领取';
-    this.claimBtnLabel.style = {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: Math.round(24 * this.panelScale),
-      fill: 0xfffef8,
-      fontWeight: '900',
-      stroke: claimable ? 0x7a3408 : 0x5c4734,
-      strokeThickness: 4,
-      lineJoin: 'round',
     };
-    this.claimBtnLabel.anchor.set(0.5);
-    this.claimBtnLabel.position.set(0, claimH / 2 - 1);
-    this.claimBtnLabel.resolution = 2;
-    this.claimBtnRoot.cursor = claimable ? 'pointer' : 'default';
-    this.claimBtnRoot.eventMode = claimable ? 'static' : 'none';
+    this.popTicker = tick;
+    Game.ticker.add(tick);
   }
 
-  private handleClaimTap(): void {
-    if (!canClaimGameClubDailyPostReward(this.postCount)) {
-      const api = typeof wx !== 'undefined' ? wx : null;
-      if (this.postCount < 1) {
-        api?.showToast?.({ title: '请先在游戏圈发帖', icon: 'none' });
-      } else if (hasClaimedGameClubRewardToday()) {
-        api?.showToast?.({ title: '今日奖励已领取', icon: 'none' });
+  private stopPopIn(): void {
+    if (this.popTicker) {
+      Game.ticker.remove(this.popTicker);
+      this.popTicker = null;
+    }
+    this.cardRoot.scale.set(1);
+    this.dimBg.alpha = 1;
+  }
+
+  private startAnimLoop(): void {
+    this.stopAnimLoop();
+    this.animTime = 0;
+    const tick = (): void => {
+      if (!this.visible || this.destroyed) return;
+      this.animTime += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      if (this.mascotSprite && !this.mascotSprite.destroyed) {
+        const b = Math.sin(this.animTime * 2.6);
+        this.mascotSprite.scale.set(this.mascotBaseScale * (1 + b * 0.025));
+        this.mascotSprite.rotation = Math.sin(this.animTime * 1.9) * 0.035;
       }
-      return;
-    }
-    AudioManager.playButtonSound();
-    const result = claimGameClubDailyPostReward(this.postCount);
-    if (!result.ok) {
-      return;
-    }
-    const api = typeof wx !== 'undefined' ? wx : null;
-    api?.showToast?.({ title: `领取成功 +${result.coins} 金币`, icon: 'none' });
-    this.options.onClaimed?.(result.coins);
-    this.renderTaskState({ postCount: this.postCount, supported: true });
+      if (this.claimPulseNodes.length > 0) {
+        const s = 1 + Math.sin(this.animTime * 4.6) * 0.04;
+        for (const n of this.claimPulseNodes) {
+          if (!n.destroyed) n.scale.set(s);
+        }
+      }
+    };
+    this.animTicker = tick;
+    Game.ticker.add(tick);
   }
 
-  /** 福利弹层仍挂在当前场景舞台上时才允许创建/同步 wx 原生按钮。 */
+  private stopAnimLoop(): void {
+    if (this.animTicker) {
+      Game.ticker.remove(this.animTicker);
+      this.animTicker = null;
+    }
+  }
+
   private isMountedOnStage(): boolean {
     let node: PIXI.DisplayObject | null = this;
     while (node) {
-      if (node === Game.stage) {
-        return true;
-      }
+      if (node === Game.stage) return true;
       node = node.parent;
     }
     return false;
@@ -558,7 +768,7 @@ export class GameClubWelfareOverlay extends PIXI.Container {
     const bounds = hitArea instanceof PIXI.Rectangle
       ? hitArea
       : this.enterClubRoot.getLocalBounds();
-    if (bounds.width <= 0 || bounds.height <= 0) {
+    if (bounds.width <= 0 || bounds.height <= 0 || !this.enterClubRoot.parent) {
       return null;
     }
     const topLeft = this.enterClubRoot.toGlobal(new PIXI.Point(bounds.x, bounds.y));
@@ -575,15 +785,10 @@ export class GameClubWelfareOverlay extends PIXI.Container {
 
   private ensureGameClubNativeButton(): void {
     const api = typeof wx !== 'undefined' ? wx : null;
-    if (this.gameClubButton || !api?.createGameClubButton) {
-      return;
-    }
+    if (this.gameClubButton || !api?.createGameClubButton) return;
     const rect = this.getEnterClubNativeRectPx();
-    if (!rect) {
-      return;
-    }
+    if (!rect) return;
     try {
-      // text 不能为空、fontSize 不宜 < 12，否则部分基础库不会渲染且可能抛 insertTextView 错误。
       this.gameClubButton = api.createGameClubButton({
         type: 'text',
         text: ' ',
@@ -637,9 +842,7 @@ export class GameClubWelfareOverlay extends PIXI.Container {
       return;
     }
     this.ensureGameClubNativeButton();
-    if (!this.gameClubButton) {
-      return;
-    }
+    if (!this.gameClubButton) return;
     const rect = this.getEnterClubNativeRectPx();
     if (!rect) {
       this.destroyGameClubNativeButton();

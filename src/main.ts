@@ -1,5 +1,4 @@
 import '@/core/pixiUnsafeEvalPatch';
-import { defaultWxPrivacyGate } from '@gp/publish-sdk';
 import { analytics, initAnalytics, setAnalyticsUserId } from '@/analytics';
 import { AttributionManager } from '@/analytics/AttributionManager';
 import { AudioManager } from '@/core/AudioManager';
@@ -131,11 +130,7 @@ async function main(): Promise<void> {
         console.warn('[main] background home prewarm failed', err);
       });
     }
-
-    // 启动揭幕后 1 帧发起微信官方隐私授权预检（已同意静默通过，未同意弹微信官方指引）
-    setTimeout(() => {
-      void defaultWxPrivacyGate.ensurePrivacy(true);
-    }, 32);
+    // 严禁冷启动即弹出微信隐私授权框（会劝退新玩家）；隐私授权仅在打开「排行榜」「游戏圈」或主动点隐私设置时按需触发
   } catch (error) {
     console.error('[main] boot failed', error);
   }
