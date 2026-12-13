@@ -2510,14 +2510,15 @@ export class FruitSliceEndlessScene implements Scene {
       this.tutorialTarget = this.tutorialTargets[1] ?? null;
       this.scheduleTutorial(() => {
         if (this.tutorialStep === 'second' && this.tutorialTarget) {
-          this.showTutorialFruitStep(this.tutorialTarget, '再点一颗相同鲜果，落进切果槽即刻切消!');
+          this.showTutorialFruitStep(this.tutorialTarget, '再点同款鲜果，相撞即切消！');
         }
-      }, 360);
+      }, 280);
       return;
     }
+    // 两颗相同鲜果已派出：立刻撤去暗罩，让玩家畅享切消动效零卡顿！
     this.tutorialStep = 'waitingMatch';
     this.tutorialTarget = null;
-    this.showTutorialMessage('有空隙会自然滚落，被挡住需先移走下方腾空位');
+    this.tutorialGuideOverlay.hide();
   }
 
   private startTutorialIfNeeded(): void {
@@ -2544,7 +2545,7 @@ export class FruitSliceEndlessScene implements Scene {
     this.tutorialTargets = pair;
     this.tutorialStep = 'first';
     this.tutorialTarget = pair[0];
-    this.showTutorialFruitStep(pair[0], '先点下方鲜果，让它顺青草坡滚进峡谷槽');
+    this.showTutorialFruitStep(pair[0], '点下方鲜果，滑进切果槽');
   }
 
   private showTutorialFruitStep(target: FruitSliceNode, message: string): void {
@@ -2558,36 +2559,19 @@ export class FruitSliceEndlessScene implements Scene {
     this.tutorialGuideOverlay.show();
   }
 
-  private showTutorialMessage(message: string, x = Game.logicWidth / 2, y = Game.logicHeight * 0.44): void {
-    this.tutorialGuideOverlay.setCaption(message);
-    this.tutorialGuideOverlay.setHandFacing('down');
-    this.tutorialGuideOverlay.enableTapCatcher(null);
-    this.tutorialGuideOverlay.setHighlight({
-      kind: 'rect',
-      cx: Math.min(Game.logicWidth - 180, Math.max(180, x)),
-      cy: Math.min(Game.logicHeight - 120, Math.max(120, y)),
-      w: Math.min(370, Game.logicWidth - 84),
-      h: 82,
-      cornerR: 28,
-    });
-    this.tutorialGuideOverlay.setHandTexture(TextureCache.get('fruit_slice_ui_tutorial_hand'));
-    this.tutorialGuideOverlay.show();
-  }
-
   private pulseTutorialTarget(): void {
     if (!this.tutorialTarget) return;
     this.showTutorialFruitStep(
       this.tutorialTarget,
-      this.tutorialStep === 'second' ? '请点击高亮的相同鲜果' : '先点击高亮的下方鲜果',
+      this.tutorialStep === 'second' ? '点高亮的同款鲜果' : '先点高亮的下方鲜果',
     );
   }
 
   private onTutorialScoreAdded(): void {
     if (this.tutorialStep !== 'waitingMatch') return;
-    this.tutorialStep = 'score';
-    this.tutorialTarget = null;
-    this.showTutorialMessage('连切满 5 次，果篮蓄满金星自动触发「必杀月牙横斩」!');
-    this.scheduleTutorial(() => this.completeTutorial(), 2400);
+    this.completeTutorial();
+    // 非阻塞轻提示：不锁屏，立刻让玩家继续连切！
+    this.spawnCenterBanner('连切满 5 次，自动触发必杀横斩！');
   }
 
   private completeTutorial(): void {

@@ -83,7 +83,7 @@ import {
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
-import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { PublishHub } from '@/core/PublishHub';
 import { createBadgeShareCard } from '@/utils/badgeShareCard';
 import {
@@ -151,9 +151,11 @@ import {
   type BowlMechanicIntroContent,
 } from '@/gameobjects/BowlMechanicIntroOverlay';
 import {
+  isBowlBufferHintDone,
   isFirstLevelTutorialDone,
   isMechanicIntroSeen,
   isSecondLevelOrderPlatesTutorialDone,
+  markBowlBufferHintDone,
   markFirstLevelTutorialDone,
   markMechanicIntroSeen,
   markSecondLevelOrderPlatesTutorialDone,
@@ -3560,9 +3562,9 @@ export class BowlScene implements Scene {
   }
 
   /**
-   * 第一关：玩家未完成过引导时，分两步引导：
-   *   1. 先指订单气泡，提示「需要交付 N 份 X 才能完成订单」；
-   *   2. 用户点屏幕任意处进入第二步：依次指引点击对应水果，直到本单完成。
+   * 第一关引导 v2（零锁屏废话，开局第 1 根手指下去即飞果给正反馈）：
+   * - 同时双洞高亮「上方第 1 份订单气泡」+「碗内第 1 颗匹配鲜果」，手指直指鲜果；
+   * - 玩家依次点完本单 3 颗鲜果完成首单交餐后，立刻结束引导自由畅玩。
    */
   private tryStartFirstLevelTutorial(): void {
     this.endTutorial();
@@ -3589,12 +3591,12 @@ export class BowlScene implements Scene {
     this.tutorialActive = true;
     this.tutorialPlateIdx = 0;
     this.tutorialOverlay.show();
-    this.startTutorialOrderStep();
+    this.advanceTutorialToFruitStep();
   }
 
   /**
-   * 第二关：首次进关时突出第 3/4 路订单盘。
-   * 这一关已默认开 4 路，让玩家马上感受到多订单并行会更快消耗水果、降低卡槽压力。
+   * 第二关：改为非阻塞金光轻提示（绝不黑屏锁住玩家操作！），
+   * 突出 4 个并行订单盘同时开单，让玩家立刻开捞。
    */
   private tryStartSecondLevelOrderPlatesTutorial(): void {
     if (this.tutorialActive) {
@@ -3609,24 +3611,72 @@ export class BowlScene implements Scene {
     if (this.parallelPlateCount < 4) {
       return;
     }
-
-    this.tutorialActive = true;
-    this.tutorialStep = 'orderPlates';
-    this.tutorialTargetFruit = null;
-    this.tutorialPlateIdx = null;
-    this.tutorialOverlay.setCaption('解锁多个订单能更快过关');
-    this.tutorialOverlay.setHandFacing('up');
-    this.tutorialOverlay.enableTapCatcher(() => {
-      markSecondLevelOrderPlatesTutorialDone();
-      this.endTutorial();
-      this.evaluateBufferPanicState();
-    });
-    this.tutorialOverlay.show();
-    this.refreshTutorialHighlight();
+    markSecondLevelOrderPlatesTutorialDone();
+    this.spawnNonBlockingGuideHint('4 盘同时开单，出餐翻倍！', this.orderPlateRowY, 2.5);
   }
 
-  /** 第一步：指订单气泡，文案告诉玩家任务目标 */
-  private startTutorialOrderStep(): void {
+  /** 非阻塞无框绘本轻提示（用于首次暂存提醒、L2 多盘提示等，零程序椭圆框、不打断操作！） */
+  private spawnNonBlockingGuideHint(text: string, y: number, durationSec = 2.6): void {
+    const W = Game.logicWidth;
+    const wrap = new PIXI.Container();
+    wrap.position.set(Math.round(W / 2), Math.round(y));
+    wrap.eventMode = 'none';
+    wrap.zIndex = 9500;
+
+    const txt = new PIXI.Text(text, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 25,
+      fill: 0xfff8d6,
+      fontWeight: '900',
+      stroke: 0x45200b,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x1a0b04,
+      dropShadowAlpha: 0.6,
+      dropShadowBlur: 6,
+      dropShadowDistance: 3,
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    if (txt.width > W - 56) txt.scale.set((W - 56) / txt.width);
+
+    const halo = createSoftWarmAuraSprite(Math.min(W - 24, Math.ceil(txt.width * 1.15) + 40), 0x1d0c05, 0.52);
+    halo.scale.y *= 0.34;
+    wrap.addChild(halo, txt);
+    wrap.alpha = 0;
+    wrap.scale.set(0.92);
+    this.container.addChild(wrap);
+
+    let elapsed = 0;
+    const tick = (): void => {
+      if (wrap.destroyed || !wrap.parent) {
+        Game.ticker.remove(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      if (elapsed < 0.24) {
+        const p = elapsed / 0.24;
+        wrap.alpha = p;
+        wrap.scale.set(0.92 + 0.08 * p);
+      } else if (elapsed < durationSec - 0.38) {
+        wrap.alpha = 1;
+        wrap.scale.set(1);
+      } else if (elapsed < durationSec) {
+        const p = (elapsed - (durationSec - 0.38)) / 0.38;
+        wrap.alpha = Math.max(0, 1 - p);
+        wrap.y -= 0.4;
+      } else {
+        Game.ticker.remove(tick);
+        wrap.parent?.removeChild(wrap);
+        wrap.destroy({ children: true });
+      }
+    };
+    Game.ticker.add(tick);
+  }
+
+  /** 第一步即直点：双洞同亮订单气泡与碗内匹配鲜果，玩家第 1 下就飞果交单 */
+  private advanceTutorialToFruitStep(): void {
     if (!this.tutorialActive) {
       return;
     }
@@ -3635,26 +3685,11 @@ export class BowlScene implements Scene {
       this.endTutorial(true);
       return;
     }
-    this.tutorialStep = 'order';
-    this.tutorialTargetFruit = null;
-    const fruitName = FRUIT_MAP[order.fruitId]?.label ?? '水果';
-    this.tutorialOverlay.setCaption(
-      `这是第一份订单：交付 ${this.orderSize} 份「${fruitName}」即可完成（点击屏幕继续）`,
-    );
-    this.tutorialOverlay.setHandFacing('up');
-    this.tutorialOverlay.enableTapCatcher(() => this.advanceTutorialToFruitStep());
-    this.refreshTutorialHighlight();
-  }
-
-  /** 第二步：依次指引点击碗内对应水果 */
-  private advanceTutorialToFruitStep(): void {
-    if (!this.tutorialActive) {
-      return;
-    }
+    const fruitName = FRUIT_MAP[order.fruitId]?.label ?? '对应水果';
     this.tutorialStep = 'fruit';
     this.tutorialOverlay.enableTapCatcher(null);
     this.tutorialOverlay.setHandFacing('down');
-    this.tutorialOverlay.setCaption('点击碗内对应水果，加入订单盘');
+    this.tutorialOverlay.setCaption(`点「${fruitName}」凑齐 ${this.orderSize} 份交单`);
     this.pickNextTutorialFruitTarget();
   }
 
@@ -3743,13 +3778,31 @@ export class BowlScene implements Scene {
       }
       const world = target.toGlobal(new PIXI.Point(0, 0));
       const local = this.container.toLocal(world);
-      const radius = Math.max(56, Math.min(96, 48 * Math.max(target.scale.x, 0.9)));
-      this.tutorialOverlay.setHighlight({
-        kind: 'circle',
+      const radius = Math.max(54, Math.min(92, 48 * Math.max(target.scale.x, 0.9)));
+      const fruitHole = {
+        kind: 'circle' as const,
         cx: local.x,
         cy: local.y,
         r: radius,
-      });
+      };
+      const view = this.orderViews[0];
+      if (view) {
+        const orderLocal = this.container.toLocal(
+          view.container.toGlobal(new PIXI.Point(ORDER_BUBBLE_W / 2, ORDER_BUBBLE_H / 2)),
+        );
+        const orderHole = {
+          kind: 'rect' as const,
+          cx: orderLocal.x,
+          cy: orderLocal.y,
+          w: ORDER_BUBBLE_W + 20,
+          h: ORDER_BUBBLE_H + 20,
+          cornerR: 20,
+        };
+        // 双洞同时照亮上方第 1 份订单与碗内匹配水果，手指直指可点击水果
+        this.tutorialOverlay.setHighlights([orderHole, fruitHole], 1);
+      } else {
+        this.tutorialOverlay.setHighlight(fruitHole);
+      }
       return;
     }
     if (this.tutorialStep === 'orderPlates') {
@@ -4833,6 +4886,16 @@ export class BowlScene implements Scene {
         anchor.addChild(fruit);
         this.bufferSlots[emptyIdx] = fruit;
         this.playBufferSlotLandFeedback(emptyIdx);
+        // 触发式按需教学：新手首次把非订单果点进暂存碟时，不锁屏轻提醒「满5格会失败」
+        if (!isBowlBufferHintDone() && !fruit.frozen && !this.tutorialActive) {
+          markBowlBufferHintDone();
+          const lay = computeBufferStripLayout(this.bufferSize, Game.logicWidth);
+          this.spawnNonBlockingGuideHint(
+            `非订单果会暂存，满 ${this.bufferSize} 格会失败哦`,
+            this.bufferStripRowY + lay.slotH + 28,
+            2.8,
+          );
+        }
         if (fruit.frozen) {
           /** 冻果落槽即启动倒计时；归零后由 BowlScene.update 自动解冻 */
           fruit.frostRemainingMs = FROZEN_FRUIT_THAW_MS;

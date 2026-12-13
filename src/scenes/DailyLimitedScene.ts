@@ -3413,6 +3413,56 @@ export class DailyLimitedScene implements Scene {
     this.showDailyRuleIntroPanel(false);
   }
 
+  /** 首进关开局 3.2 秒非阻塞金光呼吸导引：高亮当前可点的 1–2 颗带金星目标果，点击任意处自动隐退 */
+  private pulseExposedTargetCardsHint(): void {
+    const startX = this.stackStartX();
+    const boardTop = this.layout.boardTop;
+    const targets: Array<{ x: number; y: number }> = [];
+    for (let slot = 0; slot < DAILY_STACK_SLOTS && targets.length < 2; slot += 1) {
+      const topId = this.topStackIdBySlot[slot];
+      if (!topId) continue;
+      const card = this.cards.find((c) => c.id === topId && !c.removed);
+      if (!card || !this.isTargetFruit(card.fruitId)) continue;
+      const col = slot % DAILY_CARD_COLS;
+      targets.push({ x: this.stackCardX(startX, col), y: this.stackCardY(boardTop, card) });
+    }
+    if (targets.length === 0) return;
+
+    const hintLayer = new PIXI.Container();
+    hintLayer.eventMode = 'none';
+    const cardW = this.layout.cardW;
+    const cardH = this.layout.cardH;
+    const rings: PIXI.Graphics[] = [];
+    for (const pt of targets) {
+      const g = new PIXI.Graphics();
+      g.position.set(pt.x, pt.y);
+      hintLayer.addChild(g);
+      rings.push(g);
+    }
+    this.overlayLayer.addChild(hintLayer);
+
+    let elapsed = 0;
+    const startCollected = this.collected;
+    const tick = (): void => {
+      if (hintLayer.destroyed || !hintLayer.parent || this.collected > startCollected || elapsed >= 3.2) {
+        Game.ticker.remove(tick);
+        if (hintLayer.parent) hintLayer.parent.removeChild(hintLayer);
+        if (!hintLayer.destroyed) hintLayer.destroy({ children: true });
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      const fade = elapsed > 2.5 ? Math.max(0, 1 - (elapsed - 2.5) / 0.7) : 1;
+      const pulse = (Math.sin(elapsed * 5.2) + 1) * 0.5;
+      for (const g of rings) {
+        g.clear();
+        const pad = 4 + pulse * 6;
+        g.lineStyle(4, 0xffe45e, (0.55 + pulse * 0.42) * fade);
+        g.drawRoundedRect(-cardW / 2 - pad, -cardH / 2 - pad, cardW + pad * 2, cardH + pad * 2, 16);
+      }
+    };
+    Game.ticker.add(tick);
+  }
+
   private showDailyRuleIntroPanel(fromHelpButton: boolean): void {
     destroyContainerChildren(this.overlayLayer);
 
@@ -3420,6 +3470,9 @@ export class DailyLimitedScene implements Scene {
       AudioManager.playButtonSound();
       this.markDailyRuleIntroSeenToday();
       destroyContainerChildren(this.overlayLayer);
+      if (!fromHelpButton) {
+        this.pulseExposedTargetCardsHint();
+      }
     };
 
     // 一体化绘本紧凑看板（彻底告别多层程序框与三段式长文案墙！）

@@ -51,6 +51,17 @@ import {
   BOWL_PAUSE_PANEL_TEXTURE_KEY,
   SettingsPauseOverlay,
 } from '@/gameobjects/SettingsPauseOverlay';
+import {
+  BOWL_TUTORIAL_HAND_ASSET,
+  BOWL_TUTORIAL_HAND_TEXTURE_KEY,
+  BowlTutorialOverlay,
+} from '@/gameobjects/BowlTutorialOverlay';
+import {
+  isMilkTeaMergeHintDone,
+  isMilkTeaTutorialDone,
+  markMilkTeaMergeHintDone,
+  markMilkTeaTutorialDone,
+} from '@/utils/tutorialState';
 import { loadBowlSubpackage, loadGachaAssetsSubpackage, loadMilkTeaDemoSubpackage } from '@/utils/loadBowlSubpackage';
 import { MILK_TEA_SHOP_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import {
@@ -325,6 +336,7 @@ export class MilkTeaTrayDemoScene implements Scene {
   private readonly shopStatusRoot = new PIXI.Container();
   private readonly roundProgressRoot = new PIXI.Container();
   private readonly overlayRoot = new PIXI.Container();
+  private readonly tutorialOverlay = new BowlTutorialOverlay(Game.logicWidth, Game.logicHeight);
   private readonly backButtonSprite = new PIXI.Sprite();
   private readonly pauseOverlay: SettingsPauseOverlay;
   private readonly coinBar = new CoinBar();
@@ -412,9 +424,11 @@ export class MilkTeaTrayDemoScene implements Scene {
         { key: COIN_ICON_TEXTURE_KEY, path: COIN_ICON_TEXTURE_PATH },
         { key: MILK_TEA_BACK_BUTTON_TEXTURE_KEY, path: MILK_TEA_BACK_BUTTON_PATH },
         { key: BOWL_PAUSE_PANEL_TEXTURE_KEY, path: BOWL_PAUSE_PANEL_ASSET },
+        { key: BOWL_TUTORIAL_HAND_TEXTURE_KEY, path: BOWL_TUTORIAL_HAND_ASSET },
       ].map(({ key, path }) => TextureCache.load(key, path)),
     );
     this.texturesReady = true;
+    this.tutorialOverlay.setHandTexture(TextureCache.get(BOWL_TUTORIAL_HAND_TEXTURE_KEY));
     const backTexture = TextureCache.get(MILK_TEA_BACK_BUTTON_TEXTURE_KEY);
     if (backTexture) {
       this.backButtonSprite.texture = backTexture;
@@ -436,12 +450,14 @@ export class MilkTeaTrayDemoScene implements Scene {
   }
 
   onExit(): void {
+    this.tutorialOverlay.hide();
     this.dismissRoundStartBanner();
     this.hideShopInfoPopup();
     AudioManager.useDefaultBackgroundMusic();
   }
 
   update(dt: number): void {
+    this.tutorialOverlay.update(dt);
     this.updateFlyAnimations(dt);
     this.updatePulseEffects(dt);
     this.updateDeliveryAnimations(dt);
@@ -555,6 +571,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.toolsRoot.position.set(W / 2, toolsY);
     this.toolsRoot.zIndex = 8;
     this.overlayRoot.zIndex = 10000;
+    this.tutorialOverlay.zIndex = 12000;
     this.container.addChild(
       this.orderRoot,
       this.boardRoot,
@@ -563,6 +580,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       this.toolsRoot,
       this.hudRoot,
       this.overlayRoot,
+      this.tutorialOverlay,
     );
     this.pauseOverlay.zIndex = 20000;
     this.container.addChild(this.pauseOverlay);
@@ -766,6 +784,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     this.renderHud();
     this.showRoundStartBanner(() => {
       this.spawnOrderBagEnterEffect();
+      this.tryStartDragTutorial();
     });
     analytics.track('milk_tea_shop_start', {
       shop_level: this.currentRound.shopLevel,
@@ -2326,6 +2345,10 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
 
     cell.tray = tray;
+    if (!isMilkTeaTutorialDone()) {
+      markMilkTeaTutorialDone();
+      this.tutorialOverlay.hide();
+    }
     this.pendingTrays.splice(pendingIndex, 1);
     this.selectedTrayIndex = Math.min(pendingIndex, Math.max(0, this.pendingTrays.length - 1));
     if (this.pendingTrays.length === 0) {
@@ -2337,6 +2360,14 @@ export class MilkTeaTrayDemoScene implements Scene {
     const moved = this.mergeFromPlacedTray(cellIndex);
     if (moved > 0) {
       AudioManager.playMilkTeaTraySwapSound();
+      if (!isMilkTeaMergeHintDone()) {
+        markMilkTeaMergeHintDone();
+        this.spawnNonBlockingGuideHint(
+          '相邻同款自动聚拢，满 6 杯打包出餐！',
+          Math.round(this.boardRoot.y - 216 * this.boardScale),
+          2.8,
+        );
+      }
     } else {
       AudioManager.playScoopSound();
     }
@@ -2360,6 +2391,9 @@ export class MilkTeaTrayDemoScene implements Scene {
   private startDragTray(event: PIXI.FederatedPointerEvent, pendingIndex: number): void {
     if (!this.canDragPendingTrays()) {
       return;
+    }
+    if (this.tutorialOverlay.visible) {
+      this.tutorialOverlay.hide();
     }
     const tray = this.pendingTrays[pendingIndex];
     if (!tray) {
@@ -4532,6 +4566,123 @@ export class MilkTeaTrayDemoScene implements Scene {
         }
       }
     }
+  }
+
+  /** 首局非阻塞动态拖拽手势演示（从底部中间待放托盘沿高对比弧线滑向中下空位，放下即完成） */
+  private tryStartDragTutorial(): void {
+    if (isMilkTeaTutorialDone() || this.roundSettled || this.failOverlayOpen) {
+      return;
+    }
+    if (this.pendingTrays.length === 0) {
+      return;
+    }
+    // 优先选棋盘中下区域的顺手空位（避开 1,1 木箱与底排锁格），行程紧凑清晰
+    const preferredCoords: Array<[number, number]> = [
+      [3, 1],
+      [3, 2],
+      [4, 1],
+      [4, 2],
+      [2, 1],
+      [2, 2],
+    ];
+    let targetCell = null;
+    for (const [r, c] of preferredCoords) {
+      const idx = r * BOARD_COLS + c;
+      const cell = this.board[idx];
+      if (cell && !cell.blocker && !cell.tray) {
+        targetCell = cell;
+        break;
+      }
+    }
+    if (!targetCell) {
+      targetCell = this.board.find((c) => !c.blocker && !c.tray) ?? null;
+    }
+    if (!targetCell) {
+      return;
+    }
+
+    const traySlotIdx = this.pendingTrays.length >= 2 && this.pendingTrays[1] ? 1 : 0;
+    const from = this.getPendingTrayWorldPos(traySlotIdx);
+    const to = this.getBoardCellWorldPos(targetCell.index);
+    const targetW = Math.round(BOARD_CELL_W * this.boardScale);
+    const targetH = Math.round(BOARD_CELL_H * this.boardScale);
+    const handTex = TextureCache.get(BOWL_TUTORIAL_HAND_TEXTURE_KEY);
+    if (handTex) {
+      this.tutorialOverlay.setHandTexture(handTex);
+    }
+    this.tutorialOverlay.setDragDemo(
+      {
+        fromX: from.x,
+        fromY: from.y,
+        toX: to.x,
+        toY: to.y,
+        targetW,
+        targetH,
+        captionY: Math.round(to.y - targetH * 1.04),
+      },
+      '拖动托盘放进空位',
+    );
+    this.tutorialOverlay.show();
+  }
+
+  /** 非阻塞无框绘本轻提示（零程序椭圆框，用于首次触发相邻交换规则提示） */
+  private spawnNonBlockingGuideHint(text: string, y: number, durationSec = 2.8): void {
+    const W = Game.logicWidth;
+    const wrap = new PIXI.Container();
+    wrap.position.set(Math.round(W / 2), Math.round(y));
+    wrap.eventMode = 'none';
+    wrap.zIndex = 12500;
+
+    const txt = new PIXI.Text(text, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 24,
+      fill: 0xfff8d6,
+      fontWeight: '900',
+      stroke: 0x45200b,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x1a0b04,
+      dropShadowAlpha: 0.6,
+      dropShadowBlur: 6,
+      dropShadowDistance: 3,
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    if (txt.width > W - 56) txt.scale.set((W - 56) / txt.width);
+
+    const halo = createSoftWarmAuraSprite(Math.min(W - 24, Math.ceil(txt.width * 1.15) + 40), 0x1d0c05, 0.54);
+    halo.scale.y *= 0.34;
+    wrap.addChild(halo, txt);
+    wrap.alpha = 0;
+    wrap.scale.set(0.92);
+    this.container.addChild(wrap);
+
+    let elapsed = 0;
+    const tick = (): void => {
+      if (wrap.destroyed || !wrap.parent) {
+        Game.ticker.remove(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      if (elapsed < 0.24) {
+        const p = elapsed / 0.24;
+        wrap.alpha = p;
+        wrap.scale.set(0.92 + 0.08 * p);
+      } else if (elapsed < durationSec - 0.4) {
+        wrap.alpha = 1;
+        wrap.scale.set(1);
+      } else if (elapsed < durationSec) {
+        const p = (elapsed - (durationSec - 0.4)) / 0.4;
+        wrap.alpha = Math.max(0, 1 - p);
+        wrap.y -= 0.4;
+      } else {
+        Game.ticker.remove(tick);
+        wrap.parent?.removeChild(wrap);
+        wrap.destroy({ children: true });
+      }
+    };
+    Game.ticker.add(tick);
   }
 
   private clearOverlayAnimations(): void {

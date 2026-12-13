@@ -1,24 +1,36 @@
 import * as PIXI from 'pixi.js';
-
+import { Game } from '@/core/Game';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 
 export const BOWL_TUTORIAL_HAND_TEXTURE_KEY = 'bowl_tutorial_hand';
 export const BOWL_TUTORIAL_HAND_ASSET = `${BOWL_IMAGES_ROOT}/tutorial_hand.png`;
 
-/** 高亮目标形状：圆（用于碗内水果）或圆角矩形（用于订单气泡）。 */
+/** 高亮目标形状：圆（用于碗内水果/切果）或圆角矩形（用于订单气泡/盘位）。 */
 export type TutorialHighlight =
   | { kind: 'circle'; cx: number; cy: number; r: number }
   | { kind: 'rect'; cx: number; cy: number; w: number; h: number; cornerR: number };
 
-/** 手指接近方向：'down' 表示从右上向下点，'up' 表示从右下向上点（适合屏幕顶部目标）。 */
+/** 手指接近方向：'down' 从右上指入目标（默认），'up' 轻斜指向上方目标（绝不倒转 180° 导致手腕倒挂）。 */
 export type TutorialHandFacing = 'down' | 'up';
 
+export interface TutorialDragDemoConfig {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  targetW?: number;
+  targetH?: number;
+  /** 可选：文案纵坐标（不传时自动放在弧线正上方安全区） */
+  captionY?: number;
+}
+
 /**
- * 第一关新手引导：半透明暗化遮罩在目标位置开洞高亮，并显示一只手 + 文案。
- *
- * - 默认 `eventMode='none'` 不拦截点击；调用 `enableTapCatcher(handler)` 可临时开启全屏点击捕获，
- *   用于「点击任意处继续」类提示步骤。
- * - 通过 `setHighlight(...)` 切换圆 / 圆角矩形高亮；`setHandFacing(...)` 切换手指朝向。
+ * 新手引导遮罩与手势演示层 v2：
+ * - 严格遵守 minigame-ui-ux v1.28「零程序椭圆文字框」规范：删除旧版黑底程序椭圆 `captionBg`，改用无框高对比粗描边圆体大字 + 柔光底晕；
+ * - 暗罩按 `Game.stageOffsetX / Game.scale` 左右宽屏出血，彻底杜绝 `9:16` / iPad 两侧亮边；
+ * - 支持「双洞同亮」（如第 1 关同时照亮上方订单气泡与碗内目标鲜果，开局第 1 次点击立刻直出水果零阻断）；
+ * - 新增柔和点击水波涟漪 + 非阻塞「动态拖拽弧线演示」模式（供果茶店首局零门槛拖拽教学）。
  */
 export class BowlTutorialOverlay extends PIXI.Container {
   private readonly stageW: number;
@@ -26,17 +38,24 @@ export class BowlTutorialOverlay extends PIXI.Container {
   private readonly tapCatcher: PIXI.Graphics;
   private readonly dimMask: PIXI.Graphics;
   private readonly highlightRing: PIXI.Graphics;
+  private readonly dragPathGfx: PIXI.Graphics;
+  private readonly rippleRing: PIXI.Graphics;
   private readonly hand: PIXI.Sprite;
-  private readonly captionBg: PIXI.Graphics;
+  private readonly captionGlowHost = new PIXI.Container();
   private readonly captionText: PIXI.Text;
 
-  private highlight: TutorialHighlight = { kind: 'circle', cx: 0, cy: 0, r: 56 };
+  private highlights: TutorialHighlight[] = [{ kind: 'circle', cx: 0, cy: 0, r: 56 }];
+  /** 手指停靠的目标索引（默认指向最后一个高亮洞，便于双洞同亮时[0]=参考订单、[1]=操作水果） */
+  private handAnchorIndex = 0;
   private facing: TutorialHandFacing = 'down';
+  private showHand = true;
+  private dimAlpha = 0.56;
+  private dragDemo: TutorialDragDemoConfig | null = null;
   private animTime = 0;
   private dirty = true;
-  /** 手指基础缩放（按贴图最大边匹配 124px），脉动动画在此基础上叠加 */
   private handBaseScale = 1;
   private tapHandler: (() => void) | null = null;
+  private captionAnchorY: number | null = null;
 
   constructor(width: number, height: number, handTexture?: PIXI.Texture | null) {
     super();
@@ -45,18 +64,12 @@ export class BowlTutorialOverlay extends PIXI.Container {
     this.visible = false;
     this.eventMode = 'passive';
 
-    /** 全屏点击捕获层；默认 eventMode=none，仅在 enableTapCatcher 时启用 */
     this.tapCatcher = new PIXI.Graphics();
-    this.tapCatcher.beginFill(0x000000, 0.001);
-    this.tapCatcher.drawRect(0, 0, width, height);
-    this.tapCatcher.endFill();
     this.tapCatcher.eventMode = 'none';
     this.tapCatcher.cursor = 'pointer';
     this.tapCatcher.on('pointertap', () => {
       const handler = this.tapHandler;
-      if (handler) {
-        handler();
-      }
+      if (handler) handler();
     });
     this.addChild(this.tapCatcher);
 
@@ -68,34 +81,51 @@ export class BowlTutorialOverlay extends PIXI.Container {
     this.highlightRing.eventMode = 'none';
     this.addChild(this.highlightRing);
 
+    this.dragPathGfx = new PIXI.Graphics();
+    this.dragPathGfx.eventMode = 'none';
+    this.addChild(this.dragPathGfx);
+
+    this.rippleRing = new PIXI.Graphics();
+    this.rippleRing.eventMode = 'none';
+    this.addChild(this.rippleRing);
+
     this.hand = new PIXI.Sprite(handTexture ?? PIXI.Texture.EMPTY);
-    /** 指尖大约位于贴图左下区域；锚点压在指尖处，便于贴住目标 */
-    this.hand.anchor.set(0.22, 0.62);
+    // 指尖位于贴图左下（0.18, 0.72），精确贴住点击/拖拽落点
+    this.hand.anchor.set(0.18, 0.72);
     this.hand.eventMode = 'none';
     this.applyHandTextureScale();
     this.addChild(this.hand);
 
-    this.captionBg = new PIXI.Graphics();
-    this.captionBg.eventMode = 'none';
-    this.addChild(this.captionBg);
+    this.captionGlowHost.eventMode = 'none';
+    this.addChild(this.captionGlowHost);
 
+    // 零程序椭圆框！无框高对比粗描边大字 + 软投影 + resolution = 2 清晰锐利
     this.captionText = new PIXI.Text('', {
-      fontSize: 22,
-      fill: 0xfff7df,
-      fontWeight: '800',
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 27,
+      fill: 0xfff8d6,
+      fontWeight: '900',
       align: 'center',
-      stroke: 0x4b2e19,
-      strokeThickness: 4,
+      stroke: 0x3b1d0b,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x1a0b04,
+      dropShadowAlpha: 0.65,
+      dropShadowBlur: 6,
+      dropShadowDistance: 3,
       wordWrap: true,
-      wordWrapWidth: Math.min(width - 80, 540),
+      wordWrapWidth: Math.min(width - 72, 520),
     });
     this.captionText.anchor.set(0.5);
+    this.captionText.resolution = 2;
+    this.captionText.eventMode = 'none';
     this.addChild(this.captionText);
   }
 
   /** 资源延迟加载完成后写入手指贴图，并按目标尺寸适配 */
   setHandTexture(texture: PIXI.Texture | null | undefined): void {
-    if (!texture) {
+    if (!texture || texture === PIXI.Texture.EMPTY) {
       return;
     }
     this.hand.texture = texture;
@@ -107,49 +137,79 @@ export class BowlTutorialOverlay extends PIXI.Container {
     if (!tex || tex.width <= 0 || tex.height <= 0) {
       return;
     }
-    const targetSide = 124;
-    const max = Math.max(tex.width, tex.height);
-    this.handBaseScale = targetSide / max;
+    const targetSide = 114;
+    this.handBaseScale = targetSide / Math.max(tex.width, tex.height);
     this.hand.scale.set(this.handBaseScale);
   }
 
-  /** 设置文案；为空时隐藏文案 */
-  setCaption(text: string): void {
+  /** 设置简洁文案（零椭圆框裸排大字）；为空时隐藏 */
+  setCaption(text: string, customY?: number): void {
+    this.captionAnchorY = typeof customY === 'number' ? customY : null;
     if (!text) {
       this.captionText.visible = false;
-      this.captionBg.visible = false;
+      this.captionGlowHost.visible = false;
       return;
     }
     this.captionText.visible = true;
-    this.captionBg.visible = true;
+    this.captionGlowHost.visible = true;
     if (this.captionText.text !== text) {
       this.captionText.text = text;
     }
     this.dirty = true;
   }
 
-  /** 设置当前高亮形状（场景容器坐标空间） */
-  setHighlight(highlight: TutorialHighlight): void {
-    this.highlight = highlight;
+  /** 设置单个高亮洞（退出拖拽模式） */
+  setHighlight(highlight: TutorialHighlight, dimAlpha = 0.56): void {
+    this.dragDemo = null;
+    this.highlights = [highlight];
+    this.handAnchorIndex = 0;
+    this.dimAlpha = dimAlpha;
+    this.showHand = true;
     this.dirty = true;
   }
 
-  /** 切换手指朝向；底部目标用 'down'（默认），屏幕顶部目标用 'up' */
+  /** 设置多个高亮洞同时照亮（如订单气泡 + 碗内匹配水果），handIndex 指定手指点向哪个洞 */
+  setHighlights(highlights: TutorialHighlight[], handIndex = highlights.length - 1, dimAlpha = 0.56): void {
+    if (highlights.length === 0) return;
+    this.dragDemo = null;
+    this.highlights = highlights;
+    this.handAnchorIndex = Math.max(0, Math.min(highlights.length - 1, handIndex));
+    this.dimAlpha = dimAlpha;
+    this.showHand = true;
+    this.dirty = true;
+  }
+
+  /** 开启非阻塞动态拖拽手势演示（用于果茶店首局：虚线弧光 + 小手循环拖动，不黑屏锁死操作） */
+  setDragDemo(config: TutorialDragDemoConfig, caption: string): void {
+    this.dragDemo = config;
+    this.highlights = [];
+    this.dimAlpha = 0;
+    this.showHand = true;
+    this.setCaption(caption, config.captionY);
+    this.enableTapCatcher(null);
+    this.hand.rotation = 0;
+    this.dirty = true;
+  }
+
+  /** 切换手指朝向；禁止倒转 180° 导致手腕倒挂，'up' 采用自然微仰角 */
   setHandFacing(facing: TutorialHandFacing): void {
-    if (this.facing === facing) {
-      return;
-    }
+    if (this.facing === facing) return;
     this.facing = facing;
-    this.hand.rotation = facing === 'up' ? Math.PI : 0;
+    this.hand.rotation = facing === 'up' ? -0.58 : 0;
     this.dirty = true;
   }
 
   /** 开 / 关「点击任意处继续」捕获层；handler=null 关闭并恢复非阻挡 */
   enableTapCatcher(handler: (() => void) | null): void {
     this.tapHandler = handler;
+    const bleedX = this.computeBleedX();
+    this.tapCatcher.clear();
     if (handler) {
+      this.tapCatcher.beginFill(0x000000, 0.001);
+      this.tapCatcher.drawRect(-bleedX, 0, this.stageW + bleedX * 2, this.stageH);
+      this.tapCatcher.endFill();
       this.tapCatcher.eventMode = 'static';
-      this.tapCatcher.hitArea = new PIXI.Rectangle(0, 0, this.stageW, this.stageH);
+      this.tapCatcher.hitArea = new PIXI.Rectangle(-bleedX, 0, this.stageW + bleedX * 2, this.stageH);
     } else {
       this.tapCatcher.eventMode = 'none';
       this.tapCatcher.hitArea = null as unknown as PIXI.IHitArea;
@@ -165,138 +225,256 @@ export class BowlTutorialOverlay extends PIXI.Container {
 
   hide(): void {
     this.visible = false;
+    this.dragDemo = null;
     this.enableTapCatcher(null);
   }
 
   update(dt: number): void {
-    if (!this.visible) {
-      return;
-    }
-    this.animTime += dt;
-    const tapPulse = (Math.sin(this.animTime * 4.2) + 1) * 0.5;
-    /** 指尖轻点：脉冲时手略微推近目标 + 略放大 */
-    const targetScale = this.handBaseScale * (1 + tapPulse * 0.06);
-    if (Math.abs(this.hand.scale.x - targetScale) > 0.001) {
-      this.hand.scale.set(targetScale);
-    }
-    this.layoutHand(tapPulse);
-
-    const breath = (Math.sin(this.animTime * 3.0) + 1) * 0.5;
-    this.highlightRing.alpha = 0.55 + breath * 0.35;
+    if (!this.visible) return;
+    this.animTime += Math.min(0.05, dt);
     if (this.dirty) {
       this.redraw();
     }
-  }
 
-  private layoutHand(tapPulse: number): void {
-    const center = this.highlightCenter();
-    /** 指尖目标点：圆 → 偏目标内侧；矩形 → 顶部订单从左下外侧指入，避免手掌遮住订单内容 */
-    let targetX = center.x;
-    let targetY = center.y;
-    if (this.highlight.kind === 'circle') {
-      const r = this.highlight.r;
-      const reach = -tapPulse * 4;
-      if (this.facing === 'down') {
-        targetX = center.x + r * 0.18;
-        targetY = center.y + r * 0.16 + reach;
-      } else {
-        targetX = center.x + r * 0.18;
-        targetY = center.y - r * 0.16 - reach;
-      }
-    } else {
-      const halfW = this.highlight.w / 2;
-      const halfH = this.highlight.h / 2;
-      const reach = -tapPulse * 4;
-      if (this.facing === 'down') {
-        targetX = center.x + halfW * 0.45;
-        targetY = center.y + halfH * 0.55 + reach;
-      } else {
-        targetX = center.x - halfW - 18;
-        targetY = center.y + halfH + 22 - reach;
+    if (this.dragDemo) {
+      this.updateDragDemoAnimation();
+      return;
+    }
+
+    const tapPhase = (this.animTime * 1.15) % 1;
+    // 自然的「悬停 → 轻按下去 → 回弹」节奏
+    const pressDown = tapPhase < 0.28 ? Math.sin((tapPhase / 0.28) * Math.PI) : 0;
+    const targetScale = this.handBaseScale * (1 - pressDown * 0.11);
+    this.hand.scale.set(targetScale);
+    this.hand.visible = this.showHand;
+    this.layoutHand(pressDown);
+
+    // 指尖点击柔光涟漪
+    const anchor = this.primaryHighlight();
+    this.rippleRing.clear();
+    if (this.showHand && anchor) {
+      const rippleP = Math.max(0, Math.min(1, (tapPhase - 0.12) / 0.62));
+      if (rippleP > 0 && rippleP < 1) {
+        const r = 14 + rippleP * 44;
+        const alpha = (1 - rippleP) * 0.72;
+        this.rippleRing.lineStyle(3.2 * (1 - rippleP * 0.4), 0xffe97d, alpha);
+        this.rippleRing.drawCircle(anchor.cx, anchor.cy, r);
       }
     }
-    this.hand.position.set(targetX, targetY);
+
+    const breath = (Math.sin(this.animTime * 3.4) + 1) * 0.5;
+    this.highlightRing.alpha = 0.62 + breath * 0.36;
   }
 
-  private highlightCenter(): { x: number; y: number } {
-    return { x: this.highlight.cx, y: this.highlight.cy };
+  private updateDragDemoAnimation(): void {
+    const d = this.dragDemo;
+    if (!d) return;
+
+    const cycle = (this.animTime / 2.05) % 1;
+    // 0.00–0.16 按下抓起；0.16–0.68 沿弧线平滑滑向空格；0.68–0.88 松手涟漪；0.88–1.00 淡出复位
+    const curveSide = d.toX >= d.fromX ? -38 : 38;
+    const ctrlX = (d.fromX + d.toX) * 0.5 + curveSide;
+    const ctrlY = (d.fromY + d.toY) * 0.5 - 32;
+
+    let hx = d.fromX;
+    let hy = d.fromY;
+    let hScale = this.handBaseScale;
+    let hAlpha = 1;
+
+    this.rippleRing.clear();
+    if (cycle < 0.16) {
+      const p = cycle / 0.16;
+      hScale = this.handBaseScale * (1.04 - p * 0.14);
+      hAlpha = Math.min(1, p * 2.5);
+    } else if (cycle < 0.68) {
+      const raw = (cycle - 0.16) / 0.52;
+      const t = raw < 0.5 ? 2 * raw * raw : 1 - Math.pow(-2 * raw + 2, 2) / 2;
+      const inv = 1 - t;
+      hx = inv * inv * d.fromX + 2 * inv * t * ctrlX + t * t * d.toX;
+      hy = inv * inv * d.fromY + 2 * inv * t * ctrlY + t * t * d.toY;
+      hScale = this.handBaseScale * 0.9;
+    } else if (cycle < 0.88) {
+      const p = (cycle - 0.68) / 0.2;
+      hx = d.toX;
+      hy = d.toY;
+      hScale = this.handBaseScale * (0.9 + p * 0.14);
+      const r = 18 + p * 44;
+      this.rippleRing.lineStyle(5.5 * (1 - p * 0.35), 0x6b3510, (1 - p) * 0.55);
+      this.rippleRing.drawCircle(d.toX, d.toY, r);
+      this.rippleRing.lineStyle(3.2 * (1 - p * 0.35), 0xffd24d, (1 - p) * 0.92);
+      this.rippleRing.drawCircle(d.toX, d.toY, r);
+    } else {
+      const p = (cycle - 0.88) / 0.12;
+      hx = d.toX;
+      hy = d.toY;
+      hAlpha = 1 - p;
+    }
+
+    this.hand.visible = true;
+    this.hand.position.set(hx + 8, hy + 8);
+    this.hand.scale.set(hScale);
+    this.hand.alpha = hAlpha;
+
+    // 高对比暖焦糖描边 + 明亮琥珀金流动弧线 + 目标空格柔光框（在浅米色棋盘上也清晰醒目）
+    this.dragPathGfx.clear();
+    const tw = d.targetW ?? 128;
+    const th = d.targetH ?? 94;
+    const pulse = (Math.sin(this.animTime * 4.8) + 1) * 0.5;
+    this.dragPathGfx.beginFill(0xffb830, 0.14 + pulse * 0.12);
+    this.dragPathGfx.drawRoundedRect(d.toX - tw / 2, d.toY - th / 2, tw, th, 16);
+    this.dragPathGfx.endFill();
+    this.dragPathGfx.lineStyle(7.5, 0x6b3510, 0.65 + pulse * 0.22);
+    this.dragPathGfx.drawRoundedRect(d.toX - tw / 2, d.toY - th / 2, tw, th, 16);
+    this.dragPathGfx.lineStyle(3.8, 0xffd24d, 0.96);
+    this.dragPathGfx.drawRoundedRect(d.toX - tw / 2, d.toY - th / 2, tw, th, 16);
+
+    const steps = 10;
+    for (let i = 1; i < steps; i += 1) {
+      const t = i / steps;
+      const inv = 1 - t;
+      const px = inv * inv * d.fromX + 2 * inv * t * ctrlX + t * t * d.toX;
+      const py = inv * inv * d.fromY + 2 * inv * t * ctrlY + t * t * d.toY;
+      const wave = (Math.sin(this.animTime * 6.2 - i * 0.65) + 1) * 0.5;
+      const outerR = 6.0 + wave * 2.2;
+      const innerR = 3.8 + wave * 1.6;
+      this.dragPathGfx.lineStyle(0);
+      this.dragPathGfx.beginFill(0x5c2b0a, 0.58 + wave * 0.3);
+      this.dragPathGfx.drawCircle(px, py, outerR);
+      this.dragPathGfx.endFill();
+      this.dragPathGfx.beginFill(0xffcf48, 0.92 + wave * 0.08);
+      this.dragPathGfx.drawCircle(px, py, innerR);
+      this.dragPathGfx.endFill();
+    }
+
+    // 末端指向箭头（切线方向指向目标格中心）
+    const tx = 2 * (d.toX - ctrlX);
+    const ty = 2 * (d.toY - ctrlY);
+    const tLen = Math.hypot(tx, ty) || 1;
+    const ux = tx / tLen;
+    const uy = ty / tLen;
+    const nx = -uy;
+    const ny = ux;
+    const tipX = d.toX - ux * 16;
+    const tipY = d.toY - uy * 16;
+    const baseX = tipX - ux * 14;
+    const baseY = tipY - uy * 14;
+    this.dragPathGfx.lineStyle(6.5, 0x5c2b0a, 0.78);
+    this.dragPathGfx.moveTo(baseX + nx * 11, baseY + ny * 11);
+    this.dragPathGfx.lineTo(tipX, tipY);
+    this.dragPathGfx.lineTo(baseX - nx * 11, baseY - ny * 11);
+    this.dragPathGfx.lineStyle(3.2, 0xffde66, 0.98);
+    this.dragPathGfx.moveTo(baseX + nx * 11, baseY + ny * 11);
+    this.dragPathGfx.lineTo(tipX, tipY);
+    this.dragPathGfx.lineTo(baseX - nx * 11, baseY - ny * 11);
+  }
+
+  private primaryHighlight(): TutorialHighlight | null {
+    return this.highlights[this.handAnchorIndex] ?? this.highlights[0] ?? null;
+  }
+
+  private computeBleedX(): number {
+    return Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 28;
+  }
+
+  private layoutHand(pressDown: number): void {
+    const h = this.primaryHighlight();
+    if (!h) return;
+    let targetX = h.cx;
+    let targetY = h.cy;
+    const dip = pressDown * 7;
+    if (h.kind === 'circle') {
+      targetX = h.cx + h.r * 0.14;
+      targetY = h.cy + h.r * 0.12 + dip;
+    } else {
+      targetX = h.cx + h.w * 0.24;
+      targetY = h.cy + h.h * 0.34 + dip;
+    }
+    this.hand.position.set(targetX, targetY);
+    this.hand.alpha = 1;
   }
 
   private redraw(): void {
     this.dirty = false;
+    this.dragPathGfx.clear();
+    this.rippleRing.clear();
 
+    // 1. 全屏宽屏出血暗罩（兼容 9:16 & 平板零亮边！）
     this.dimMask.clear();
-    this.dimMask.beginFill(0x000000, 0.55);
-    this.dimMask.drawRect(0, 0, this.stageW, this.stageH);
-    this.dimMask.beginHole();
-    if (this.highlight.kind === 'circle') {
-      this.dimMask.drawCircle(this.highlight.cx, this.highlight.cy, this.highlight.r * 0.94);
-    } else {
-      this.dimMask.drawRoundedRect(
-        this.highlight.cx - this.highlight.w / 2,
-        this.highlight.cy - this.highlight.h / 2,
-        this.highlight.w,
-        this.highlight.h,
-        this.highlight.cornerR,
-      );
+    if (!this.dragDemo && this.dimAlpha > 0.01) {
+      const bleedX = this.computeBleedX();
+      this.dimMask.beginFill(0x140b06, this.dimAlpha);
+      this.dimMask.drawRect(-bleedX, 0, this.stageW + bleedX * 2, this.stageH);
+      for (const h of this.highlights) {
+        this.dimMask.beginHole();
+        if (h.kind === 'circle') {
+          this.dimMask.drawCircle(h.cx, h.cy, h.r * 0.96);
+        } else {
+          this.dimMask.drawRoundedRect(h.cx - h.w / 2, h.cy - h.h / 2, h.w, h.h, h.cornerR);
+        }
+        this.dimMask.endHole();
+      }
+      this.dimMask.endFill();
     }
-    this.dimMask.endHole();
-    this.dimMask.endFill();
 
+    // 2. 柔和暖金聚光环
     this.highlightRing.clear();
-    if (this.highlight.kind === 'circle') {
-      this.highlightRing.lineStyle(4, 0xfff3b8, 0.95);
-      this.highlightRing.drawCircle(this.highlight.cx, this.highlight.cy, this.highlight.r * 1.04);
-      this.highlightRing.lineStyle(2, 0xffffff, 0.7);
-      this.highlightRing.drawCircle(this.highlight.cx, this.highlight.cy, this.highlight.r * 1.18);
-    } else {
-      const x = this.highlight.cx - this.highlight.w / 2;
-      const y = this.highlight.cy - this.highlight.h / 2;
-      this.highlightRing.lineStyle(4, 0xfff3b8, 0.95);
-      this.highlightRing.drawRoundedRect(
-        x - 2,
-        y - 2,
-        this.highlight.w + 4,
-        this.highlight.h + 4,
-        this.highlight.cornerR + 2,
-      );
-      this.highlightRing.lineStyle(2, 0xffffff, 0.7);
-      this.highlightRing.drawRoundedRect(
-        x - 8,
-        y - 8,
-        this.highlight.w + 16,
-        this.highlight.h + 16,
-        this.highlight.cornerR + 6,
-      );
+    if (!this.dragDemo) {
+      this.highlights.forEach((h, idx) => {
+        const isPrimary = idx === this.handAnchorIndex;
+        const mainColor = isPrimary ? 0xffe67a : 0xfff4c2;
+        if (h.kind === 'circle') {
+          this.highlightRing.lineStyle(isPrimary ? 4.5 : 3.2, mainColor, 0.95);
+          this.highlightRing.drawCircle(h.cx, h.cy, h.r * 1.03);
+          if (isPrimary) {
+            this.highlightRing.lineStyle(2, 0xffffff, 0.55);
+            this.highlightRing.drawCircle(h.cx, h.cy, h.r * 1.15);
+          }
+        } else {
+          const x = h.cx - h.w / 2;
+          const y = h.cy - h.h / 2;
+          this.highlightRing.lineStyle(isPrimary ? 4.2 : 3.2, mainColor, 0.95);
+          this.highlightRing.drawRoundedRect(x - 2, y - 2, h.w + 4, h.h + 4, h.cornerR + 2);
+        }
+      });
     }
 
-    /** show() 触发 redraw 时手指还未跑过 update，此处先放一次稳态位置避免闪到 (0,0) */
-    this.layoutHand(0);
+    if (!this.dragDemo) {
+      this.layoutHand(0);
+    }
     this.layoutCaption();
   }
 
   private layoutCaption(): void {
-    if (!this.captionText.visible) {
-      return;
+    this.captionGlowHost.removeChildren();
+    if (!this.captionText.visible) return;
+
+    const cx = Math.round(this.stageW / 2);
+    let cy: number;
+    if (this.captionAnchorY !== null) {
+      cy = this.captionAnchorY;
+    } else if (this.dragDemo) {
+      cy = Math.max(170, Math.min(this.dragDemo.fromY, this.dragDemo.toY) - 110);
+    } else {
+      const h = this.primaryHighlight();
+      if (h) {
+        const halfH = h.kind === 'circle' ? h.r : h.h / 2;
+        const below = h.cy + halfH + 108;
+        const above = h.cy - halfH - 74;
+        cy = below + 40 < this.stageH - 80 ? below : Math.max(120, above);
+      } else {
+        cy = Math.round(this.stageH * 0.42);
+      }
     }
-    const padX = 22;
-    const padY = 10;
-    const w = Math.ceil(this.captionText.width) + padX * 2;
-    const h = Math.ceil(this.captionText.height) + padY * 2;
-    /** 'down'：高亮下方放文案；'up'：高亮下方仍可放（屏幕顶部目标也有空间） */
-    const halfH =
-      this.highlight.kind === 'circle' ? this.highlight.r : this.highlight.h / 2;
-    const cx = Math.max(w / 2 + 16, Math.min(this.stageW - w / 2 - 16, this.highlight.cx));
-    const cyBelow = this.highlight.cy + halfH + 96;
-    const cyAbove = this.highlight.cy - halfH - 64;
-    /** 优先放下方；若超出屏幕则放上方 */
-    const cy = cyBelow + h / 2 < this.stageH - 24
-      ? cyBelow
-      : Math.max(h / 2 + 16, cyAbove);
-    this.captionText.position.set(cx, cy);
-    this.captionBg.clear();
-    this.captionBg.beginFill(0x2b1a12, 0.62);
-    this.captionBg.drawRoundedRect(cx - w / 2, cy - h / 2, w, h, h / 2);
-    this.captionBg.endFill();
+
+    this.captionText.position.set(cx, Math.round(cy));
+    // 零程序椭圆框！用一层极柔和的暗暖径向柔晕衬托高对比粗描边圆体大字
+    const halo = createSoftWarmAuraSprite(
+      Math.max(240, Math.min(this.stageW - 24, Math.ceil(this.captionText.width * 1.15))),
+      0x1a0b04,
+      0.56,
+    );
+    halo.scale.y *= 0.34;
+    halo.position.set(cx, Math.round(cy + 2));
+    this.captionGlowHost.addChild(halo);
   }
 }
