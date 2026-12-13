@@ -234,6 +234,45 @@ export const SR_DUPLICATE_STAR_TOKENS = 18;
 export const SSR_DUPLICATE_STAR_TOKENS = 45;
 export const MAX_COSMETIC_STAR = 3;
 
+/** 碎片合成与升星门槛（SR: 10解锁 / 15升2★ / 25升3★；SSR: 20解锁 / 25升2★ / 40升3★） */
+export const SR_UNLOCK_SHARDS = 10;
+export const SR_STAR2_SHARDS = 15;
+export const SR_STAR3_SHARDS = 25;
+export const SSR_UNLOCK_SHARDS = 20;
+export const SSR_STAR2_SHARDS = 25;
+export const SSR_STAR3_SHARDS = 40;
+
+/** 欧皇抽中已拥有整件藏品时（未满 3★）自动折算为对应大量碎片 */
+export const SR_DUPLICATE_WHOLE_SHARDS = 6;
+export const SSR_DUPLICATE_WHOLE_SHARDS = 12;
+
+/** 满 3★ 藏品继续获得碎片时，自动转化为星光果徽（绝不浪费） */
+export const SR_OVERFLOW_SHARD_TOKENS = 3;
+export const SSR_OVERFLOW_SHARD_TOKENS = 5;
+
+/** 每日轮换碎片店配置（每日 00:00 自动轮换 2 款 SR + 2 款 SSR；支持看激励广告换一批，每日限 2 次） */
+export const DAILY_SHOP_SR_SHARD_PACK = 2;
+export const DAILY_SHOP_SR_SHARD_COST = 16;
+export const DAILY_SHOP_SR_LIMIT = 2;
+export const DAILY_SHOP_SSR_SHARD_PACK = 2;
+export const DAILY_SHOP_SSR_SHARD_COST = 24;
+export const DAILY_SHOP_SSR_LIMIT = 1;
+export const DAILY_SHOP_AD_REFRESH_LIMIT = 2;
+export const DAILY_SHOP_TICKET_LIMIT = 1;
+
+export function getRequiredShardsForNextStage(rarity: CosmeticRarity, currentStar: number): number {
+  if (currentStar <= 0) {
+    return rarity === 'SSR' ? SSR_UNLOCK_SHARDS : SR_UNLOCK_SHARDS;
+  }
+  if (currentStar === 1) {
+    return rarity === 'SSR' ? SSR_STAR2_SHARDS : SR_STAR2_SHARDS;
+  }
+  if (currentStar === 2) {
+    return rarity === 'SSR' ? SSR_STAR3_SHARDS : SR_STAR3_SHARDS;
+  }
+  return 0;
+}
+
 /**
  * 全游 16 款跨玩法真实穿戴/上岗藏品（8 SR 紫蛋 + 8 SSR 金蛋，4 大分类各 4 件）：
  * - 4 位「前台店长」萌宠营业员（抽中即可换到首页阳光水果店前台营业，与头饰自由混搭）

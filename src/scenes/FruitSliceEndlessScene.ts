@@ -26,6 +26,7 @@ import { SceneManager } from '@/core/SceneManager';
 import { BowlTutorialOverlay } from '@/gameobjects/BowlTutorialOverlay';
 import { recordDailySideModePlay } from '@/game/DailyActivityState';
 import {
+  getRemainingFruitSliceDailyCoins,
   grantFruitSliceInRoundGoldCoins,
   settleFruitSliceCoinReward,
   type FruitSliceCoinRewardResult,
@@ -2729,9 +2730,10 @@ export class FruitSliceEndlessScene implements Scene {
 
   private showReviveChoiceOverlay(): void {
     this.hideEndOverlay();
+    const netScore = Math.max(0, this.score - this.roundInitialScore);
     const modal = buildReviveModal({
       score: this.score,
-      coinProgressHint: this.getFruitSliceCoinProgressHint(this.score),
+      coinProgressHint: this.getFruitSliceCoinProgressHint(netScore),
       onRevive: () => {
         AudioManager.playButtonSound();
         void this.reviveFromFailByAd();
@@ -2900,13 +2902,27 @@ export class FruitSliceEndlessScene implements Scene {
     this.endOverlay = root;
   }
 
-  private getFruitSliceCoinProgressHint(score: number): string {
-    const current = fruitSliceCoinsForScore(score);
-    const next = nextFruitSliceCoinTier(score);
-    if (!current && next) return `距离 ${next.minScore} 分（+${next.coins} 金币）还差 ${next.minScore - score} 分`;
-    if (current && next) return `已锁定 ${current.coins} 金币 · ${next.minScore} 分升级 ${next.coins} 金币`;
-    if (current) return `已锁定最高档 ${current.coins} 金币奖励!`;
-    return '1000 分起每局结算领金币';
+  private getFruitSliceCoinProgressHint(netScore: number): string {
+    const remainingCap = getRemainingFruitSliceDailyCoins();
+    if (remainingCap <= 0) {
+      return '今日果切金币已满额（80/80），可继续冲分破纪录！';
+    }
+    const current = fruitSliceCoinsForScore(netScore);
+    const next = nextFruitSliceCoinTier(netScore);
+    const prefix = this.roundInitialScore > 0 ? '本局净增分' : '';
+    if (!current && next) {
+      return `${prefix}再涨 ${next.minScore - netScore} 分可领 +${Math.min(next.coins, remainingCap)} 金币`;
+    }
+    if (current && next) {
+      const curCoins = Math.min(current.coins, remainingCap);
+      const nextCoins = Math.min(next.coins, remainingCap);
+      if (nextCoins <= curCoins) return `本局已锁定今日余下全部 ${curCoins} 金币！`;
+      return `${prefix}已锁定 ${curCoins} 币 · 再涨 ${next.minScore - netScore} 分升至 ${nextCoins} 币`;
+    }
+    if (current) {
+      return `已锁定最高档 ${Math.min(current.coins, remainingCap)} 金币奖励！`;
+    }
+    return '本局净增 300 分起结算领金币（每日上限 80 币）';
   }
 
   private async reviveFromFailByAd(): Promise<void> {

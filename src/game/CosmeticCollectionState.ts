@@ -1,12 +1,27 @@
 import { COSMETIC_COLLECTION_KEY } from '@/config/CloudConfig';
 import {
   COSMETIC_CATALOG,
+  DAILY_SHOP_AD_REFRESH_LIMIT,
+  DAILY_SHOP_SR_LIMIT,
+  DAILY_SHOP_SR_SHARD_COST,
+  DAILY_SHOP_SR_SHARD_PACK,
+  DAILY_SHOP_SSR_LIMIT,
+  DAILY_SHOP_SSR_SHARD_COST,
+  DAILY_SHOP_SSR_SHARD_PACK,
+  DAILY_SHOP_TICKET_LIMIT,
   DEFAULT_SHOPKEEPER_ID,
   getCosmeticDef,
+  getRequiredShardsForNextStage,
   getShopkeeperMascotDef,
   MAX_COSMETIC_STAR,
+  SR_COSMETICS,
   SR_DUPLICATE_STAR_TOKENS,
+  SR_DUPLICATE_WHOLE_SHARDS,
+  SR_OVERFLOW_SHARD_TOKENS,
+  SSR_COSMETICS,
   SSR_DUPLICATE_STAR_TOKENS,
+  SSR_DUPLICATE_WHOLE_SHARDS,
+  SSR_OVERFLOW_SHARD_TOKENS,
   TICKET_EXCHANGE_STAR_TOKENS,
   type BearHatSkinId,
   type CosmeticDef,
@@ -16,15 +31,48 @@ import {
 import { PersistService } from '@/core/PersistService';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 
+export interface DailyShardShopPersisted {
+  dateKey: string;
+  refreshCount: number;
+  slotIds: string[];
+  boughtByCosmeticId: Record<string, number>;
+  ticketBought: number;
+}
+
 export interface CosmeticCollectionPersisted {
   /** 每款藏品的星级（1..3，未拥有不入表） */
   starsById: Record<string, number>;
-  /** 星光果徽（重复藏品转化与抽奖副产物，可在扭蛋兑换亭自选保底换藏品或万能券） */
+  /** 每款藏品当前已积攒碎片数（攒够门槛可在兑换亭合成解锁或升星） */
+  shardsById?: Record<string, number>;
+  /** 星光果徽（每日轮换碎片店核心货币，支持买碎片与限购换万能券） */
   starTokens: number;
+  /** 每日轮换碎片店存档（按日期自动重置，支持看广告换一批） */
+  dailyShop?: DailyShardShopPersisted;
   equippedBladeId: FruitBladeSkinId | null;
   equippedBearHatId: BearHatSkinId | null;
-  /** 当前首页前台营业的抽卡动物店长；null 表示默认首发「佛系卡皮巴拉」 */
+  /** 当前首页前台营业的抽卡动物店长；null 表示默认首发「呆呆卡皮巴拉」 */
   equippedShopkeeperId?: ShopkeeperSkinId | null;
+}
+
+export interface CosmeticProgressView {
+  readonly cosmetic: CosmeticDef;
+  readonly owned: boolean;
+  readonly star: number;
+  readonly shards: number;
+  readonly requiredShards: number;
+  readonly canSynthesize: boolean;
+  readonly canStarUp: boolean;
+  readonly isMaxStar: boolean;
+}
+
+export interface CosmeticShardGrantResult {
+  readonly cosmetic: CosmeticDef;
+  readonly shardsAdded: number;
+  readonly shardsAfter: number;
+  readonly requiredShards: number;
+  readonly readyToSynthesize: boolean;
+  readonly readyToStarUp: boolean;
+  readonly overflowStarTokens: number;
 }
 
 export interface CosmeticGrantResult {
@@ -33,8 +81,31 @@ export interface CosmeticGrantResult {
   readonly prevStar: number;
   readonly newStar: number;
   readonly upgradedStar: boolean;
+  readonly duplicateShards: number;
   readonly duplicateStarTokens: number;
   readonly bonusTickets: number;
+}
+
+export interface DailyShardOfferView {
+  readonly cosmetic: CosmeticDef;
+  readonly shardCount: number;
+  readonly tokenCost: number;
+  readonly boughtCount: number;
+  readonly maxBuy: number;
+  readonly remaining: number;
+  readonly soldOut: boolean;
+  readonly progress: CosmeticProgressView;
+}
+
+export interface DailyShardShopSummary {
+  readonly dateKey: string;
+  readonly refreshCount: number;
+  readonly maxRefreshes: number;
+  readonly canRefreshByAd: boolean;
+  readonly offers: readonly DailyShardOfferView[];
+  readonly ticketBought: number;
+  readonly ticketLimit: number;
+  readonly canBuyTicketToday: boolean;
 }
 
 const VALID_IDS = new Set<string>(COSMETIC_CATALOG.map((c) => c.id));
@@ -54,6 +125,99 @@ function normalizeCount(v: unknown, max = 999999): number {
   return Math.min(max, Math.floor(n));
 }
 
+function todayDateKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function hashSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function pickRotatingCosmeticIds(
+  pool: readonly CosmeticDef[],
+  count: number,
+  seed: number,
+  starsById: Record<string, number>,
+  excludeIds: ReadonlySet<string>,
+): string[] {
+  const nonMax = pool.filter((c) => (starsById[c.id] ?? 0) < MAX_COSMETIC_STAR);
+  const basePool = nonMax.length >= count ? nonMax : pool;
+  const freshPool = basePool.filter((c) => !excludeIds.has(c.id));
+  const primary = freshPool.length >= count ? freshPool : basePool;
+
+  const list = [...primary];
+  let s = seed || 1337;
+  const nextRand = (): number => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = list.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(nextRand() * (i + 1));
+    const tmp = list[i]!;
+    list[i] = list[j]!;
+    list[j] = tmp;
+  }
+  return list.slice(0, count).map((c) => c.id);
+}
+
+function buildDailyShopSlotIds(
+  dateKey: string,
+  refreshCount: number,
+  starsById: Record<string, number>,
+  excludeIds: ReadonlySet<string> = new Set(),
+): string[] {
+  const seedSR = hashSeed(`${dateKey}:SR:${refreshCount}`);
+  const seedSSR = hashSeed(`${dateKey}:SSR:${refreshCount}`);
+  const srPicks = pickRotatingCosmeticIds(SR_COSMETICS, 2, seedSR, starsById, excludeIds);
+  const ssrPicks = pickRotatingCosmeticIds(SSR_COSMETICS, 2, seedSSR, starsById, excludeIds);
+  return [...srPicks, ...ssrPicks];
+}
+
+function normalizeDailyShop(
+  raw: Partial<DailyShardShopPersisted> | undefined,
+  starsById: Record<string, number>,
+  now = new Date(),
+): DailyShardShopPersisted {
+  const today = todayDateKey(now);
+  if (!raw || raw.dateKey !== today) {
+    return {
+      dateKey: today,
+      refreshCount: 0,
+      slotIds: buildDailyShopSlotIds(today, 0, starsById),
+      boughtByCosmeticId: {},
+      ticketBought: 0,
+    };
+  }
+  const refreshCount = normalizeCount(raw.refreshCount, DAILY_SHOP_AD_REFRESH_LIMIT);
+  const validSlots = Array.isArray(raw.slotIds)
+    ? raw.slotIds.filter((id): id is string => typeof id === 'string' && VALID_IDS.has(id))
+    : [];
+  const slotIds = validSlots.length === 4 ? validSlots : buildDailyShopSlotIds(today, refreshCount, starsById);
+  const boughtByCosmeticId: Record<string, number> = {};
+  if (raw.boughtByCosmeticId && typeof raw.boughtByCosmeticId === 'object') {
+    for (const [id, cnt] of Object.entries(raw.boughtByCosmeticId)) {
+      if (!VALID_IDS.has(id)) continue;
+      const n = normalizeCount(cnt, 99);
+      if (n > 0) boughtByCosmeticId[id] = n;
+    }
+  }
+  return {
+    dateKey: today,
+    refreshCount,
+    slotIds,
+    boughtByCosmeticId,
+    ticketBought: normalizeCount(raw.ticketBought, DAILY_SHOP_TICKET_LIMIT),
+  };
+}
+
 export function readCosmeticCollectionState(): CosmeticCollectionPersisted {
   const raw = PersistService.readJSON<Partial<CosmeticCollectionPersisted>>(COSMETIC_COLLECTION_KEY) || {};
   const starsById: Record<string, number> = {};
@@ -62,6 +226,14 @@ export function readCosmeticCollectionState(): CosmeticCollectionPersisted {
       if (!VALID_IDS.has(id)) continue;
       const n = normalizeCount(star, MAX_COSMETIC_STAR);
       if (n >= 1) starsById[id] = n;
+    }
+  }
+  const shardsById: Record<string, number> = {};
+  if (raw.shardsById && typeof raw.shardsById === 'object') {
+    for (const [id, count] of Object.entries(raw.shardsById)) {
+      if (!VALID_IDS.has(id)) continue;
+      const n = normalizeCount(count, 9999);
+      if (n > 0) shardsById[id] = n;
     }
   }
   const equippedBladeId =
@@ -79,7 +251,9 @@ export function readCosmeticCollectionState(): CosmeticCollectionPersisted {
 
   return {
     starsById,
+    shardsById,
     starTokens: normalizeCount(raw.starTokens),
+    dailyShop: raw.dailyShop ? normalizeDailyShop(raw.dailyShop, starsById) : undefined,
     equippedBladeId,
     equippedBearHatId,
     equippedShopkeeperId,
@@ -127,10 +301,106 @@ export function addStarTokens(amount: number): number {
   return next.starTokens;
 }
 
+export function getCosmeticShards(cosmeticId: string): number {
+  return readCosmeticCollectionState().shardsById?.[cosmeticId] ?? 0;
+}
+
+export function getCosmeticProgress(cosmeticId: string, stateInput?: CosmeticCollectionPersisted): CosmeticProgressView | null {
+  const cosmetic = getCosmeticDef(cosmeticId);
+  if (!cosmetic) return null;
+  const state = stateInput ?? readCosmeticCollectionState();
+  const star = state.starsById[cosmetic.id] ?? 0;
+  const owned = star >= 1;
+  const isMaxStar = star >= MAX_COSMETIC_STAR;
+  const shards = state.shardsById?.[cosmetic.id] ?? 0;
+  const requiredShards = getRequiredShardsForNextStage(cosmetic.rarity, star);
+  const canSynthesize = !owned && requiredShards > 0 && shards >= requiredShards;
+  const canStarUp = owned && !isMaxStar && requiredShards > 0 && shards >= requiredShards;
+  return {
+    cosmetic,
+    owned,
+    star,
+    shards,
+    requiredShards,
+    canSynthesize,
+    canStarUp,
+    isMaxStar,
+  };
+}
+
+/** 统计当前可立即合成或升星的藏品数量（用于兑换亭小红点提醒） */
+export function getSynthesizableCosmeticCount(): number {
+  const state = readCosmeticCollectionState();
+  let count = 0;
+  for (const cos of COSMETIC_CATALOG) {
+    const p = getCosmeticProgress(cos.id, state);
+    if (p && (p.canSynthesize || p.canStarUp)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /**
- * 发放扭蛋抽到的跨玩法藏品：
- * - 首次获得：解锁 1★；
- * - 重复获得：自动升星（最高 3★）并全额转化为星光果徽（SR +18 / SSR +45），可在兑换亭自选保底兑换心仪藏品。
+ * 发放藏品碎片（来自扭蛋或每日轮换碎片店）：
+ * - 未满 3★：累加进 shardsById，达门槛后玩家可在兑换亭点「立即合成 / 升星」；
+ * - 已满 3★：自动折算为星光果徽（SR 每片 +3 / SSR 每片 +5），永不浪费。
+ */
+export function grantCosmeticShardsFromGacha(
+  cosmeticId: string,
+  amount: number,
+): CosmeticShardGrantResult | null {
+  const cosmetic = getCosmeticDef(cosmeticId);
+  const qty = normalizeCount(amount, 999);
+  if (!cosmetic || qty <= 0) return null;
+
+  const state = readCosmeticCollectionState();
+  const star = state.starsById[cosmetic.id] ?? 0;
+  const shardsMap = { ...(state.shardsById ?? {}) };
+
+  if (star >= MAX_COSMETIC_STAR) {
+    const perShard = cosmetic.rarity === 'SSR' ? SSR_OVERFLOW_SHARD_TOKENS : SR_OVERFLOW_SHARD_TOKENS;
+    const overflowStarTokens = qty * perShard;
+    writeState({
+      ...state,
+      shardsById: shardsMap,
+      starTokens: state.starTokens + overflowStarTokens,
+    });
+    return {
+      cosmetic,
+      shardsAdded: 0,
+      shardsAfter: 0,
+      requiredShards: 0,
+      readyToSynthesize: false,
+      readyToStarUp: false,
+      overflowStarTokens,
+    };
+  }
+
+  const prevShards = shardsMap[cosmetic.id] ?? 0;
+  const shardsAfter = prevShards + qty;
+  shardsMap[cosmetic.id] = shardsAfter;
+  writeState({
+    ...state,
+    shardsById: shardsMap,
+  });
+  const requiredShards = getRequiredShardsForNextStage(cosmetic.rarity, star);
+  return {
+    cosmetic,
+    shardsAdded: qty,
+    shardsAfter,
+    requiredShards,
+    readyToSynthesize: star <= 0 && shardsAfter >= requiredShards,
+    readyToStarUp: star >= 1 && star < MAX_COSMETIC_STAR && shardsAfter >= requiredShards,
+    overflowStarTokens: 0,
+  };
+}
+
+/**
+ * 发放扭蛋欧皇直出的整件跨玩法藏品：
+ * - 首次获得：直接解锁 1★（保留之前已攒碎片用于后续升 2★，零损失）；
+ * - 已有但未满 3★：转化为大量碎片（SR +6 片 / SSR +12 片）；
+ * - 已满 3★：转化为星光果徽（SR +18 / SSR +45）。
  */
 export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult | null {
   const cosmetic = getCosmeticDef(cosmeticId);
@@ -138,15 +408,20 @@ export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult 
   const state = readCosmeticCollectionState();
   const prevStar = state.starsById[cosmetic.id] ?? 0;
   const isNew = prevStar <= 0;
-  const newStar = isNew ? 1 : Math.min(MAX_COSMETIC_STAR, prevStar + 1);
-  const upgradedStar = !isNew && newStar > prevStar;
+  const shardsMap = { ...(state.shardsById ?? {}) };
 
-  const duplicateStarTokens = isNew
-    ? 0
-    : cosmetic.rarity === 'SSR'
-      ? SSR_DUPLICATE_STAR_TOKENS
-      : SR_DUPLICATE_STAR_TOKENS;
-  const bonusTickets = 0;
+  let newStar = prevStar;
+  let duplicateShards = 0;
+  let duplicateStarTokens = 0;
+
+  if (isNew) {
+    newStar = 1;
+  } else if (prevStar < MAX_COSMETIC_STAR) {
+    duplicateShards = cosmetic.rarity === 'SSR' ? SSR_DUPLICATE_WHOLE_SHARDS : SR_DUPLICATE_WHOLE_SHARDS;
+    shardsMap[cosmetic.id] = (shardsMap[cosmetic.id] ?? 0) + duplicateShards;
+  } else {
+    duplicateStarTokens = cosmetic.rarity === 'SSR' ? SSR_DUPLICATE_STAR_TOKENS : SR_DUPLICATE_STAR_TOKENS;
+  }
 
   const next: CosmeticCollectionPersisted = {
     ...state,
@@ -154,6 +429,7 @@ export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult 
       ...state.starsById,
       [cosmetic.id]: newStar,
     },
+    shardsById: shardsMap,
     starTokens: state.starTokens + duplicateStarTokens,
   };
   writeState(next);
@@ -162,50 +438,266 @@ export function grantCosmeticFromGacha(cosmeticId: string): CosmeticGrantResult 
     isNew,
     prevStar,
     newStar,
-    upgradedStar,
+    upgradedStar: false,
+    duplicateShards,
     duplicateStarTokens,
-    bonusTickets,
+    bonusTickets: 0,
   };
 }
 
-/** 星光果徽自选兑换任意未拥有藏品（保底防歪） */
-export function exchangeCosmeticWithStarTokens(
-  cosmeticId: string,
-): { ok: boolean; reason?: 'notFound' | 'alreadyOwned' | 'notEnoughTokens'; starTokens: number } {
+/** 玩家消耗已攒满的碎片，手动点击合成解锁（0★→1★）或升星（1★→2★→3★） */
+export function synthesizeOrUpgradeCosmetic(cosmeticId: string): {
+  ok: boolean;
+  reason?: 'notFound' | 'maxStar' | 'notEnoughShards';
+  action?: 'unlocked' | 'starUp';
+  newStar: number;
+  shardsLeft: number;
+  overflowTokens: number;
+  cosmetic?: CosmeticDef;
+} {
   const cosmetic = getCosmeticDef(cosmeticId);
+  if (!cosmetic) {
+    return { ok: false, reason: 'notFound', newStar: 0, shardsLeft: 0, overflowTokens: 0 };
+  }
   const state = readCosmeticCollectionState();
-  if (!cosmetic) return { ok: false, reason: 'notFound', starTokens: state.starTokens };
-  if ((state.starsById[cosmetic.id] ?? 0) >= 1) {
-    return { ok: false, reason: 'alreadyOwned', starTokens: state.starTokens };
+  const prevStar = state.starsById[cosmetic.id] ?? 0;
+  if (prevStar >= MAX_COSMETIC_STAR) {
+    return { ok: false, reason: 'maxStar', newStar: prevStar, shardsLeft: 0, overflowTokens: 0, cosmetic };
   }
-  if (state.starTokens < cosmetic.exchangeCost) {
-    return { ok: false, reason: 'notEnoughTokens', starTokens: state.starTokens };
+  const required = getRequiredShardsForNextStage(cosmetic.rarity, prevStar);
+  const shardsMap = { ...(state.shardsById ?? {}) };
+  const currentShards = shardsMap[cosmetic.id] ?? 0;
+  if (currentShards < required) {
+    return { ok: false, reason: 'notEnoughShards', newStar: prevStar, shardsLeft: currentShards, overflowTokens: 0, cosmetic };
   }
-  const next: CosmeticCollectionPersisted = {
+
+  const newStar = prevStar + 1;
+  let shardsLeft = currentShards - required;
+  let overflowTokens = 0;
+  if (newStar >= MAX_COSMETIC_STAR && shardsLeft > 0) {
+    const perShard = cosmetic.rarity === 'SSR' ? SSR_OVERFLOW_SHARD_TOKENS : SR_OVERFLOW_SHARD_TOKENS;
+    overflowTokens = shardsLeft * perShard;
+    shardsLeft = 0;
+  }
+  if (shardsLeft > 0) {
+    shardsMap[cosmetic.id] = shardsLeft;
+  } else {
+    delete shardsMap[cosmetic.id];
+  }
+
+  writeState({
     ...state,
     starsById: {
       ...state.starsById,
-      [cosmetic.id]: 1,
+      [cosmetic.id]: newStar,
     },
-    starTokens: state.starTokens - cosmetic.exchangeCost,
+    shardsById: shardsMap,
+    starTokens: state.starTokens + overflowTokens,
+  });
+
+  return {
+    ok: true,
+    action: prevStar === 0 ? 'unlocked' : 'starUp',
+    newStar,
+    shardsLeft,
+    overflowTokens,
+    cosmetic,
   };
-  writeState(next);
-  return { ok: true, starTokens: next.starTokens };
 }
 
-/** 星光果徽无限兑换万能道具券（零死货币出口） */
+/** 读取当日轮换碎片店货架（自动跨日重置并持久化） */
+export function getDailyShardShopState(now = new Date()): DailyShardShopSummary {
+  const state = readCosmeticCollectionState();
+  const shop = normalizeDailyShop(state.dailyShop, state.starsById, now);
+  if (!state.dailyShop || state.dailyShop.dateKey !== shop.dateKey) {
+    writeState({ ...state, dailyShop: shop });
+  }
+  const offers: DailyShardOfferView[] = [];
+  for (const id of shop.slotIds) {
+    const cos = getCosmeticDef(id);
+    if (!cos) continue;
+    const isSSR = cos.rarity === 'SSR';
+    const shardCount = isSSR ? DAILY_SHOP_SSR_SHARD_PACK : DAILY_SHOP_SR_SHARD_PACK;
+    const tokenCost = isSSR ? DAILY_SHOP_SSR_SHARD_COST : DAILY_SHOP_SR_SHARD_COST;
+    const maxBuy = isSSR ? DAILY_SHOP_SSR_LIMIT : DAILY_SHOP_SR_LIMIT;
+    const boughtCount = Math.min(maxBuy, shop.boughtByCosmeticId[id] ?? 0);
+    const remaining = Math.max(0, maxBuy - boughtCount);
+    const progress = getCosmeticProgress(id, state)!;
+    offers.push({
+      cosmetic: cos,
+      shardCount,
+      tokenCost,
+      boughtCount,
+      maxBuy,
+      remaining,
+      soldOut: remaining <= 0,
+      progress,
+    });
+  }
+  return {
+    dateKey: shop.dateKey,
+    refreshCount: shop.refreshCount,
+    maxRefreshes: DAILY_SHOP_AD_REFRESH_LIMIT,
+    canRefreshByAd: shop.refreshCount < DAILY_SHOP_AD_REFRESH_LIMIT,
+    offers,
+    ticketBought: shop.ticketBought,
+    ticketLimit: DAILY_SHOP_TICKET_LIMIT,
+    canBuyTicketToday: shop.ticketBought < DAILY_SHOP_TICKET_LIMIT,
+  };
+}
+
+/** 在每日轮换碎片店用星光果徽购买限购碎片 */
+export function buyDailyShardOffer(
+  cosmeticId: string,
+  now = new Date(),
+): {
+  ok: boolean;
+  reason?: 'notFound' | 'soldOut' | 'notEnoughTokens';
+  starTokens: number;
+  shardsAdded: number;
+  shardsAfter: number;
+  requiredShards: number;
+  readyToSynthesize: boolean;
+  readyToStarUp: boolean;
+  overflowStarTokens: number;
+  cosmetic?: CosmeticDef;
+} {
+  const summary = getDailyShardShopState(now);
+  const offer = summary.offers.find((o) => o.cosmetic.id === cosmeticId);
+  const state = readCosmeticCollectionState();
+  if (!offer) {
+    return {
+      ok: false,
+      reason: 'notFound',
+      starTokens: state.starTokens,
+      shardsAdded: 0,
+      shardsAfter: 0,
+      requiredShards: 0,
+      readyToSynthesize: false,
+      readyToStarUp: false,
+      overflowStarTokens: 0,
+    };
+  }
+  if (offer.soldOut) {
+    return {
+      ok: false,
+      reason: 'soldOut',
+      starTokens: state.starTokens,
+      shardsAdded: 0,
+      shardsAfter: offer.progress.shards,
+      requiredShards: offer.progress.requiredShards,
+      readyToSynthesize: offer.progress.canSynthesize,
+      readyToStarUp: offer.progress.canStarUp,
+      overflowStarTokens: 0,
+      cosmetic: offer.cosmetic,
+    };
+  }
+  if (state.starTokens < offer.tokenCost) {
+    return {
+      ok: false,
+      reason: 'notEnoughTokens',
+      starTokens: state.starTokens,
+      shardsAdded: 0,
+      shardsAfter: offer.progress.shards,
+      requiredShards: offer.progress.requiredShards,
+      readyToSynthesize: offer.progress.canSynthesize,
+      readyToStarUp: offer.progress.canStarUp,
+      overflowStarTokens: 0,
+      cosmetic: offer.cosmetic,
+    };
+  }
+
+  const shop = normalizeDailyShop(state.dailyShop, state.starsById, now);
+  const nextShop: DailyShardShopPersisted = {
+    ...shop,
+    boughtByCosmeticId: {
+      ...shop.boughtByCosmeticId,
+      [cosmeticId]: (shop.boughtByCosmeticId[cosmeticId] ?? 0) + 1,
+    },
+  };
+  writeState({
+    ...state,
+    starTokens: state.starTokens - offer.tokenCost,
+    dailyShop: nextShop,
+  });
+
+  const grant = grantCosmeticShardsFromGacha(cosmeticId, offer.shardCount)!;
+  return {
+    ok: true,
+    starTokens: getStarTokenBalance(),
+    shardsAdded: grant.shardsAdded,
+    shardsAfter: grant.shardsAfter,
+    requiredShards: grant.requiredShards,
+    readyToSynthesize: grant.readyToSynthesize,
+    readyToStarUp: grant.readyToStarUp,
+    overflowStarTokens: grant.overflowStarTokens,
+    cosmetic: offer.cosmetic,
+  };
+}
+
+/** 看激励视频刷新今日轮换碎片店（每日限 2 次，换出新一轮 2 SR + 2 SSR 货架并重置本轮限购） */
+export function refreshDailyShardShopByAd(now = new Date()): {
+  ok: boolean;
+  refreshCount: number;
+  maxRefreshes: number;
+} {
+  const state = readCosmeticCollectionState();
+  const shop = normalizeDailyShop(state.dailyShop, state.starsById, now);
+  if (shop.refreshCount >= DAILY_SHOP_AD_REFRESH_LIMIT) {
+    return { ok: false, refreshCount: shop.refreshCount, maxRefreshes: DAILY_SHOP_AD_REFRESH_LIMIT };
+  }
+  const nextRefreshCount = shop.refreshCount + 1;
+  const exclude = new Set(shop.slotIds);
+  const nextSlots = buildDailyShopSlotIds(shop.dateKey, nextRefreshCount, state.starsById, exclude);
+  const nextShop: DailyShardShopPersisted = {
+    ...shop,
+    refreshCount: nextRefreshCount,
+    slotIds: nextSlots,
+    boughtByCosmeticId: {},
+  };
+  writeState({
+    ...state,
+    dailyShop: nextShop,
+  });
+  return { ok: true, refreshCount: nextRefreshCount, maxRefreshes: DAILY_SHOP_AD_REFRESH_LIMIT };
+}
+
+/** 兼容旧导出：当前已升级为碎片合成制，保留签名防外部报错 */
+export function exchangeCosmeticWithStarTokens(
+  cosmeticId: string,
+): { ok: boolean; reason?: 'notFound' | 'alreadyOwned' | 'notEnoughTokens'; starTokens: number } {
+  const res = synthesizeOrUpgradeCosmetic(cosmeticId);
+  return {
+    ok: res.ok,
+    reason: res.ok ? undefined : 'notEnoughTokens',
+    starTokens: getStarTokenBalance(),
+  };
+}
+
+/** 星光果徽每日限购兑换万能道具券（每日限 1 张，防止囤果徽集中换券冲击广告收益） */
 export function exchangeUniversalTicketWithStarTokens(
   count = 1,
-): { ok: boolean; starTokens: number; ticketsGranted: number } {
-  const qty = Math.max(1, normalizeCount(count, 99));
-  const totalCost = qty * TICKET_EXCHANGE_STAR_TOKENS;
+  now = new Date(),
+): { ok: boolean; reason?: 'dailyLimit' | 'notEnoughTokens'; starTokens: number; ticketsGranted: number } {
   const state = readCosmeticCollectionState();
-  if (state.starTokens < totalCost) {
-    return { ok: false, starTokens: state.starTokens, ticketsGranted: 0 };
+  const shop = normalizeDailyShop(state.dailyShop, state.starsById, now);
+  const remainToday = Math.max(0, DAILY_SHOP_TICKET_LIMIT - shop.ticketBought);
+  if (remainToday <= 0) {
+    return { ok: false, reason: 'dailyLimit', starTokens: state.starTokens, ticketsGranted: 0 };
   }
+  const qty = Math.min(remainToday, Math.max(1, normalizeCount(count, remainToday)));
+  const totalCost = qty * TICKET_EXCHANGE_STAR_TOKENS;
+  if (state.starTokens < totalCost) {
+    return { ok: false, reason: 'notEnoughTokens', starTokens: state.starTokens, ticketsGranted: 0 };
+  }
+  const nextShop: DailyShardShopPersisted = {
+    ...shop,
+    ticketBought: shop.ticketBought + qty,
+  };
   const next: CosmeticCollectionPersisted = {
     ...state,
     starTokens: state.starTokens - totalCost,
+    dailyShop: nextShop,
   };
   writeState(next);
   addUniversalToolTickets(qty);

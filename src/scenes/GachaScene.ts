@@ -28,18 +28,24 @@ import {
   toggleEquippedBowlSoupKey,
 } from '@/game/BowlSkinState';
 import {
-  exchangeCosmeticWithStarTokens,
+  buyDailyShardOffer,
   exchangeUniversalTicketWithStarTokens,
+  getCosmeticProgress,
   getCosmeticStar,
+  getDailyShardShopState,
   getEquippedBearHatId,
   getEquippedFruitBladeId,
   getEquippedShopkeeperId,
   getStarTokenBalance,
+  getSynthesizableCosmeticCount,
   getTotalOwnedCosmetics,
   isCosmeticOwned,
+  refreshDailyShardShopByAd,
+  synthesizeOrUpgradeCosmetic,
   toggleEquippedBearHatId,
   toggleEquippedFruitBladeId,
   toggleEquippedShopkeeperId,
+  type DailyShardOfferView,
 } from '@/game/CosmeticCollectionState';
 import { getFruitShopStarSummary } from '@/game/CrossModeSynergy';
 import {
@@ -58,6 +64,8 @@ import {
   COIN_ICON_TEXTURE_PATH,
   createCoinIcon,
 } from '@/gameobjects/CoinBar';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
+import { showRewardedAd } from '@/utils/rewardedAd';
 import {
   GACHA_CAPSULE_R_ICON_KEY,
   GACHA_CAPSULE_R_ICON_PATH,
@@ -252,7 +260,8 @@ export class GachaScene implements Scene {
   private machineDispH = 560;
   private ceremonyActive = false;
   private skipCeremonyHandler: (() => void) | null = null;
-  private exchangeTab: 'shopkeeper' | 'bear' | 'bowl' | 'blade' = 'shopkeeper';
+  private exchangeTab: 'daily' | 'shopkeeper' | 'bear' | 'bowl' | 'blade' = 'daily';
+  private shopRefreshAdBusy = false;
 
   constructor() {
     this.container.sortableChildren = true;
@@ -1223,6 +1232,26 @@ export class GachaScene implements Scene {
       AudioManager.playButtonSound();
       this.openCollectionExchangeModal();
     });
+    const synthReadyCount = getSynthesizableCosmeticCount();
+    if (synthReadyCount > 0) {
+      const dot = new PIXI.Container();
+      dot.position.set(exBtnW / 2 - 10, -exBtnH / 2 + 8);
+      const dg = new PIXI.Graphics();
+      dg.beginFill(0xff4238, 1);
+      dg.lineStyle(2.5, 0xfffef8, 1);
+      dg.drawCircle(0, 0, 14);
+      dg.endFill();
+      const dt = new PIXI.Text(synthReadyCount > 9 ? '9+' : String(synthReadyCount), {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 14,
+        fill: 0xffffff,
+        fontWeight: '900',
+      });
+      dt.anchor.set(0.5);
+      dt.resolution = 2;
+      dot.addChild(dg, dt);
+      exBtn.addChild(dot);
+    }
     this.previewDockRoot.addChild(exBtn);
   }
 
@@ -1756,24 +1785,28 @@ export class GachaScene implements Scene {
   /** 纯图标化紧凑收获统计条（零长句子，一眼扫清本次总收获） */
   private buildVisualTallyBar(drops: readonly GachaResolvedDrop[]): PIXI.Container {
     const root = new PIXI.Container();
+    const totalShards = drops.reduce((s, d) => s + (d.shardCountGranted ?? 0), 0);
     const totalTickets = drops.reduce((s, d) => s + d.ticketsGranted, 0);
     const totalTokens = drops.reduce((s, d) => s + d.starTokensGranted, 0);
     const newCount = drops.filter((d) => d.cosmeticGrant?.isNew).length;
 
     const chips: Array<{ texKey: string; text: string; color: number }> = [];
-    if (totalTickets > 0) {
-      chips.push({ texKey: GACHA_UNIVERSAL_TICKET_ICON_KEY, text: `+${totalTickets}`, color: 0x8be2ff });
+    if (totalShards > 0) {
+      chips.push({ texKey: GACHA_CAPSULE_SR_ICON_KEY, text: `碎片+${totalShards}`, color: 0xffd6f6 });
     }
     if (totalTokens > 0) {
       chips.push({ texKey: GACHA_STAR_TOKEN_ICON_KEY, text: `+${totalTokens}`, color: 0xe6b8ff });
     }
+    if (totalTickets > 0) {
+      chips.push({ texKey: GACHA_UNIVERSAL_TICKET_ICON_KEY, text: `+${totalTickets}`, color: 0x8be2ff });
+    }
     if (newCount > 0) {
-      chips.push({ texKey: GACHA_CAPSULE_SSR_ICON_KEY, text: `NEW ×${newCount}`, color: 0xffe45e });
+      chips.push({ texKey: GACHA_CAPSULE_SSR_ICON_KEY, text: `整件×${newCount}`, color: 0xffe45e });
     }
     if (chips.length === 0) return root;
 
-    const chipW = 128;
-    const gap = 18;
+    const chipW = chips.length >= 4 ? 116 : 132;
+    const gap = chips.length >= 4 ? 10 : 16;
     const totalW = chips.length * chipW + (chips.length - 1) * gap;
     const startX = -totalW / 2 + chipW / 2;
 
@@ -1949,11 +1982,17 @@ export class GachaScene implements Scene {
     }
 
     // 2. 直接悬浮展示超大实体物品原图（视觉绝对主角！）
+    const isShardDrop = Boolean(drop.shardCosmetic);
     const isPureTokens = Boolean(
-      drop.isPureStarTokens || (!drop.cosmetic && !drop.isSuperBundle && drop.ticketsGranted <= 0 && drop.starTokensGranted > 0),
+      !isShardDrop
+      && (drop.isPureStarTokens || (!drop.cosmetic && !drop.isSuperBundle && drop.ticketsGranted <= 0 && drop.starTokensGranted > 0)),
     );
     if (drop.cosmetic) {
       const th = this.createCosmeticThumbNode(drop.cosmetic, iconSize);
+      th.position.set(0, iconY);
+      root.addChild(th);
+    } else if (drop.shardCosmetic) {
+      const th = this.createCosmeticThumbNode(drop.shardCosmetic, Math.round(iconSize * 0.94));
       th.position.set(0, iconY);
       root.addChild(th);
     } else if (drop.isSuperBundle) {
@@ -1989,14 +2028,17 @@ export class GachaScene implements Scene {
     const labelY = compact ? iconY + iconSize * 0.58 + 16 : iconY + iconSize * 0.58 + 28;
     const primaryStr = drop.cosmetic
       ? drop.cosmetic.name
-      : drop.isSuperBundle
-        ? '星光珍藏盒'
-        : isPureTokens
-          ? `×${drop.starTokensGranted}`
-          : `×${drop.ticketsGranted}`;
+      : drop.shardCosmetic
+        ? drop.shardCosmetic.name
+        : drop.isSuperBundle
+          ? '星光珍藏盒'
+          : isPureTokens
+            ? `×${drop.starTokensGranted}`
+            : `×${drop.ticketsGranted}`;
+    const isNameTitle = Boolean(drop.cosmetic || drop.shardCosmetic || drop.isSuperBundle);
     const primaryTxt = new PIXI.Text(primaryStr, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: drop.cosmetic || drop.isSuperBundle ? (compact ? 18 : 34) : (compact ? 26 : 44),
+      fontSize: isNameTitle ? (compact ? 17 : 34) : (compact ? 26 : 44),
       fill: drop.rarity === 'SSR' ? 0xffe44d : drop.rarity === 'SR' ? 0xf3d4ff : isPureTokens ? 0xfff0b8 : 0xffffff,
       fontWeight: '900',
       stroke: drop.rarity === 'SSR' ? 0x5c2004 : drop.rarity === 'SR' ? 0x3b126e : isPureTokens ? 0x5c2b10 : 0x164a28,
@@ -2010,20 +2052,72 @@ export class GachaScene implements Scene {
     primaryTxt.position.set(0, labelY);
     root.addChild(primaryTxt);
 
-    // 4. 手绘缎带 NEW! 角标 + 副奖励纯图标微胶囊
-    const subY = labelY + (compact ? 26 : 42);
+    // 4. 手绘缎带角标（整件!/碎片×N）+ 副奖励进度行
+    const subY = labelY + (compact ? 25 : 42);
     if (drop.cosmetic && drop.cosmeticGrant?.isNew) {
       const newBadge = this.createPaintedRibbonTag(
-        'NEW!',
-        compact ? 82 : 134,
+        '整件!',
+        compact ? 84 : 138,
         compact ? 30 : 48,
         compact ? 13 : 21,
       );
-      newBadge.position.set(iconSize * 0.40, iconY - iconSize * 0.46);
+      newBadge.position.set(iconSize * 0.38, iconY - iconSize * 0.46);
       root.addChild(newBadge);
+    } else if (drop.shardCosmetic && (drop.shardCountGranted ?? 0) > 0) {
+      const shardBadge = this.createPaintedRibbonTag(
+        `碎片×${drop.shardCountGranted}`,
+        compact ? 88 : 148,
+        compact ? 28 : 46,
+        compact ? 12 : 19,
+      );
+      shardBadge.position.set(iconSize * 0.34, iconY - iconSize * 0.46);
+      root.addChild(shardBadge);
     }
 
-    if (isPureTokens) {
+    if (drop.shardCosmetic) {
+      const readySynth = Boolean(drop.readyToSynthesize);
+      const readyStar = Boolean(drop.readyToStarUp);
+      const ready = readySynth || readyStar;
+      const req = drop.shardRequired ?? 0;
+      const cur = drop.shardProgressAfter ?? 0;
+      const subText = readySynth
+        ? `可合成 ${cur}/${req}`
+        : readyStar
+          ? `可升星 ${cur}/${req}`
+          : (drop.shardCountGranted ?? 0) > 0 && req > 0
+            ? `${cur}/${req}` + (drop.starTokensGranted > 0 ? ` · +${drop.starTokensGranted}徽` : '')
+            : drop.starTokensGranted > 0
+              ? `满星 +${drop.starTokensGranted}徽`
+              : '';
+      if (subText) {
+        const st = new PIXI.Text(subText, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: compact ? 14 : 22,
+          fill: ready ? 0x7bff8f : 0xf4dcff,
+          fontWeight: '900',
+          stroke: ready ? 0x154d1e : 0x361458,
+          strokeThickness: compact ? 3.5 : 4.5,
+        });
+        st.anchor.set(0.5);
+        st.resolution = 2;
+        if (st.width > w * 0.96) st.scale.set((w * 0.96) / st.width);
+        st.position.set(0, subY);
+        root.addChild(st);
+      }
+    } else if (drop.cosmetic && (drop.cosmeticGrant?.duplicateShards ?? 0) > 0) {
+      const dupTxt = new PIXI.Text(`转碎片 +${drop.cosmeticGrant!.duplicateShards}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: compact ? 14 : 22,
+        fill: 0xffe48a,
+        fontWeight: '900',
+        stroke: 0x4a2008,
+        strokeThickness: compact ? 3.5 : 4.5,
+      });
+      dupTxt.anchor.set(0.5);
+      dupTxt.resolution = 2;
+      dupTxt.position.set(0, subY);
+      root.addChild(dupTxt);
+    } else if (isPureTokens) {
       const tokenName = new PIXI.Text('星光果徽', {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: compact ? 14 : 22,
@@ -2371,14 +2465,15 @@ export class GachaScene implements Scene {
 
     // 1. 手绘羊皮卷果徽余额横幅（ui_token_strip_v4.png，零程序紫框！）
     const tokens = getStarTokenBalance();
+    const dailyShop = getDailyShardShopState();
     const topStrip = new PIXI.Container();
-    topStrip.position.set(0, -278);
+    topStrip.position.set(0, -280);
     const stripTex = TextureCache.get(GACHA_UI_TOKEN_STRIP_KEY);
     if (stripTex && stripTex.width > 2) {
       const ssp = new PIXI.Sprite(stripTex);
       ssp.anchor.set(0.5);
       ssp.width = 524;
-      ssp.height = 76;
+      ssp.height = 72;
       topStrip.addChild(ssp);
     }
 
@@ -2386,8 +2481,8 @@ export class GachaScene implements Scene {
     if (stTex) {
       const sp = new PIXI.Sprite(stTex);
       sp.anchor.set(0.5);
-      sp.scale.set(42 / Math.max(stTex.width, stTex.height));
-      sp.position.set(-206, 0);
+      sp.scale.set(40 / Math.max(stTex.width, stTex.height));
+      sp.position.set(-208, 0);
       topStrip.addChild(sp);
     }
     const tokTxt = new PIXI.Text(`${tokens}`, {
@@ -2400,42 +2495,52 @@ export class GachaScene implements Scene {
     });
     tokTxt.anchor.set(0, 0.5);
     tokTxt.resolution = 2;
-    tokTxt.position.set(-178, 0);
+    tokTxt.position.set(-180, 0);
     topStrip.addChild(tokTxt);
 
+    const canBuyTicket = dailyShop.canBuyTicketToday && tokens >= TICKET_EXCHANGE_STAR_TOKENS;
+    const ticketBtnLabel = dailyShop.canBuyTicketToday
+      ? `${TICKET_EXCHANGE_STAR_TOKENS}果徽 换 1券 (${dailyShop.ticketBought}/${dailyShop.ticketLimit})`
+      : '今日万能券已换完';
     const buyTicketBtn = createStorybookCtaPill(
-      `${TICKET_EXCHANGE_STAR_TOKENS}果徽 换 万能券`,
-      222,
-      50,
-      tokens >= TICKET_EXCHANGE_STAR_TOKENS ? 'green' : 'cream',
+      ticketBtnLabel,
+      250,
+      48,
+      canBuyTicket ? 'green' : 'cream',
       () => {
         AudioManager.playButtonSound();
         const res = exchangeUniversalTicketWithStarTokens(1);
         if (!res.ok) {
-          this.showToast(`星光果徽不足，需要 ${TICKET_EXCHANGE_STAR_TOKENS} 果徽`);
+          this.showToast(
+            res.reason === 'dailyLimit'
+              ? '今日限购 1 张万能券，明日 0 点重置'
+              : `星光果徽不足，需要 ${TICKET_EXCHANGE_STAR_TOKENS} 果徽`,
+          );
           return;
         }
         this.showToast('兑换成功：获得全游万能道具券 ×1！');
         this.refreshAllUi();
         this.openCollectionExchangeModal();
       },
-      { fontSize: 19 },
+      { fontSize: 17 },
     );
-    buyTicketBtn.position.set(118, 0);
+    if (!dailyShop.canBuyTicketToday) buyTicketBtn.alpha = 0.72;
+    buyTicketBtn.position.set(110, 0);
     topStrip.addChild(buyTicketBtn);
     panel.addChild(topStrip);
 
-    // 2. 4 枚手绘暖木果冻分类标签（前台店长 / 店长头饰 / 捞水果 / 果切刀光，每页奢阔 2×2 陈列！）
-    const tabs: Array<{ id: 'shopkeeper' | 'bear' | 'bowl' | 'blade'; label: string }> = [
-      { id: 'shopkeeper', label: '前台店长' },
-      { id: 'bear', label: '店长头饰' },
-      { id: 'bowl', label: '捞水果' },
-      { id: 'blade', label: '果切刀光' },
+    // 2. 5 枚手绘暖木果冻页签（今日特惠轮换店 + 店长 / 头饰 / 碗汤 / 刀光图鉴合成）
+    const tabs: Array<{ id: 'daily' | 'shopkeeper' | 'bear' | 'bowl' | 'blade'; label: string }> = [
+      { id: 'daily', label: '今日特惠' },
+      { id: 'shopkeeper', label: '店长' },
+      { id: 'bear', label: '头饰' },
+      { id: 'bowl', label: '碗汤' },
+      { id: 'blade', label: '刀光' },
     ];
-    const tabY = -210;
-    const tabW = 126;
-    const tabH = 44;
-    const tabGap = 6;
+    const tabY = -214;
+    const tabW = 100;
+    const tabH = 42;
+    const tabGap = 5;
     const tabStartX = -((tabs.length * tabW + (tabs.length - 1) * tabGap) / 2) + tabW / 2;
     const tabActiveTex = getStorybookModalV2Tex('tabActive');
     const tabInactiveTex = getStorybookModalV2Tex('tabInactive');
@@ -2453,17 +2558,40 @@ export class GachaScene implements Scene {
       }
       const tt = new PIXI.Text(tb.label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 18,
+        fontSize: tb.id === 'daily' ? 16.5 : 17.5,
         fill: active ? 0xffffff : 0x6b3f1c,
         fontWeight: '900',
         stroke: active ? 0x7a3408 : 0xfff8e6,
-        strokeThickness: active ? 4 : 2.5,
+        strokeThickness: active ? 3.8 : 2.5,
         lineJoin: 'round',
       });
       tt.anchor.set(0.5);
       tt.resolution = 2;
       tt.position.set(0, -1);
       tRoot.addChild(tt);
+
+      // 若该分类存在可立即合成/升星的藏品，右上角亮精致小红点
+      if (tb.id !== 'daily') {
+        const hasReady = COSMETIC_CATALOG.some((c) => {
+          const match =
+            (tb.id === 'shopkeeper' && c.category === 'shopkeeper')
+            || (tb.id === 'bowl' && (c.category === 'bowlSoup' || c.category === 'bowlRim'))
+            || (tb.id === 'blade' && c.category === 'fruitBlade')
+            || (tb.id === 'bear' && c.category === 'bearHat');
+          if (!match) return false;
+          const p = getCosmeticProgress(c.id);
+          return Boolean(p && (p.canSynthesize || p.canStarUp));
+        });
+        if (hasReady) {
+          const rd = new PIXI.Graphics();
+          rd.beginFill(0xff4238, 1);
+          rd.lineStyle(2, 0xfffef8, 1);
+          rd.drawCircle(tabW / 2 - 8, -tabH / 2 + 7, 6.5);
+          rd.endFill();
+          tRoot.addChild(rd);
+        }
+      }
+
       tRoot.eventMode = 'static';
       tRoot.cursor = 'pointer';
       tRoot.hitArea = new PIXI.Rectangle(-tabW / 2, -tabH / 2, tabW, tabH);
@@ -2476,7 +2604,58 @@ export class GachaScene implements Scene {
       panel.addChild(tRoot);
     });
 
-    // 3. 奢阔 2×2 藏品陈列台（单页 4 件大赏品，充分呼吸留白、零拥挤塞满！）
+    // 3. 内容区：今日轮换碎片店（2×2 货架 + 看广告刷新）或 4 分类藏品合成/穿戴图鉴
+    if (this.exchangeTab === 'daily') {
+      const cellW = 248;
+      const cellH = 222;
+      const gapX = 18;
+      const gapY = 12;
+      const gx0 = -(cellW + gapX) / 2;
+      const gy0 = -64;
+
+      dailyShop.offers.slice(0, 4).forEach((offer, idx) => {
+        const r = Math.floor(idx / 2);
+        const c = idx % 2;
+        const cell = this.createDailyShardShopCard(offer, cellW);
+        cell.position.set(gx0 + c * (cellW + gapX), gy0 + r * (cellH + gapY));
+        panel.addChild(cell);
+      });
+
+      // 底部：每日 00:00 轮换提示 + 「看广告换一批（0/2）」高转化激励视频位
+      const footerY = 316;
+      const resetHint = new PIXI.Text('每日 00:00 轮换货架', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 17,
+        fill: 0x87542b,
+        fontWeight: '900',
+      });
+      resetHint.anchor.set(0, 0.5);
+      resetHint.resolution = 2;
+      resetHint.position.set(-246, footerY);
+      panel.addChild(resetHint);
+
+      const refreshLabel = dailyShop.canRefreshByAd
+        ? `看广告换一批 (${dailyShop.refreshCount}/${dailyShop.maxRefreshes})`
+        : '今日刷新已用完';
+      const refreshBtn = createStorybookCtaPill(
+        refreshLabel,
+        252,
+        52,
+        dailyShop.canRefreshByAd ? 'green' : 'cream',
+        () => {
+          void this.handleRefreshDailyShopByAd();
+        },
+        {
+          fontSize: 18.5,
+          leftIcon: dailyShop.canRefreshByAd ? createStorybookVideoIcon(0.76) : undefined,
+        },
+      );
+      if (!dailyShop.canRefreshByAd) refreshBtn.alpha = 0.72;
+      refreshBtn.position.set(122, footerY);
+      panel.addChild(refreshBtn);
+      return;
+    }
+
     const filtered = COSMETIC_CATALOG.filter((c) => {
       if (this.exchangeTab === 'shopkeeper') return c.category === 'shopkeeper';
       if (this.exchangeTab === 'bowl') return c.category === 'bowlSoup' || c.category === 'bowlRim';
@@ -2500,33 +2679,340 @@ export class GachaScene implements Scene {
     });
   }
 
-  /** 单格手绘藏品展台（手绘花边瓷盘 + 手绘立体金星 + 手绘果冻行动钮，100% 零代码几何绘制！） */
-  private createCollectionCard(
-    cos: CosmeticDef,
-    w: number,
-    _h: number,
+  private async handleRefreshDailyShopByAd(): Promise<void> {
+    if (this.shopRefreshAdBusy) return;
+    const shop = getDailyShardShopState();
+    if (!shop.canRefreshByAd) {
+      this.showToast('今日广告刷新次数已用完，明日 0 点自动上新');
+      return;
+    }
+    AudioManager.playButtonSound();
+    this.shopRefreshAdBusy = true;
+    try {
+      const res = await showRewardedAd({
+        scene: 'gacha_daily_shop_refresh',
+        extra: { refresh_count: shop.refreshCount },
+      });
+      if (res !== 'completed' && res !== 'unavailable') {
+        this.showToast(res === 'skipped' ? '看完视频即可换一批碎片货架' : '视频暂不可用，请稍后再试');
+        return;
+      }
+      const next = refreshDailyShardShopByAd();
+      if (next.ok) {
+        AudioManager.playBadgeUnlockSound();
+        this.showToast('已为你换上一批全新藏品碎片！');
+        this.openCollectionExchangeModal();
+      }
+    } finally {
+      this.shopRefreshAdBusy = false;
+    }
+  }
+
+  /** 通用紧凑碎片进度条（零笨重外框，一眼看清离合成/升星还差几片！） */
+  private createShardProgressRow(
+    shards: number,
+    required: number,
+    readyLabel: string | null,
+    isMaxStar: boolean,
   ): PIXI.Container {
-    const owned = isCosmeticOwned(cos.id);
-    const star = getCosmeticStar(cos.id);
-    const equipped = owned && this.isCosmeticEquipped(cos);
+    const row = new PIXI.Container();
+    if (isMaxStar) {
+      const maxTxt = new PIXI.Text('已满星 · 溢出自动转果徽', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 13.5,
+        fill: 0xb86812,
+        fontWeight: '900',
+      });
+      maxTxt.anchor.set(0.5);
+      maxTxt.resolution = 2;
+      row.addChild(maxTxt);
+      return row;
+    }
+    const ready = Boolean(readyLabel);
+    const barW = 114;
+    const barH = 12;
+    const ratio = required > 0 ? Math.min(1, shards / required) : 0;
+    const g = new PIXI.Graphics();
+    g.beginFill(0xe5cfa8, 1);
+    g.lineStyle(1.5, 0x8c5626, 0.55);
+    g.drawRoundedRect(-barW / 2 - 24, -barH / 2, barW, barH, barH / 2);
+    g.endFill();
+    if (ratio > 0) {
+      const fw = Math.max(barH - 2, (barW - 2) * ratio);
+      g.beginFill(ready ? 0x45c438 : 0xff9a24, 1);
+      g.drawRoundedRect(-barW / 2 - 23, -barH / 2 + 1, fw, barH - 2, (barH - 2) / 2);
+      g.endFill();
+    }
+    row.addChild(g);
 
+    const lbl = new PIXI.Text(readyLabel ?? `${shards}/${required}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 14,
+      fill: ready ? 0x268a1c : 0x7a461c,
+      fontWeight: '900',
+    });
+    lbl.anchor.set(0, 0.5);
+    lbl.resolution = 2;
+    lbl.position.set(barW / 2 - 18, 0);
+    row.addChild(lbl);
+    return row;
+  }
+
+  /** 今日轮换碎片店单格展台（限购碎片 + 当前碎片进度 + 一键买碎/就地合成！） */
+  private createDailyShardShopCard(offer: DailyShardOfferView, w: number): PIXI.Container {
+    const { cosmetic: cos, progress } = offer;
     const root = new PIXI.Container();
-    const discY = -18;
+    const discY = -28;
 
-    // 1. 手绘花边展示瓷盘底托（SR 淡紫星珠瓷盘 / SSR 鎏金红宝雕花盘，零代码 drawCircle！）
     const pedTex = TextureCache.get(
       cos.rarity === 'SSR' ? GACHA_UI_PEDESTAL_SSR_KEY : GACHA_UI_PEDESTAL_SR_KEY,
     );
     if (pedTex && pedTex.width > 2) {
       const psp = new PIXI.Sprite(pedTex);
       psp.anchor.set(0.5);
-      psp.scale.set(140 / Math.max(pedTex.width, pedTex.height));
+      psp.scale.set(126 / Math.max(pedTex.width, pedTex.height));
       psp.position.set(0, discY);
-      psp.alpha = owned ? 1 : 0.86;
+      psp.alpha = offer.soldOut ? 0.65 : 1;
       root.addChild(psp);
     }
 
-    // 2. 顶部：已拥有 → 3 枚手绘立体金星贴图（ui_star_lit / ui_star_dim）；未拥有 → 手绘珊瑚鎏金品阶丝带标！
+    const thumb = this.createCosmeticThumbNode(cos, 84);
+    thumb.position.set(0, discY);
+    thumb.alpha = offer.soldOut ? 0.72 : 1;
+    root.addChild(thumb);
+
+    // 左上无框限购字标 + 右上手绘缎带「碎片×2」
+    const limTxt = new PIXI.Text(
+      offer.soldOut ? '已售罄' : `限 ${offer.remaining}/${offer.maxBuy}`,
+      {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 14,
+        fill: offer.soldOut ? 0x8f7a68 : 0x8c3a0e,
+        fontWeight: '900',
+        stroke: 0xfff8e6,
+        strokeThickness: 3,
+      },
+    );
+    limTxt.anchor.set(0.5);
+    limTxt.resolution = 2;
+    limTxt.position.set(-66, -74);
+    root.addChild(limTxt);
+
+    const shardRibbon = this.createPaintedRibbonTag(`碎片×${offer.shardCount}`, 92, 28, 12.5);
+    shardRibbon.position.set(56, -74);
+    root.addChild(shardRibbon);
+
+    // 藏品名 + 碎片进度条
+    const nameTxt = new PIXI.Text(cos.name, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 18,
+      fill: 0x542a0e,
+      fontWeight: '900',
+    });
+    nameTxt.anchor.set(0.5);
+    nameTxt.resolution = 2;
+    if (nameTxt.width > w * 0.92) nameTxt.scale.set((w * 0.92) / nameTxt.width);
+    nameTxt.position.set(0, 40);
+    root.addChild(nameTxt);
+
+    const progRow = this.createShardProgressRow(
+      progress.shards,
+      progress.requiredShards,
+      progress.canSynthesize ? '可合成!' : progress.canStarUp ? '可升星!' : null,
+      progress.isMaxStar,
+    );
+    progRow.position.set(0, 62);
+    root.addChild(progRow);
+
+    // 底部行动钮：若已凑满直接允许就地「立即合成 / 升星」，否则显示果徽购买价
+    const bw = 158;
+    const bh = 42;
+    const btnY = 94;
+    const readyAction = progress.canSynthesize || progress.canStarUp;
+    const canBuy = !offer.soldOut && getStarTokenBalance() >= offer.tokenCost;
+    const btnTex = readyAction
+      ? getStorybookModalV2Tex('ctaGreen')
+      : offer.soldOut
+        ? TextureCache.get(GACHA_UI_BTN_STONE_KEY)
+        : canBuy
+          ? getStorybookModalV2Tex('ctaOrange')
+          : TextureCache.get(GACHA_UI_BTN_STONE_KEY);
+
+    const btn = new PIXI.Container();
+    btn.position.set(0, btnY);
+    if (btnTex && btnTex.width > 2) {
+      const bsp = new PIXI.Sprite(btnTex);
+      bsp.anchor.set(0.5);
+      bsp.width = bw;
+      bsp.height = bh;
+      btn.addChild(bsp);
+    }
+
+    if (readyAction) {
+      const lbl = new PIXI.Text(progress.canSynthesize ? '立即合成' : `升至 ${progress.star + 1}★`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 19,
+        fill: 0xffffff,
+        fontWeight: '900',
+        stroke: 0x1c6918,
+        strokeThickness: 4,
+      });
+      lbl.anchor.set(0.5);
+      lbl.resolution = 2;
+      lbl.position.set(0, -1);
+      btn.addChild(lbl);
+    } else if (offer.soldOut) {
+      const lbl = new PIXI.Text('今日已售罄', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 17,
+        fill: 0xf7eee0,
+        fontWeight: '900',
+        stroke: 0x5c4734,
+        strokeThickness: 3.5,
+      });
+      lbl.anchor.set(0.5);
+      lbl.resolution = 2;
+      lbl.position.set(0, -1);
+      btn.addChild(lbl);
+    } else {
+      const iconTex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);
+      const bt = new PIXI.Text(`${offer.tokenCost}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 20,
+        fill: 0xffffff,
+        fontWeight: '900',
+        stroke: canBuy ? 0x7d3608 : 0x5c4734,
+        strokeThickness: 4,
+      });
+      bt.anchor.set(0, 0.5);
+      bt.resolution = 2;
+      const icSz = 24;
+      const rowW = icSz + 6 + bt.width;
+      if (iconTex && iconTex.width > 2) {
+        const isp = new PIXI.Sprite(iconTex);
+        isp.anchor.set(0.5);
+        isp.scale.set(icSz / Math.max(iconTex.width, iconTex.height));
+        isp.position.set(-rowW / 2 + icSz / 2, -1);
+        btn.addChild(isp);
+      }
+      bt.position.set(-rowW / 2 + icSz + 6, -1);
+      btn.addChild(bt);
+    }
+
+    btn.eventMode = 'static';
+    btn.cursor = 'pointer';
+    btn.hitArea = new PIXI.Rectangle(-bw / 2 - 4, -bh / 2 - 4, bw + 8, bh + 8);
+    attachStorybookPressScale(btn, 1);
+    btn.on('pointertap', () => {
+      AudioManager.playButtonSound();
+      if (readyAction) {
+        this.handleSynthesizeOrStarUp(cos);
+        return;
+      }
+      const res = buyDailyShardOffer(cos.id);
+      if (!res.ok) {
+        if (res.reason === 'soldOut') {
+          this.showToast('本档今日限购已满，可看广告换一批！');
+        } else {
+          this.showToast(`还差 ${offer.tokenCost - res.starTokens} 星光果徽，抽扭蛋或签到可得`);
+        }
+        return;
+      }
+      AudioManager.playBadgeUnlockSound();
+      if (res.overflowStarTokens > 0) {
+        this.showToast(`「${cos.name}」已满星，碎片自动转化为 +${res.overflowStarTokens} 星光果徽`);
+      } else if (res.readyToSynthesize) {
+        this.showToast(`集齐「${cos.name}」全部碎片，快点「立即合成」解锁！`);
+      } else if (res.readyToStarUp) {
+        this.showToast(`「${cos.name}」碎片已集满，可立即升星！`);
+      } else {
+        this.showToast(`购得「${cos.name}」碎片 ×${res.shardsAdded}（${res.shardsAfter}/${res.requiredShards}）`);
+      }
+      this.refreshAllUi();
+      this.openCollectionExchangeModal();
+    });
+    root.addChild(btn);
+    return root;
+  }
+
+  private handleSynthesizeOrStarUp(cos: CosmeticDef): void {
+    const res = synthesizeOrUpgradeCosmetic(cos.id);
+    if (!res.ok) {
+      this.showToast('碎片尚未集满，抽扭蛋或在今日特惠继续收集~');
+      return;
+    }
+    AudioManager.playBadgeUnlockSound();
+    const isShopkeeper = cos.category === 'shopkeeper';
+    if (res.action === 'unlocked') {
+      if (!this.isCosmeticEquipped(cos)) {
+        this.toggleCosmeticEquip(cos);
+      }
+      this.showToast(
+        isShopkeeper
+          ? `合成解锁！「${cos.name}」已派往首页前台营业！`
+          : `合成解锁并穿戴「${cos.name}」成功！`,
+      );
+    } else {
+      const extra = res.overflowTokens > 0 ? `（溢出转 +${res.overflowTokens} 果徽）` : '';
+      this.showToast(`「${cos.name}」升至 ${res.newStar}★！${extra}`);
+    }
+    this.refreshAllUi();
+    this.openCollectionExchangeModal();
+  }
+
+  /** 单格手绘藏品展台（支持碎片进度合成解锁 / 升星 / 点击瓷盘一键穿戴，零代码椭圆框！） */
+  private createCollectionCard(
+    cos: CosmeticDef,
+    w: number,
+    _h: number,
+  ): PIXI.Container {
+    const progress = getCosmeticProgress(cos.id)!;
+    const { owned, star, canSynthesize, canStarUp, isMaxStar } = progress;
+    const equipped = owned && this.isCosmeticEquipped(cos);
+
+    const root = new PIXI.Container();
+    const discY = -22;
+
+    // 1. 手绘花边展示瓷盘底托（已拥有时点击瓷盘即可快捷切换穿戴/营业！）
+    const discWrap = new PIXI.Container();
+    discWrap.position.set(0, discY);
+    const pedTex = TextureCache.get(
+      cos.rarity === 'SSR' ? GACHA_UI_PEDESTAL_SSR_KEY : GACHA_UI_PEDESTAL_SR_KEY,
+    );
+    if (pedTex && pedTex.width > 2) {
+      const psp = new PIXI.Sprite(pedTex);
+      psp.anchor.set(0.5);
+      psp.scale.set(132 / Math.max(pedTex.width, pedTex.height));
+      psp.alpha = owned ? 1 : 0.86;
+      discWrap.addChild(psp);
+    }
+    const thumb = this.createCosmeticThumbNode(cos, 88);
+    thumb.alpha = owned ? 1 : 0.82;
+    discWrap.addChild(thumb);
+    if (owned) {
+      discWrap.eventMode = 'static';
+      discWrap.cursor = 'pointer';
+      discWrap.hitArea = new PIXI.Circle(0, 0, 62);
+      discWrap.on('pointertap', () => {
+        AudioManager.playButtonSound();
+        this.toggleCosmeticEquip(cos);
+        const nowEq = this.isCosmeticEquipped(cos);
+        const isShopkeeper = cos.category === 'shopkeeper';
+        this.showToast(
+          isShopkeeper
+            ? nowEq
+              ? `已安排「${cos.name}」到首页前台营业！`
+              : '已切回默认「呆呆卡皮巴拉」前台营业'
+            : nowEq
+              ? `已穿戴「${cos.name}」`
+              : `已卸下「${cos.name}」`,
+        );
+        this.openCollectionExchangeModal();
+      });
+    }
+    root.addChild(discWrap);
+
+    // 2. 顶部：已拥有 → 3 枚手绘立体金星；未拥有 → 手绘珊瑚鎏金品阶丝带标
     if (owned) {
       const starLitTex = TextureCache.get(GACHA_UI_STAR_LIT_KEY);
       const starDimTex = TextureCache.get(GACHA_UI_STAR_DIM_KEY);
@@ -2554,44 +3040,52 @@ export class GachaScene implements Scene {
       root.addChild(rarBadge);
     }
 
-    // 3. 藏品高清主图（完整立体瓷碗 / 流光刀痕 / 小熊头饰）
-    const thumb = this.createCosmeticThumbNode(cos, 94);
-    thumb.position.set(0, discY);
-    thumb.alpha = owned ? 1 : 0.84;
-    root.addChild(thumb);
-
-    // 4. 藏品名称
+    // 3. 藏品名称 + 碎片进度条
     const nameTxt = new PIXI.Text(cos.name, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
+      fontSize: 19,
       fill: 0x542a0e,
       fontWeight: '900',
     });
     nameTxt.anchor.set(0.5);
     nameTxt.resolution = 2;
     if (nameTxt.width > w * 0.92) nameTxt.scale.set((w * 0.92) / nameTxt.width);
-    nameTxt.position.set(0, 62);
+    nameTxt.position.set(0, 50);
     root.addChild(nameTxt);
 
-    // 5. 100% 手绘果冻立体按钮贴图（绿=已穿戴 / 天蓝=穿戴 / 芒果橙=可兑换 / 暖石=果徽不足）
+    const progRow = this.createShardProgressRow(
+      progress.shards,
+      progress.requiredShards,
+      canSynthesize ? '可合成!' : canStarUp ? '可升星!' : null,
+      isMaxStar,
+    );
+    progRow.position.set(0, 72);
+    root.addChild(progRow);
+
+    // 4. 底部行动钮（合成 / 升星 / 穿戴 / 去特惠集碎）
     const bw = 160;
-    const bh = 46;
-    const btnY = 102;
-    const canBuy = !owned && getStarTokenBalance() >= cos.exchangeCost;
-    const btnTex = equipped
-      ? getStorybookModalV2Tex('ctaGreen')
-      : owned
-        ? TextureCache.get(GACHA_UI_BTN_BLUE_KEY)
-        : canBuy
-          ? getStorybookModalV2Tex('ctaOrange')
-          : TextureCache.get(GACHA_UI_BTN_STONE_KEY);
+    const bh = 44;
+    const btnY = 106;
     const isShopkeeper = cos.category === 'shopkeeper';
-    const btnLabel = equipped
-      ? (isShopkeeper ? '营业中 ✓' : '已穿戴 ✓')
-      : owned
-        ? (isShopkeeper ? '派去营业' : '立即穿戴')
-        : `${cos.exchangeCost} 果徽`;
-    const txtStroke = equipped ? 0x1c6918 : owned ? 0x154f85 : canBuy ? 0x7d3608 : 0x5c4734;
+    const btnTex = canSynthesize
+      ? getStorybookModalV2Tex('ctaGreen')
+      : canStarUp
+        ? getStorybookModalV2Tex('ctaOrange')
+        : equipped
+          ? getStorybookModalV2Tex('ctaGreen')
+          : owned
+            ? TextureCache.get(GACHA_UI_BTN_BLUE_KEY)
+            : TextureCache.get(GACHA_UI_BTN_STONE_KEY);
+    const btnLabel = canSynthesize
+      ? '立即合成'
+      : canStarUp
+        ? `升至 ${star + 1}★`
+        : equipped
+          ? (isShopkeeper ? '营业中 ✓' : '已穿戴 ✓')
+          : owned
+            ? (isShopkeeper ? '派去营业' : '立即穿戴')
+            : '去特惠集碎';
+    const txtStroke = canSynthesize || equipped ? 0x1c6918 : canStarUp ? 0x7d3608 : owned ? 0x154f85 : 0x5c4734;
 
     const btn = new PIXI.Container();
     btn.position.set(0, btnY);
@@ -2603,46 +3097,19 @@ export class GachaScene implements Scene {
       btn.addChild(bsp);
     }
 
-    // 兑换按钮左侧直接内嵌迷你果徽图标，图文直观！
-    if (!owned) {
-      const iconTex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY);
-      const bt = new PIXI.Text(`${cos.exchangeCost}`, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 21,
-        fill: 0xffffff,
-        fontWeight: '900',
-        stroke: txtStroke,
-        strokeThickness: 4,
-        lineJoin: 'round',
-      });
-      bt.anchor.set(0, 0.5);
-      bt.resolution = 2;
-      const icSz = 26;
-      const rowW = icSz + 6 + bt.width;
-      if (iconTex && iconTex.width > 2) {
-        const isp = new PIXI.Sprite(iconTex);
-        isp.anchor.set(0.5);
-        isp.scale.set(icSz / Math.max(iconTex.width, iconTex.height));
-        isp.position.set(-rowW / 2 + icSz / 2, -1);
-        btn.addChild(isp);
-      }
-      bt.position.set(-rowW / 2 + icSz + 6, -1);
-      btn.addChild(bt);
-    } else {
-      const bt = new PIXI.Text(btnLabel, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 20,
-        fill: 0xffffff,
-        fontWeight: '900',
-        stroke: txtStroke,
-        strokeThickness: 4,
-        lineJoin: 'round',
-      });
-      bt.anchor.set(0.5);
-      bt.resolution = 2;
-      bt.position.set(0, -1);
-      btn.addChild(bt);
-    }
+    const bt = new PIXI.Text(btnLabel, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: 0xffffff,
+      fontWeight: '900',
+      stroke: txtStroke,
+      strokeThickness: 4,
+      lineJoin: 'round',
+    });
+    bt.anchor.set(0.5);
+    bt.resolution = 2;
+    bt.position.set(0, -1);
+    btn.addChild(bt);
 
     btn.eventMode = 'static';
     btn.cursor = 'pointer';
@@ -2650,33 +3117,27 @@ export class GachaScene implements Scene {
     attachStorybookPressScale(btn, 1);
     btn.on('pointertap', () => {
       AudioManager.playButtonSound();
+      if (canSynthesize || canStarUp) {
+        this.handleSynthesizeOrStarUp(cos);
+        return;
+      }
       if (owned) {
         this.toggleCosmeticEquip(cos);
         const nowEq = this.isCosmeticEquipped(cos);
-        if (isShopkeeper) {
-          this.showToast(
-            nowEq
+        this.showToast(
+          isShopkeeper
+            ? nowEq
               ? `已安排「${cos.name}」到首页前台营业！`
-              : '已切回默认「呆呆卡皮巴拉」前台营业',
-          );
-        } else {
-          this.showToast(nowEq ? `已穿戴「${cos.name}」` : `已卸下「${cos.name}」`);
-        }
+              : '已切回默认「呆呆卡皮巴拉」前台营业'
+            : nowEq
+              ? `已穿戴「${cos.name}」`
+              : `已卸下「${cos.name}」`,
+        );
         this.openCollectionExchangeModal();
         return;
       }
-      const res = exchangeCosmeticWithStarTokens(cos.id);
-      if (!res.ok) {
-        this.showToast(`还差 ${cos.exchangeCost - res.starTokens} 星光果徽，抽扭蛋可得`);
-        return;
-      }
-      this.toggleCosmeticEquip(cos);
-      this.showToast(
-        isShopkeeper
-          ? `兑换成功！「${cos.name}」已派往首页前台营业！`
-          : `兑换并穿戴「${cos.name}」成功！`,
-      );
-      this.refreshAllUi();
+      this.exchangeTab = 'daily';
+      this.showToast(`「${cos.name}」还差 ${Math.max(0, progress.requiredShards - progress.shards)} 碎片，可抽扭蛋或逛今日特惠`);
       this.openCollectionExchangeModal();
     });
     root.addChild(btn);

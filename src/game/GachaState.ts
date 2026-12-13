@@ -12,6 +12,7 @@ import { PersistService } from '@/core/PersistService';
 import {
   addStarTokens,
   grantCosmeticFromGacha,
+  grantCosmeticShardsFromGacha,
   type CosmeticGrantResult,
 } from '@/game/CosmeticCollectionState';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
@@ -32,6 +33,12 @@ export interface GachaResolvedDrop {
   readonly starTokensGranted: number;
   readonly cosmetic?: CosmeticDef;
   readonly cosmeticGrant?: CosmeticGrantResult;
+  readonly shardCosmetic?: CosmeticDef;
+  readonly shardCountGranted?: number;
+  readonly shardProgressAfter?: number;
+  readonly shardRequired?: number;
+  readonly readyToSynthesize?: boolean;
+  readonly readyToStarUp?: boolean;
   readonly isSuperBundle?: boolean;
   readonly isPureStarTokens?: boolean;
   readonly pityTriggered: boolean;
@@ -110,7 +117,7 @@ export function pullGachaOnce(): GachaPullResult {
   };
 }
 
-/** 十连抽（720 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
+/** 十连抽（540 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
 export function pullGachaTen(): GachaBatchPullResult {
   const current = readGachaState();
   const spent = spendCoins(GACHA_TEN_PULL_COST);
@@ -213,6 +220,37 @@ function executeSingleRoll(
     }
   }
 
+  if (chosen.kind === 'cosmeticShard') {
+    const list = chosen.cosmeticRarity === 'SSR' ? SSR_COSMETICS : SR_COSMETICS;
+    const picked = list[Math.floor(Math.random() * list.length)]!;
+    const grant = grantCosmeticShardsFromGacha(picked.id, chosen.shardCount);
+    const bonusTokens = Math.max(0, chosen.starTokens ?? 0);
+    if (bonusTokens > 0) addStarTokens(bonusTokens);
+    const totalTokens = bonusTokens + (grant?.overflowStarTokens ?? 0);
+    const isSSRDrop = chosen.rarity === 'SSR';
+    const label = grant && grant.shardsAdded > 0
+      ? `${picked.name}碎片 ×${grant.shardsAdded}`
+      : `${picked.name}（满星转果徽 +${grant?.overflowStarTokens ?? 0}）`;
+    return {
+      reward: chosen,
+      drop: {
+        rewardId: `${chosen.id}:${picked.id}`,
+        rarity: chosen.rarity,
+        label,
+        ticketsGranted: 0,
+        starTokensGranted: totalTokens,
+        shardCosmetic: picked,
+        shardCountGranted: grant?.shardsAdded ?? 0,
+        shardProgressAfter: grant?.shardsAfter ?? 0,
+        shardRequired: grant?.requiredShards ?? 0,
+        readyToSynthesize: Boolean(grant?.readyToSynthesize),
+        readyToStarUp: Boolean(grant?.readyToStarUp),
+        pityTriggered: forceSSR && isSSRDrop,
+        fakeOut: isSSRDrop && pullSeq % 2 === 1,
+      },
+    };
+  }
+
   if (chosen.kind === 'starTokens') {
     const starTokensGranted = Math.max(1, chosen.count);
     addStarTokens(starTokensGranted);
@@ -257,12 +295,13 @@ function executeSingleRoll(
     const isSSR = chosen.cosmeticRarity === 'SSR';
     const ticketsGranted = grant?.bonusTickets ?? 0;
     const starTokensGranted = grant?.duplicateStarTokens ?? 0;
+    const duplicateShards = grant?.duplicateShards ?? 0;
     const fakeOut = isSSR && pullSeq % 2 === 1;
     const label = grant?.isNew
-      ? `${picked.name}（新解锁）`
-      : grant?.upgradedStar
-        ? `${picked.name} 升至 ${grant.newStar}★`
-        : `${picked.name}（转果徽 +${starTokensGranted}）`;
+      ? `${picked.name}（欧皇整件！）`
+      : duplicateShards > 0
+        ? `${picked.name}（转碎片 +${duplicateShards}）`
+        : `${picked.name}（满星转果徽 +${starTokensGranted}）`;
     return {
       reward: chosen,
       drop: {
@@ -273,6 +312,7 @@ function executeSingleRoll(
         starTokensGranted,
         cosmetic: picked,
         cosmeticGrant: grant ?? undefined,
+        shardCountGranted: duplicateShards > 0 ? duplicateShards : undefined,
         pityTriggered: forceSSR && isSSR,
         fakeOut,
       },
