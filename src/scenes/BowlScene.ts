@@ -5012,11 +5012,13 @@ export class BowlScene implements Scene {
     fruit.phase = 'flying';
     fruit.eventMode = 'none';
     this.pendingBufferSlotIndexes.add(emptyIdx);
+    // 必须先提升到无遮罩的 flyingFruitLayer（与飞订单盘路径一致），避免飞出碗口瞬间被 bowlContentMask 裁切隐身！
+    this.liftFruitToFlyingLayer(fruit);
 
     const holder = this.slotStripHolders[emptyIdx]!;
     const lay = computeBufferStripLayout(this.bufferSize, Game.logicWidth);
     const endGlobal = holder.toGlobal(new PIXI.Point(lay.slotW / 2, lay.slotH / 2));
-    const parent = fruit.parent!;
+    const parent = this.flyingFruitLayer;
     const endLocal = parent.toLocal(endGlobal);
     const fromX = fruit.x;
     const fromY = fruit.y;
