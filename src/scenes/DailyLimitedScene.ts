@@ -15,6 +15,15 @@ import { FRUIT_MAP, type FruitId } from '@/config/fruits';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
+import {
+  spawnArtCalloutBanner,
+  spawnConfettiCelebration,
+  spawnIceShatterFx,
+  spawnJuiceSplashBurst,
+  spawnSparkleTrailGlint,
+  spawnStarburstImpact,
+  spawnWaterRippleFx,
+} from '@/utils/JuicyVfxKit';
 import { PersistService } from '@/core/PersistService';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
@@ -2539,50 +2548,33 @@ export class DailyLimitedScene implements Scene {
     };
   }
 
-  // ==================== 飞行动画与果汁粒子反馈 ====================
+  // ==================== 飞行动画与高饱和手绘果汁粒子反馈 ====================
 
   private spawnJuiceBurst(x: number, y: number, color: number, count = 7): void {
     if (!this.container.parent) {
       return;
     }
-    const particles: Array<{ g: PIXI.Graphics; vx: number; vy: number }> = [];
-    for (let i = 0; i < count; i += 1) {
-      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
-      const speed = 1.6 + Math.random() * 2.4;
-      const g = new PIXI.Graphics();
-      const radius = 3.5 + Math.random() * 3.5;
-      g.beginFill(i % 2 === 0 ? color : 0xfff5c2, 0.95);
-      g.lineStyle(1.4, 0x522d18, 0.7);
-      g.drawCircle(0, 0, radius);
-      g.endFill();
-      g.position.set(x, y);
-      this.fxLayer.addChild(g);
-      particles.push({ g, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 0.8 });
+    const size = count >= 12 ? 148 : count >= 9 ? 124 : 96;
+    spawnJuiceSplashBurst(
+      this.fxLayer,
+      x,
+      y,
+      color,
+      size,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    if (count >= 9) {
+      spawnStarburstImpact(
+        this.fxLayer,
+        x,
+        y,
+        count >= 12 ? 148 : 104,
+        0xffe885,
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
     }
-
-    const start = performance.now();
-    const duration = 260;
-    const tick = () => {
-      const progress = Math.min(1, (performance.now() - start) / duration);
-      if (!this.container.parent || progress >= 1) {
-        this.removeTransientTicker(tick);
-        particles.forEach(({ g }) => {
-          if (!g.destroyed) {
-            g.parent?.removeChild(g);
-            g.destroy();
-          }
-        });
-        return;
-      }
-      for (const p of particles) {
-        if (p.g.destroyed) continue;
-        p.g.x += p.vx * (1 - progress * 0.55) * 2.2;
-        p.g.y += p.vy * (1 - progress * 0.45) * 2.2 + progress * 1.4;
-        p.g.alpha = 1 - progress;
-        p.g.scale.set(1 - progress * 0.45);
-      }
-    };
-    this.addTransientTicker(tick);
   }
 
   private flyFruitTo(
@@ -2606,6 +2598,8 @@ export class DailyLimitedScene implements Scene {
     const arcHeight = Math.min(58, Math.max(20, Math.sqrt(dx * dx + dy * dy) * 0.09));
 
     let landed = false;
+    let trailCount = 0;
+    const fruitColor = FRUIT_MAP[fruitId]?.color ?? 0xffe885;
     const tick = () => {
       if (sprite.destroyed || !this.container.parent) {
         this.removeTransientTicker(tick);
@@ -2624,6 +2618,18 @@ export class DailyLimitedScene implements Scene {
       sprite.position.x = from.x + dx * ease;
       sprite.position.y = from.y + dy * ease - Math.sin(t * Math.PI) * arcHeight;
       sprite.scale.set(1 + Math.sin(t * Math.PI) * 0.14);
+      if (t >= 0.32 + trailCount * 0.3 && trailCount < 2) {
+        trailCount += 1;
+        spawnSparkleTrailGlint(
+          this.fxLayer,
+          sprite.position.x,
+          sprite.position.y,
+          fruitColor,
+          28,
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
+      }
       if (t >= 1) {
         this.removeTransientTicker(tick);
         sprite.parent?.removeChild(sprite);
@@ -2688,9 +2694,10 @@ export class DailyLimitedScene implements Scene {
     }
 
     Haptics.light();
+    AudioManager.playTileTapSound();
     this.cardClicksThisRound += 1;
     const fromPos = this.cardWorldCenter(card);
-    this.spawnJuiceBurst(fromPos.x, fromPos.y, FRUIT_MAP[fruitId].color, isTarget ? 8 : 5);
+    this.spawnJuiceBurst(fromPos.x, fromPos.y, FRUIT_MAP[fruitId].color, isTarget ? 9 : 6);
 
     this.history.push({
       cardId,
@@ -2815,9 +2822,26 @@ export class DailyLimitedScene implements Scene {
         return;
       }
       const justCompletedPlate = canCountForGoal && collectedForFruit === requiredForFruit;
-      AudioManager.playScoopSound();
+      AudioManager.playPlateClinkSound();
       if (justCompletedPlate && !reachedGoal) {
         AudioManager.playOrderCompleteSound();
+        spawnConfettiCelebration(
+          this.fxLayer,
+          targetCenter.x,
+          targetCenter.y - 12,
+          178,
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
+        spawnArtCalloutBanner(
+          this.fxLayer,
+          targetCenter.x,
+          targetCenter.y - 46,
+          'calloutPerfectClear',
+          { targetWidth: 196, auraColor: 0xffb830, durationSec: 0.96 },
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
       }
       this.renderOrderPlates();
       this.bounceOrderPlate(bowlSlotIndex, justCompletedPlate);
@@ -2906,12 +2930,15 @@ export class DailyLimitedScene implements Scene {
     const avgY = centers.reduce((s, c) => s + c.y, 0) / Math.max(1, centers.length);
     const sampleFruit = this.buffer[matchIndexes[0]!] ?? 'orange';
 
-    const ring = new PIXI.Graphics();
-    ring.lineStyle(5, 0xffd75e, 0.95);
-    ring.drawCircle(0, 0, 26);
-    ring.position.set(avgX, avgY);
-    ring.scale.set(0.4);
-    fxRoot.addChild(ring);
+    spawnWaterRippleFx(
+      this.fxLayer,
+      avgX,
+      avgY,
+      118,
+      0xffe885,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
 
     const items = matchIndexes.map((bufferIndex, i) => {
       const center = centers[i]!;
@@ -2925,10 +2952,18 @@ export class DailyLimitedScene implements Scene {
       return { holder, startX: center.x, startY: center.y };
     });
 
-    AudioManager.playBufferMatchSound();
-    this.spawnJuiceBurst(avgX, avgY, FRUIT_MAP[sampleFruit].color, 10);
+    AudioManager.playBufferMatchSound(this.bufferClearsThisRound + 1);
+    this.spawnJuiceBurst(avgX, avgY, FRUIT_MAP[sampleFruit].color, 12);
     if (floatingCaption) {
-      this.spawnFloatingBanner(avgX, avgY - 46, floatingCaption, 0xffef78, 0x7c2a0c);
+      spawnArtCalloutBanner(
+        this.fxLayer,
+        avgX,
+        avgY - 52,
+        'calloutSuperNice',
+        { subText: floatingCaption, targetWidth: 184, withConfetti: true, auraColor: 0xffb830, durationSec: 0.92 },
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
     }
 
     const duration = 270;
@@ -2955,9 +2990,6 @@ export class DailyLimitedScene implements Scene {
         item.holder.scale.set(1 + Math.sin(p * Math.PI) * 0.35);
         item.holder.alpha = 1 - fadeT;
       }
-
-      ring.scale.set(0.4 + p * 1.9);
-      ring.alpha = Math.max(0, 1 - p);
 
       if (p >= 1) {
         this.removeTransientTicker(tick);
@@ -2997,17 +3029,26 @@ export class DailyLimitedScene implements Scene {
         card.frozen = false;
         thawedCount += 1;
         const pos = this.cardWorldCenter(card);
-        this.spawnJuiceBurst(pos.x, pos.y, 0x8ce2ff, 9);
+        spawnIceShatterFx(
+          this.fxLayer,
+          pos.x,
+          pos.y,
+          132,
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
       }
     }
     if (thawedCount > 0) {
-      AudioManager.playOrderCompleteSound();
-      this.spawnFloatingBanner(
+      AudioManager.playIceCrackSound();
+      spawnArtCalloutBanner(
+        this.fxLayer,
         Math.round(Game.logicWidth / 2),
-        this.layout.flatPanelTop + 26,
-        '❄ 薄冰全部融化！',
-        0xe3f8ff,
-        0x1d5d82,
+        this.layout.flatPanelTop + 34,
+        'calloutIceBreak',
+        { targetWidth: 204, withConfetti: true, auraColor: 0x56d8ff, durationSec: 0.95 },
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
       );
       this.renderLiftCards();
     }
@@ -3018,11 +3059,34 @@ export class DailyLimitedScene implements Scene {
       this.activeComboBanner.parent?.removeChild(this.activeComboBanner);
       this.activeComboBanner.destroy();
     }
-    const randomIndex = Math.floor(Math.random() * DAILY_TARGET_ENCOURAGEMENTS.length);
-    const label = combo >= 2
-      ? `连捞 ×${combo} · ${DAILY_TARGET_ENCOURAGEMENTS[randomIndex]!}`
-      : DAILY_TARGET_ENCOURAGEMENTS[randomIndex]!;
-    this.activeComboBanner = this.spawnFloatingBanner(cx + (Math.random() - 0.5) * 20, cy - 36, label, 0xfff59c, 0x6b2f0e);
+    if (combo >= 2) {
+      AudioManager.playComboStepSound(combo);
+      spawnArtCalloutBanner(
+        this.fxLayer,
+        cx,
+        cy - 44,
+        combo >= 4 ? 'calloutComboBurst' : combo >= 3 ? 'calloutSuperNice' : 'calloutComboFresh',
+        {
+          suffixText: `×${combo}!`,
+          targetWidth: combo >= 4 ? 196 : 178,
+          withConfetti: combo >= 3,
+          auraColor: combo >= 4 ? 0xff8a2b : 0x45d1b8,
+          durationSec: 0.88,
+        },
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
+      return;
+    }
+    spawnSparkleTrailGlint(
+      this.fxLayer,
+      cx,
+      cy - 20,
+      0xffe885,
+      48,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
   }
 
   private spawnFloatingBanner(x: number, y: number, label: string, fill: number, stroke: number): PIXI.Text {

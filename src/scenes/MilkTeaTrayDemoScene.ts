@@ -20,6 +20,18 @@ import { getMilkTeaShopLevelDef, type MilkTeaShopLevelDef } from '@/config/milkT
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
+import {
+  playElasticSquashPop,
+  spawnArtCalloutBanner,
+  spawnConfettiCelebration,
+  spawnEmeraldCheckPop,
+  spawnFlyingCoinsToTarget,
+  spawnJuiceSplashBurst,
+  spawnSparkleTrailGlint,
+  spawnStarburstImpact,
+  spawnWaterRippleFx,
+  spawnWoodCrateSmashFx,
+} from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
@@ -2436,7 +2448,8 @@ export class MilkTeaTrayDemoScene implements Scene {
 
     const moved = this.mergeFromPlacedTray(cellIndex);
     if (moved > 0) {
-      AudioManager.playMilkTeaTraySwapSound();
+      AudioManager.playTrayDropSound();
+      AudioManager.playMilkTeaTraySwapSound(1);
       if (isMilkTeaTutorialDone() && !isMilkTeaMergeHintDone()) {
         markMilkTeaMergeHintDone();
         this.spawnNonBlockingGuideHint(
@@ -2446,7 +2459,7 @@ export class MilkTeaTrayDemoScene implements Scene {
         );
       }
     } else {
-      AudioManager.playScoopSound();
+      AudioManager.playTrayDropSound();
     }
     this.advanceMilkTeaTutorialAfterPlace(cellIndex, moved);
     Haptics.light();
@@ -2885,10 +2898,23 @@ export class MilkTeaTrayDemoScene implements Scene {
       this.pendingEmptyTrayCells.add(emptyIdx);
     }
 
-    AudioManager.playMilkTeaTraySwapSound();
+    AudioManager.playMilkTeaTraySwapSound(this.cascadeChainCount);
     Haptics.light();
     const anchorIdx = moves[0]?.targetCellIndex ?? touchedCells[0] ?? 0;
-    this.spawnFloatingBannerAtCell(anchorIdx, `连合 ×${this.cascadeChainCount}!`, 0xffe85c, 0x8a3408);
+    const anchorPos = this.getBoardCellWorldPos(anchorIdx);
+    spawnArtCalloutBanner(
+      this.overlayRoot,
+      anchorPos.x,
+      anchorPos.y - 42,
+      this.cascadeChainCount >= 3 ? 'calloutChainRush' : 'calloutSuperNice',
+      {
+        suffixText: `×${this.cascadeChainCount}!`,
+        targetWidth: this.cascadeChainCount >= 3 ? 204 : 184,
+        withConfetti: this.cascadeChainCount >= 3,
+        auraColor: this.cascadeChainCount >= 3 ? 0xff70b8 : 0xffb830,
+        durationSec: 0.92,
+      },
+    );
     return true;
   }
 
@@ -3215,15 +3241,21 @@ export class MilkTeaTrayDemoScene implements Scene {
       if (neighbor.blocker?.kind !== 'crate') {
         continue;
       }
+      const nPos = this.getBoardCellWorldPos(neighbor.index);
       if (neighbor.blocker.seal === 'full') {
         neighbor.blocker.seal = 'half';
         weakened += 1;
-        this.spawnCellUnlockEffect(neighbor);
+        spawnWoodCrateSmashFx(this.overlayRoot, nPos.x, nPos.y, 118 * this.boardScale);
         continue;
       }
       neighbor.blocker = null;
+      spawnWoodCrateSmashFx(this.overlayRoot, nPos.x, nPos.y, 148 * this.boardScale);
       this.spawnCellUnlockEffect(neighbor);
       opened += 1;
+    }
+    if (weakened > 0 || opened > 0) {
+      AudioManager.playCrateSmashSound();
+      Haptics.medium();
     }
     return { weakened, opened };
   }
@@ -4036,9 +4068,34 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (bonusCoins > 0) {
       this.overflowCoinsEarnedThisRound += bonusCoins;
       addCoins(bonusCoins);
-      this.coinBar.refresh();
-      this.coinBar.bump();
-      this.spawnFloatingBannerAtCell(cell.index, `招牌外带 +${bonusCoins}币`, 0xfff06a, 0x7a3408);
+      const coinTargetX = this.coinBar.x + 28;
+      const coinTargetY = this.coinBar.y + 20;
+      spawnFlyingCoinsToTarget(
+        this.overlayRoot,
+        fromX,
+        fromY,
+        coinTargetX,
+        coinTargetY,
+        Math.min(4, Math.max(2, Math.ceil(bonusCoins / 2))),
+        (idx) => {
+          if (idx === 0) AudioManager.playCoinSparkleSound();
+          this.coinBar.refresh();
+          this.coinBar.bump();
+        },
+      );
+      spawnArtCalloutBanner(
+        this.overlayRoot,
+        fromX,
+        fromY - 40,
+        'calloutSuperNice',
+        {
+          subText: `招牌外带 +${bonusCoins} 金币`,
+          targetWidth: 176,
+          withConfetti: true,
+          auraColor: 0xffc83b,
+          durationSec: 0.9,
+        },
+      );
     }
     AudioManager.playOrderCompleteSound();
     this.deliveryAnimations.push({
@@ -4238,56 +4295,31 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private spawnCellUnlockEffect(cell: BoardCell): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    this.spawnPulseRing(x, y, 0.42, 1.35, 0.85);
-    const burst = new PIXI.Graphics();
-    burst.lineStyle(5, 0xfff0a0, 0.95);
-    burst.drawRoundedRect(-BOARD_CELL_W / 2 + 8, -BOARD_CELL_H / 2 + 8, BOARD_CELL_W - 16, BOARD_CELL_H - 16, 18);
-    burst.position.set(x, y);
-    this.overlayRoot.addChild(burst);
-    this.pulseEffects.push({
-      node: burst,
-      elapsed: 0,
-      duration: 0.36,
-      baseScale: 0.92 * this.boardScale,
-      maxScale: 1.12 * this.boardScale,
-      alphaStart: 0.95,
-    });
+    spawnStarburstImpact(this.overlayRoot, x, y, 132 * this.boardScale, 0xffe882);
+    spawnConfettiCelebration(this.overlayRoot, x, y - 6, 146 * this.boardScale);
   }
 
   private spawnMergeLaunchSpark(x: number, y: number): void {
-    this.spawnPulseRing(x, y, 0.22, 0.82, 0.72);
-    const dot = new PIXI.Graphics();
-    dot.beginFill(0xfff2a8, 0.9);
-    dot.drawCircle(0, 0, 5);
-    dot.endFill();
-    dot.position.set(x, y - 10);
-    this.overlayRoot.addChild(dot);
-    this.pulseEffects.push({
-      node: dot,
-      elapsed: 0,
-      duration: 0.2,
-      baseScale: 0.6,
-      maxScale: 1.35,
-      alphaStart: 0.9,
-    });
+    spawnSparkleTrailGlint(this.overlayRoot, x, y - 8, 0xfff0a0, 34);
   }
 
   private spawnPlaceEffect(cell: BoardCell): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    this.spawnPulseRing(x, y, 0.55, 1.65, 0.75);
-    this.spawnPulseRing(x, y, 0.7, 1.35, 0.55);
+    spawnWaterRippleFx(this.overlayRoot, x, y + 6, 118 * this.boardScale, 0xfff4d6);
+    spawnSparkleTrailGlint(this.overlayRoot, x, y - 8, 0xffe88c, 46);
     const trayBurst = this.createTrayVisual(cell.tray!, BOARD_TRAY_W, BOARD_TRAY_H, false);
     trayBurst.position.set(x, y);
-    trayBurst.scale.set(0.88 * this.boardScale);
-    trayBurst.alpha = 0.92;
+    trayBurst.scale.set(0.92 * this.boardScale);
+    trayBurst.alpha = 0.88;
     this.overlayRoot.addChild(trayBurst);
+    playElasticSquashPop(trayBurst, 1.14, 0.88, 0.22);
     this.pulseEffects.push({
       node: trayBurst,
       elapsed: 0,
       duration: 0.24,
-      baseScale: 0.88 * this.boardScale,
-      maxScale: 1.05 * this.boardScale,
-      alphaStart: 0.92,
+      baseScale: 0.92 * this.boardScale,
+      maxScale: 1.04 * this.boardScale,
+      alphaStart: 0.88,
     });
   }
 
@@ -4312,8 +4344,10 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private spawnDeliveryReadyEffect(cell: BoardCell): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    this.spawnPulseRing(x, y, 0.46, 1.42, 0.78);
-    this.spawnPulseRing(x, y, 0.62, 1.18, 0.5);
+    const firstDrink = cell.tray?.drinks[0];
+    const drinkColor = firstDrink ? (this.drinkMap.get(firstDrink)?.accentColor ?? 0xffe67a) : 0xffe67a;
+    spawnJuiceSplashBurst(this.overlayRoot, x, y, drinkColor, 118 * this.boardScale);
+    spawnStarburstImpact(this.overlayRoot, x, y, 136 * this.boardScale, 0xffe878);
   }
 
   private spawnInvalidDropEffect(cellIndex: number): void {
@@ -4322,178 +4356,51 @@ export class MilkTeaTrayDemoScene implements Scene {
       return;
     }
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    const warn = new PIXI.Graphics();
-    warn.lineStyle(5, 0xff5a4f, 0.9);
-    warn.drawRoundedRect(-BOARD_CELL_W / 2 + 3, -BOARD_CELL_H / 2 + 3, BOARD_CELL_W - 6, BOARD_CELL_H - 6, 18);
-    warn.position.set(x, y);
-    this.overlayRoot.addChild(warn);
-    this.pulseEffects.push({
-      node: warn,
-      elapsed: 0,
-      duration: 0.28,
-      baseScale: 0.96 * this.boardScale,
-      maxScale: 1.08 * this.boardScale,
-      alphaStart: 0.9,
-    });
+    spawnWaterRippleFx(this.overlayRoot, x, y, 96 * this.boardScale, 0xff8a7a);
   }
 
   private spawnLandingSpark(x: number, y: number): void {
-    this.spawnPulseRing(x, y, 0.28, 0.95, 0.85);
-    const star = new PIXI.Graphics();
-    star.beginFill(0xfff6b0, 0.95);
-    this.drawSparkStar(star, 0, 0, 4, 10, 4);
-    star.endFill();
-    star.position.set(x, y);
-    star.scale.set(0.4);
-    this.overlayRoot.addChild(star);
-    this.pulseEffects.push({
-      node: star,
-      elapsed: 0,
-      duration: 0.26,
-      baseScale: 0.4,
-      maxScale: 1.1,
-      alphaStart: 0.95,
-    });
-  }
-
-  private drawSparkStar(g: PIXI.Graphics, x: number, y: number, n: number, outer: number, inner: number): void {
-    const step = Math.PI / n;
-    let rot = -Math.PI / 2;
-    g.moveTo(x + Math.cos(rot) * outer, y + Math.sin(rot) * outer);
-    for (let i = 0; i < n; i += 1) {
-      rot += step;
-      g.lineTo(x + Math.cos(rot) * inner, y + Math.sin(rot) * inner);
-      rot += step;
-      g.lineTo(x + Math.cos(rot) * outer, y + Math.sin(rot) * outer);
-    }
-    g.closePath();
+    spawnStarburstImpact(this.overlayRoot, x, y, 66, 0xfff0a0);
   }
 
   private spawnOrderBagCompleteBurst(x: number, y: number): void {
-    this.spawnPulseRing(x, y, 0.48, 1.55, 0.9);
-    this.spawnPulseRing(x, y, 0.64, 1.95, 0.62);
-
-    const glow = new PIXI.Graphics();
-    glow.beginFill(0xfff0a0, 0.35);
-    glow.drawCircle(0, 0, 72);
-    glow.endFill();
-    glow.position.set(x, y);
-    this.overlayRoot.addChild(glow);
-    this.pulseEffects.push({
-      node: glow,
-      elapsed: 0,
-      duration: 0.42,
-      baseScale: 0.42,
-      maxScale: 1.35,
-      alphaStart: 0.85,
-    });
-
-    for (let i = 0; i < 10; i += 1) {
-      const angle = (Math.PI * 2 * i) / 10 - Math.PI / 2;
-      const radius = i % 2 === 0 ? 76 : 56;
-      const star = new PIXI.Graphics();
-      star.beginFill(i % 2 === 0 ? 0xfff5a8 : 0xffffff, 0.96);
-      this.drawSparkStar(star, 0, 0, 4, i % 2 === 0 ? 13 : 9, i % 2 === 0 ? 5 : 4);
-      star.endFill();
-      star.position.set(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius);
-      star.rotation = angle;
-      this.overlayRoot.addChild(star);
-      this.pulseEffects.push({
-        node: star,
-        elapsed: 0,
-        duration: 0.42 + (i % 3) * 0.05,
-        baseScale: 0.32,
-        maxScale: 1.18,
-        alphaStart: 0.95,
-      });
-    }
-
-    const label = new PIXI.Text('订单完成!', {
-      fontFamily: 'PingFang SC, Microsoft YaHei, Arial, sans-serif',
-      fontSize: 30,
-      fill: 0xfff36b,
-      fontWeight: '900',
-      stroke: 0x7c3818,
-      strokeThickness: 6,
-      dropShadow: true,
-      dropShadowBlur: 3,
-      dropShadowDistance: 2,
-      dropShadowColor: 0x6b3218,
-    });
-    label.anchor.set(0.5);
-    label.resolution = 2;
-    label.position.set(x, y - ORDER_BAG_H * 0.78);
-    this.overlayRoot.addChild(label);
-    this.pulseEffects.push({
-      node: label,
-      elapsed: 0,
-      duration: 0.62,
-      baseScale: 0.72,
-      maxScale: 1.12,
-      alphaStart: 1,
-    });
+    AudioManager.playComboPeakSound();
+    spawnStarburstImpact(this.overlayRoot, x, y, 186, 0xffe878);
+    spawnConfettiCelebration(this.overlayRoot, x, y - 12, 224);
+    spawnArtCalloutBanner(
+      this.overlayRoot,
+      x,
+      Math.max(196, y + 66),
+      'calloutPerfectClear',
+      {
+        targetWidth: 212,
+        withConfetti: false,
+        auraColor: 0xffb830,
+        durationSec: 1.02,
+      },
+    );
   }
 
   private spawnOrderBagTrailSpark(x: number, y: number): void {
-    const spark = new PIXI.Graphics();
-    spark.beginFill(0xfff4a8, 0.95);
-    this.drawSparkStar(spark, 0, 0, 4, 9, 4);
-    spark.endFill();
-    spark.position.set(x, y);
-    spark.rotation = -0.25;
-    this.overlayRoot.addChild(spark);
-    this.pulseEffects.push({
-      node: spark,
-      elapsed: 0,
-      duration: 0.28,
-      baseScale: 0.28,
-      maxScale: 0.9,
-      alphaStart: 0.9,
-    });
+    spawnSparkleTrailGlint(this.overlayRoot, x, y, 0xfff099, 32);
   }
 
   private spawnPulseRing(
     x: number,
     y: number,
-    duration: number,
+    _duration: number,
     maxScale: number,
-    alphaStart: number,
+    _alphaStart: number,
   ): void {
-    const ring = new PIXI.Graphics();
-    ring.lineStyle(4, 0xfff0a0, alphaStart);
-    ring.drawCircle(0, 0, 28);
-    ring.position.set(x, y);
-    this.overlayRoot.addChild(ring);
-    this.pulseEffects.push({
-      node: ring,
-      elapsed: 0,
-      duration,
-      baseScale: 0.55,
-      maxScale,
-      alphaStart,
-    });
+    spawnWaterRippleFx(this.overlayRoot, x, y, Math.round(76 * maxScale), 0xfff2c8);
   }
 
   private spawnOrderSlotBurst(orderIndex: number): void {
     const pos = this.getOrderCupWorldPos(orderIndex);
     const x = pos.x;
     const y = pos.y;
-    this.spawnPulseRing(x, y, 0.5, 1.45, 0.9);
-    const check = new PIXI.Graphics();
-    check.lineStyle(5, 0x5ec45e, 1);
-    check.moveTo(-14, 0);
-    check.lineTo(-4, 10);
-    check.lineTo(16, -12);
-    check.position.set(x, y);
-    this.overlayRoot.addChild(check);
-    this.pulseEffects.push({
-      node: check,
-      elapsed: 0,
-      duration: 0.38,
-      baseScale: 0.7,
-      maxScale: 1.15,
-      alphaStart: 1,
-    });
+    spawnStarburstImpact(this.overlayRoot, x, y, 108, 0xfff09a);
+    spawnEmeraldCheckPop(this.overlayRoot, x, y, 64);
   }
 
   private spawnDeliveryTraySubmitAnimation(

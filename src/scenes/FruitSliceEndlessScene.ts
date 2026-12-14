@@ -21,6 +21,16 @@ import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
+import {
+  playElasticSquashPop,
+  spawnArtCalloutBanner,
+  spawnConfettiCelebration,
+  spawnFlyingCoinsToTarget,
+  spawnIceShatterFx,
+  spawnJuiceSplashBurst,
+  spawnStarburstImpact,
+  spawnWaterRippleFx,
+} from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { BowlTutorialOverlay } from '@/gameobjects/BowlTutorialOverlay';
@@ -2165,7 +2175,7 @@ export class FruitSliceEndlessScene implements Scene {
       const isIce = specialA === 'ice' || specialB === 'ice';
 
       this.addScore(fruitId, { multiplier: isGold ? 2 : 1, tag: isGold ? '鎏金双倍' : undefined });
-      AudioManager.playOrderCompleteSound();
+      AudioManager.playFruitSliceComboSound(this.combo);
 
       if (isGold) this.triggerGoldFruitBonus(sliceX, sliceY);
       if (isBomb) this.triggerBombFruitBlast(sliceX, sliceY);
@@ -2180,13 +2190,31 @@ export class FruitSliceEndlessScene implements Scene {
     node.state = 'pipe';
     const stackIndex = this.pipeStack.length;
     const slot = this.pipeSlot(stackIndex);
-    // 1:1 保持原始大果尺寸，杜绝入槽变小
+    // 1:1 保持原始大果尺寸，杜绝入槽变小；落槽瞬时 Q 弹挤压 + 清脆轻响
     node.scale.set(1);
     node.position.set(slot.x, slot.y);
     node.rotation = slot.rotation;
     node.__pipeSlot = slot;
     node.zIndex = 10000 + stackIndex;
     this.pipeStack.push({ node, fruitId, specialKind: node.specialKind });
+    playElasticSquashPop(
+      node,
+      1.12,
+      0.89,
+      0.18,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    spawnWaterRippleFx(
+      this.effectLayer,
+      slot.x,
+      slot.y + 8,
+      74,
+      0xfff4d6,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    AudioManager.playPlateClinkSound();
     this.updateHud();
 
     if (this.pipeStack.length >= FRUIT_SLICE_PHYSICS.pipeCapacity) {
@@ -2205,50 +2233,52 @@ export class FruitSliceEndlessScene implements Scene {
     const grant = grantFruitSliceInRoundGoldCoins(want);
     if (grant <= 0) return;
     this.goldCoinsEarnedThisRound += grant;
-    const wrap = new PIXI.Container();
-    const icon = createCoinIcon(26);
-    const txt = new PIXI.Text(`+${grant}`, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 21,
-      fill: 0xffe44d,
-      fontWeight: '900',
-      stroke: 0x6e2c0a,
-      strokeThickness: 4,
-    });
-    txt.anchor.set(0, 0.5);
-    txt.position.set(16, 0);
-    wrap.addChild(icon, txt);
-    wrap.position.set(x, y);
-    this.textEffectLayer.addChild(wrap);
-
-    const targetX = this.layout.coinX;
-    const targetY = this.layout.coinY;
-    let elapsed = 0;
-    const dur = 0.64;
-    const tick = (): void => {
-      if (wrap.destroyed) {
-        this.removeTransientTicker(tick);
-        return;
-      }
-      elapsed += Game.ticker.deltaMS / 1000;
-      const p = Math.min(1, elapsed / dur);
-      const e = p * p;
-      wrap.x = x + (targetX - x) * e;
-      wrap.y = y + (targetY - y) * e - Math.sin(p * Math.PI) * 72;
-      wrap.scale.set(1.1 - 0.35 * p);
-      if (p >= 1) {
-        this.removeTransientTicker(tick);
-        wrap.parent?.removeChild(wrap);
-        wrap.destroy({ children: true });
+    spawnStarburstImpact(
+      this.effectLayer,
+      x,
+      y,
+      142,
+      0xffe46b,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    spawnFlyingCoinsToTarget(
+      this.textEffectLayer,
+      x,
+      y,
+      this.layout.coinX,
+      this.layout.coinY,
+      Math.min(4, Math.max(2, grant)),
+      (idx) => {
+        if (idx === 0) AudioManager.playCoinSparkleSound();
         this.bumpTopCoin();
-      }
-    };
-    this.addTransientTicker(tick);
+      },
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
   }
 
   private triggerBombFruitBlast(x: number, y: number): void {
-    this.spawnShockwave(x, y, 0xff6b35, 24, 156, 0.42);
-    this.triggerScreenShake(6.5, 0.16);
+    spawnJuiceSplashBurst(
+      this.effectLayer,
+      x,
+      y,
+      0xff6b35,
+      188,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    spawnStarburstImpact(
+      this.effectLayer,
+      x,
+      y,
+      172,
+      0xffb84d,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    AudioManager.playCrateSmashSound();
+    this.triggerScreenShake(7.2, 0.18);
     const victim = this.pipeStack.pop();
     if (!victim) return;
     const vx = victim.node.x;
@@ -2261,8 +2291,24 @@ export class FruitSliceEndlessScene implements Scene {
 
   private advanceFeverCharge(amount: number, isIceBoost: boolean, fxX: number, fxY: number): void {
     if (isIceBoost) {
-      this.spawnShockwave(fxX, fxY, 0x62e6ff, 18, 128, 0.36);
-      this.spawnCenterBanner('冰爽急充 · 必杀蓄力 +3!');
+      spawnIceShatterFx(
+        this.effectLayer,
+        fxX,
+        fxY,
+        152,
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
+      AudioManager.playIceCrackSound();
+      spawnArtCalloutBanner(
+        this.textEffectLayer,
+        fxX,
+        Math.max(196, fxY - 56),
+        'calloutIceBreak',
+        { subText: '必杀蓄力 +3!', targetWidth: 186, auraColor: 0x62e6ff, durationSec: 0.9 },
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
     }
     this.feverCharge = Math.min(FRUIT_SLICE_FEVER_CHARGE_MAX, this.feverCharge + amount);
     this.renderBasketFeverStars();
@@ -2285,8 +2331,16 @@ export class FruitSliceEndlessScene implements Scene {
     this.hitStopRemaining = 0.048;
     this.triggerScreenShake(8.5, 0.22);
     Haptics.medium();
-    AudioManager.playBadgeUnlockSound();
-    this.spawnCenterBanner('必杀月牙横斩!');
+    AudioManager.playFeverSlashSound();
+    spawnArtCalloutBanner(
+      this.textEffectLayer,
+      Game.logicWidth / 2,
+      this.layout.cliffOuterTopY - 82,
+      'calloutFeverSlash',
+      { targetWidth: 286, withConfetti: true, auraColor: 0xff8b24, durationSec: 1.05 },
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
 
     spawnFeverSweepWave(
       this.effectLayer,
@@ -3015,20 +3069,34 @@ export class FruitSliceEndlessScene implements Scene {
       this.animateEffect(sp, Math.cos(angle) * speed, Math.sin(angle) * speed - 48, 0.72 + Math.random() * 0.2, 0.19);
     }
 
-    for (let i = 0; i < (isMegaFever ? 14 : 9); i += 1) {
-      const drop = new PIXI.Graphics();
-      const dropColor = bladePalette
-        ? (i % 2 === 0 ? bladePalette.primaryColor : bladePalette.sparkColor)
-        : (isMegaFever ? 0xffd54a : fruitColor);
-      drop.beginFill(dropColor, 0.92);
-      drop.drawEllipse(0, 0, 3.5 + Math.random() * 3, 6 + Math.random() * 4);
-      drop.endFill();
-      drop.position.set(x, y);
-      drop.rotation = Math.random() * Math.PI * 2;
-      this.effectLayer.addChild(drop);
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * Math.PI * 1.65;
-      const speed = 110 + Math.random() * 110;
-      this.animateEffect(drop, Math.cos(angle) * speed, Math.sin(angle) * speed - 35, 0.58 + Math.random() * 0.2, 0.26);
+    // 亮底双 Pass 手绘果汁大泼溅 + 八芒金星爆发（替代程序 drawEllipse 椭圆点）
+    spawnJuiceSplashBurst(
+      this.effectLayer,
+      x,
+      y,
+      bladePalette ? bladePalette.primaryColor : fruitColor,
+      isMegaFever ? 196 : 138,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    spawnStarburstImpact(
+      this.effectLayer,
+      x,
+      y,
+      isMegaFever ? 176 : 112,
+      bladePalette ? bladePalette.sparkColor : 0xffe885,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    if (isMegaFever || this.combo >= 4) {
+      spawnConfettiCelebration(
+        this.effectLayer,
+        x,
+        y - 16,
+        isMegaFever ? 210 : 164,
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
     }
   }
 
@@ -3057,29 +3125,25 @@ export class FruitSliceEndlessScene implements Scene {
     this.addTransientTicker(tick);
   }
 
-  private spawnShockwave(x: number, y: number, color: number, startRadius: number, endRadius: number, duration: number): void {
-    const ring = new PIXI.Graphics();
-    ring.lineStyle(4, color, 1);
-    ring.drawCircle(0, 0, startRadius);
-    ring.position.set(x, y);
-    this.effectLayer.addChild(ring);
-    let elapsed = 0;
-    const tick = (): void => {
-      if (ring.destroyed) {
-        this.removeTransientTicker(tick);
-        return;
-      }
-      elapsed += Game.ticker.deltaMS / 1000;
-      const p = Math.min(1, elapsed / duration);
-      ring.scale.set((startRadius + (endRadius - startRadius) * p) / Math.max(1, startRadius));
-      ring.alpha = 1 - p;
-      if (p >= 1) {
-        this.removeTransientTicker(tick);
-        ring.parent?.removeChild(ring);
-        ring.destroy();
-      }
-    };
-    this.addTransientTicker(tick);
+  private spawnShockwave(x: number, y: number, color: number, _startRadius: number, endRadius: number, _duration: number): void {
+    spawnWaterRippleFx(
+      this.effectLayer,
+      x,
+      y,
+      Math.round(endRadius * 1.4),
+      color,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    spawnStarburstImpact(
+      this.effectLayer,
+      x,
+      y,
+      Math.round(endRadius * 1.1),
+      color,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
   }
 
   private spawnScoreGain(gain: number, x: number, y: number, tagText?: string): void {
@@ -3201,60 +3265,30 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private spawnComboBanner(combo: number, x: number, y: number): void {
-    const colors = [0xffa630, 0xffd23f, 0xffe95c, 0x6be8ff, 0xd48cff, 0xff6cb4];
-    const fillColor = colors[Math.min(colors.length - 1, Math.max(0, combo - 2))]!;
-    const safeX = Math.max(128, Math.min(Game.logicWidth - 128, x));
-    const safeY = Math.max(150, Math.min(Game.logicHeight - 240, y));
-    const root = new PIXI.Container();
-    root.position.set(safeX, safeY);
-    root.scale.set(0);
-    this.textEffectLayer.addChild(root);
-
-    const aura = createSoftWarmAuraSprite(combo >= 5 ? 240 : 196, fillColor, 0.34);
-    aura.scale.y *= 0.56;
-    const label = new PIXI.Text(combo >= 5 ? `×${combo} 狂切!` : `×${combo} 连切!`, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: combo >= 5 ? 44 : 36,
-      fill: fillColor,
-      fontWeight: '900',
-      stroke: 0x4e1906,
-      strokeThickness: 7.5,
-      lineJoin: 'round',
-      dropShadow: true,
-      dropShadowColor: 0x260b02,
-      dropShadowDistance: 4,
-      dropShadowBlur: 4,
-      dropShadowAlpha: 0.52,
-      dropShadowAngle: Math.PI * 0.5,
-    });
-    label.anchor.set(0.5);
-    label.rotation = -0.09;
-    label.resolution = 2;
-    root.addChild(aura, label);
-
-    let elapsed = 0;
-    const total = 1.2;
-    const tick = (): void => {
-      if (root.destroyed) {
-        this.removeTransientTicker(tick);
-        return;
-      }
-      elapsed += Game.ticker.deltaMS / 1000;
-      const p = Math.min(1, elapsed / total);
-      if (p < 0.22) root.scale.set((p / 0.22) * 1.28);
-      else if (p < 0.68) root.scale.set(1.1 + Math.sin(p * Math.PI * 4) * 0.05);
-      else {
-        const fp = (p - 0.68) / 0.32;
-        root.y = safeY - fp * 38;
-        root.alpha = 1 - fp;
-      }
-      if (p >= 1) {
-        this.removeTransientTicker(tick);
-        root.parent?.removeChild(root);
-        root.destroy({ children: true });
-      }
-    };
-    this.addTransientTicker(tick);
+    const artKey =
+      combo >= 6
+        ? 'calloutComboGod'
+        : combo >= 4
+          ? 'calloutComboBurst'
+          : combo >= 3
+            ? 'calloutSuperNice'
+            : 'calloutComboFresh';
+    const auraColor = combo >= 5 ? 0xff70b8 : combo >= 3 ? 0xffa630 : 0x4ad8c4;
+    spawnArtCalloutBanner(
+      this.textEffectLayer,
+      x,
+      y,
+      artKey,
+      {
+        suffixText: `×${combo}!`,
+        targetWidth: combo >= 5 ? 206 : 182,
+        withConfetti: combo >= 4,
+        auraColor,
+        durationSec: 0.96,
+      },
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
   }
 
   private spawnCenterBanner(text: string): void {

@@ -1,5 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { Game } from '@/core/Game';
+import { preloadJuicyVfxKit } from '@/utils/JuicyVfxKit';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
   attachStorybookPressScale,
@@ -74,6 +75,7 @@ export function preloadStorybookModalBoardsV2(): Promise<void> {
       await Promise.all([
         loadGachaAssetsSubpackage(),
         preloadStorybookUiKit(),
+        preloadJuicyVfxKit(),
       ]);
       await Promise.all(
         (Object.keys(STORYBOOK_MODAL_V2_ASSETS) as StorybookModalV2Key[]).map((key) =>

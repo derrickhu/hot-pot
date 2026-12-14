@@ -2,6 +2,7 @@ import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
+import { playElasticSquashPop } from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { BOWL_BADGES, getBowlBadgeDef } from '@/config/bowlBadges';
@@ -1105,6 +1106,7 @@ export class BowlScene implements Scene {
       f.frostRemainingMs = Math.max(0, f.frostRemainingMs - dtMs);
       if (f.frostRemainingMs <= 0) {
         f.setFrozen(false);
+        this.playBufferFrozenThawBurst(i, !anyThawed);
         anyThawed = true;
       } else {
         f.refreshFrostTimerLabel();
@@ -4322,6 +4324,7 @@ export class BowlScene implements Scene {
 
   /** 行动驱动破冰：每完成 1 盘订单，暂存碟内所有冻果立即削减 5 秒冰封时间 */
   private chipFrozenBufferOnOrderComplete(): void {
+    let anyBroke = false;
     for (let i = 0; i < this.bufferSize; i += 1) {
       const f = this.bufferSlots[i];
       if (!f || !f.frozen || f.frostRemainingMs <= 0) {
@@ -4331,10 +4334,23 @@ export class BowlScene implements Scene {
       f.playFrostCrackStep();
       if (f.frostRemainingMs <= 0) {
         f.setFrozen(false);
+        this.playBufferFrozenThawBurst(i, !anyBroke);
+        anyBroke = true;
       } else {
         f.refreshFrostTimerLabel();
       }
     }
+  }
+
+  private playBufferFrozenThawBurst(slotIndex: number, showCallout: boolean): void {
+    const holder = this.slotStripHolders[slotIndex];
+    if (!holder) return;
+    const lay = computeBufferStripLayout(this.bufferSize, Game.logicWidth);
+    const world = holder.toGlobal(new PIXI.Point(lay.slotW / 2, lay.slotH / 2));
+    const local = this.uiVfxLayer.toLocal(world);
+    this.uiVfxLayer.playFrozenBreak(local.x, local.y, showCallout);
+    AudioManager.playIceCrackSound();
+    Haptics.light();
   }
 
   private playOrderPlateCompleteTransition(plateIdx: PlateIdx, onDone: () => void): void {
@@ -4455,9 +4471,10 @@ export class BowlScene implements Scene {
   }
 
   private playFruitTapFeedback(fruit: FruitItem, kind: BowlTapFeedbackKind): void {
+    const fruitColor = FRUIT_MAP[fruit.fruitId]?.color ?? 0xffe28a;
     fruit.playTapPop(kind === 'frozen' ? 'frozen' : kind === 'order' ? 'order' : 'buffer');
-    this.bowlVfxLayer.playTapRipple(fruit.x, fruit.y + 6, kind);
-    this.bowlVfxLayer.playSpoonScoop(fruit.x, fruit.y, kind);
+    this.bowlVfxLayer.playTapRipple(fruit.x, fruit.y + 6, kind, fruitColor);
+    this.bowlVfxLayer.playSpoonScoop(fruit.x, fruit.y, kind, fruitColor);
     this.spawnTapSoupRipples(fruit.x, fruit.y + 6, kind);
 
     // 触发 WebGL 液面光学水波折射 + 手绘破水弧 + 周边水果刚体空位回流脉冲
@@ -4534,15 +4551,26 @@ export class BowlScene implements Scene {
     const lay = computeBufferStripLayout(this.bufferSize, Game.logicWidth);
     const world = holder.toGlobal(new PIXI.Point(lay.slotW / 2, lay.slotH / 2));
     const local = this.uiVfxLayer.toLocal(world);
-    this.uiVfxLayer.playBufferLand(local.x, local.y);
+    const landedFruit = this.bufferSlots[slotIndex];
+    const color = landedFruit ? (FRUIT_MAP[landedFruit.fruitId]?.color ?? 0xdff8ff) : 0xdff8ff;
+    this.uiVfxLayer.playBufferLand(local.x, local.y, color);
+    playElasticSquashPop(holder, 1.1, 0.91, 0.2);
+    AudioManager.playPlateClinkSound();
   }
 
   private playOrderPlateHitFeedback(plateIdx: PlateIdx, slotIndex: number): void {
     const target = this.getPlateSlotWorld(plateIdx, slotIndex);
-    this.uiVfxLayer.playPlateHit(target.x, target.y);
+    const fruitId = this.parallelOrders[plateIdx]?.fruitId;
+    const color = fruitId ? (FRUIT_MAP[fruitId]?.color ?? 0xfff0a6) : 0xfff0a6;
+    this.uiVfxLayer.playPlateHit(target.x, target.y, color);
+    AudioManager.playPlateClinkSound();
+    const pv = this.plateVisualHolders[plateIdx]?.holder;
+    if (pv) {
+      playElasticSquashPop(pv, 1.12, 0.89, 0.22);
+    }
     const view = this.orderViews[plateIdx]?.container;
     if (view) {
-      this.pulseContainer(view, 0.12, 0.18);
+      this.pulseContainer(view, 0.14, 0.2);
     }
   }
 
@@ -4558,19 +4586,27 @@ export class BowlScene implements Scene {
       this.orderComboCount = 1;
     }
     this.lastOrderCompleteAtMs = now;
+    if (this.orderComboCount >= 2) {
+      AudioManager.playComboStepSound(this.orderComboCount);
+    }
 
     if (this.orderComboCount >= 2) {
       recordDailyComboOrShopProgress(1);
       const bonusCoins = this.orderComboCount % 3 === 0 ? 2 : 0;
-      if (bonusCoins > 0) {
-        addCoins(bonusCoins);
-        this.coinBar.refresh();
-        this.coinBar.bump();
-        this.refreshThirdPlateLockDecorLabel();
-      }
       const bannerX = Math.max(176, Math.min(Game.logicWidth - 176, cx));
       // 避开上方订单气泡（不再撞脸 x3 气泡），落在果碗上沿视觉焦点区华丽弹出
       const bannerY = Math.round(this.bowlCenter.y - this.bowlRadiusY * 0.48);
+      if (bonusCoins > 0) {
+        addCoins(bonusCoins);
+        this.refreshThirdPlateLockDecorLabel();
+        const coinTargetX = this.coinBar.x + 28;
+        const coinTargetY = this.coinBar.y + 20;
+        this.uiVfxLayer.playComboBonusCoins(bannerX, bannerY, coinTargetX, coinTargetY, bonusCoins, (i) => {
+          if (i === 0) AudioManager.playCoinSparkleSound();
+          this.coinBar.refresh();
+          this.coinBar.bump();
+        });
+      }
       this.uiVfxLayer.playComboBanner(bannerX, bannerY, this.orderComboCount, bonusCoins);
     }
 
@@ -4957,11 +4993,17 @@ export class BowlScene implements Scene {
   ): void {
     const startScale = fruit.scale.x || 1;
     const startRot = ((fruit.rotation + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    const fruitColor = FRUIT_MAP[fruit.fruitId]?.color ?? 0xffe885;
     const duration = 0.26;
     let elapsed = 0;
+    let trailMark = 0;
     const ticker = () => {
       elapsed += Game.ticker.deltaMS / 1000;
       const progress = Math.min(elapsed / duration, 1);
+      if (progress >= 0.28 + trailMark * 0.24 && trailMark < 3) {
+        trailMark += 1;
+        this.uiVfxLayer.playFlightSparkle(fruit.x, fruit.y, fruitColor);
+      }
       const eased = 1 - (1 - progress) * (1 - progress);
       fruit.x = fromX + (targetX - fromX) * eased;
       fruit.y = fromY + (targetY - fromY) * eased - Math.sin(progress * Math.PI) * 58;
