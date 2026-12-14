@@ -2,7 +2,12 @@ import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
-import { playElasticSquashPop } from '@/utils/JuicyVfxKit';
+import {
+  playElasticSquashPop,
+  playPorcelainSheenSweep,
+  playSettleSinkBounce,
+  playTargetMatchFlash,
+} from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { BOWL_BADGES, getBowlBadgeDef } from '@/config/bowlBadges';
@@ -4349,10 +4354,20 @@ export class BowlScene implements Scene {
     const world = holder.toGlobal(new PIXI.Point(lay.slotW / 2, lay.slotH / 2));
     const local = this.uiVfxLayer.toLocal(world);
     this.uiVfxLayer.playFrozenBreak(local.x, local.y, showCallout);
+    const thawedFruit = this.bufferSlots[slotIndex];
+    if (thawedFruit && !thawedFruit.destroyed) {
+      playElasticSquashPop(thawedFruit, 1.22, 0.82, 0.26);
+    }
     AudioManager.playIceCrackSound();
     Haptics.light();
   }
 
+  /**
+   * 订单盘 3/3 凑满专属三段式上菜剧场（取代生硬黄圈“完成”瞬飞）：
+   * 1. 满盘轻晃喜悦（0.30s）：瓷盘连同 3 颗鲜果左右轻晃 + 金瓷扫光 + 盘内水果同步轻跳；
+   * 2. 端盘优雅退场（0.26s）：微抬轻倾向左顺滑撤走；
+   * 3. 新盘轻盈入场（0.34s）：新瓷盘与新订单从右侧带轻微过冲滑入落座，新目标果同步放大闪亮！
+   */
   private playOrderPlateCompleteTransition(plateIdx: PlateIdx, onDone: () => void): void {
     if (this.orderTransitionBusy) {
       onDone();
@@ -4362,77 +4377,142 @@ export class BowlScene implements Scene {
 
     const pv = this.plateVisualHolders[plateIdx];
     const bubble = this.orderViews[plateIdx]?.container;
-    const icons = this.collectPlateIconSprites(plateIdx);
-    const targets: PIXI.Container[] = [pv?.holder, bubble, ...icons].filter((v): v is PIXI.Container => !!v);
+    // 只驱动盘子容器与气泡容器（pv.iconLayer 本身就是 pv.holder 子节点，避免二次叠加位移）
+    const targets: PIXI.Container[] = [pv?.holder, bubble].filter((v): v is PIXI.Container => !!v);
     const original = targets.map((node) => ({
       node,
       x: node.x,
       y: node.y,
+      rotation: node.rotation,
       alpha: node.alpha,
       scaleX: node.scale.x,
       scaleY: node.scale.y,
     }));
-    const flash = this.createOrderCompleteFlash(plateIdx);
-    this.container.addChild(flash);
+
+    const iconLayer = pv?.iconLayer ?? null;
+    const iconBaseY = iconLayer ? iconLayer.y : 0;
+    if (pv?.holder && !pv.holder.destroyed) {
+      playPorcelainSheenSweep(pv.holder, pv.radius * 1.9, 0, 0, 0xfff5bd, 0.34);
+    }
 
     let elapsed = 0;
     let assigned = false;
-    const outDuration = 0.42;
-    const inDuration = 0.42;
-    const gap = 0.16;
-    const total = outDuration + gap + inDuration;
-    const flyOutX = -240;
-    const flyInStartX = Game.logicWidth + 220;
+    const celebrateDur = 0.30;
+    const outDur = 0.26;
+    const gapDur = 0.06;
+    const inDur = 0.34;
+    const outEnd = celebrateDur + outDur;
+    const inStart = outEnd + gapDur;
+    const total = inStart + inDur;
+    const slideDelta = 260;
+
+    const easeOutBackSoft = (p: number): number => {
+      const c1 = 1.25;
+      const c3 = c1 + 1;
+      const u = Math.max(0, Math.min(1, p));
+      return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+    };
 
     const ticker = () => {
-      elapsed += Game.ticker.deltaMS / 1000;
-      if (elapsed <= outDuration) {
-        const t = this.easeOutCubic(elapsed / outDuration);
-        flash.alpha = 1 - t;
-        flash.scale.set(1 + t * 0.5);
+      if (this.container.destroyed) {
+        Game.ticker.remove(ticker);
+        this.orderTransitionBusy = false;
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+
+      // Phase 1: 满盘喜悦轻晃 + 盘内三果微跳
+      if (elapsed <= celebrateDur) {
+        const p = elapsed / celebrateDur;
+        const env = Math.sin(p * Math.PI);
+        const wobble = Math.sin(p * Math.PI * 3.0) * 0.11 * env;
+        const swell = 1 + env * 0.11;
         for (const item of original) {
-          item.node.x = item.x + (flyOutX - item.x) * t;
-          item.node.alpha = item.alpha * (1 - t);
-          item.node.scale.set(item.scaleX * (1 + t * 0.12), item.scaleY * (1 + t * 0.12));
+          if (item.node.destroyed) continue;
+          item.node.x = item.x;
+          item.node.y = item.y - env * 5;
+          item.node.rotation = item.rotation + wobble;
+          item.node.scale.set(item.scaleX * swell, item.scaleY * swell);
+        }
+        if (iconLayer && !iconLayer.destroyed) {
+          iconLayer.y = iconBaseY - env * 7;
         }
         return;
       }
 
+      // Phase 2: 端盘向左顺滑退场
+      if (elapsed <= outEnd) {
+        const p = Math.min(1, (elapsed - celebrateDur) / outDur);
+        const accel = p * p * (2.2 - 1.2 * p);
+        if (iconLayer && !iconLayer.destroyed) {
+          iconLayer.y = iconBaseY;
+        }
+        for (const item of original) {
+          if (item.node.destroyed) continue;
+          item.node.x = item.x - slideDelta * accel;
+          item.node.y = item.y - Math.sin(p * Math.PI) * 10;
+          item.node.rotation = item.rotation - 0.09 * accel;
+          item.node.alpha = item.alpha * Math.max(0, 1 - p * 1.12);
+          const sc = 1 + (1 - p) * 0.04;
+          item.node.scale.set(item.scaleX * sc, item.scaleY * sc);
+        }
+        return;
+      }
+
+      // 切换新订单数据并把新盘就位于右侧屏外
       if (!assigned) {
-        flash.removeFromParent();
-        flash.destroy({ children: true });
+        assigned = true;
+        if (iconLayer && !iconLayer.destroyed) {
+          iconLayer.y = iconBaseY;
+        }
         onDone();
         for (const item of original) {
-          item.node.x = flyInStartX;
+          if (item.node.destroyed) continue;
+          item.node.x = item.x + slideDelta;
           item.node.y = item.y;
+          item.node.rotation = item.rotation + 0.08;
           item.node.alpha = 0;
-          item.node.scale.set(item.scaleX, item.scaleY);
+          item.node.scale.set(item.scaleX * 0.92, item.scaleY * 0.92);
         }
-        assigned = true;
       }
 
-      const inElapsed = elapsed - outDuration - gap;
-      if (inElapsed < 0) {
+      if (elapsed < inStart) {
         return;
       }
-      const t = this.easeOutCubic(Math.min(inElapsed / inDuration, 1));
+
+      // Phase 3: 新盘从右侧轻盈入场落位
+      const p = Math.min(1, (elapsed - inStart) / inDur);
+      const slideT = easeOutBackSoft(p);
+      const fadeT = Math.min(1, p / 0.45);
       for (const item of original) {
-        item.node.x = flyInStartX + (item.x - flyInStartX) * t;
-        item.node.y = item.y;
-        item.node.alpha = item.alpha * t;
-        const pop = 1 + Math.sin(t * Math.PI) * 0.08;
+        if (item.node.destroyed) continue;
+        item.node.x = item.x + slideDelta * (1 - slideT);
+        item.node.y = item.y - Math.sin(p * Math.PI) * 6;
+        item.node.rotation = item.rotation + 0.08 * (1 - this.easeOutCubic(p));
+        item.node.alpha = item.alpha * fadeT;
+        const pop = 0.92 + 0.08 * this.easeOutCubic(p) + Math.sin(p * Math.PI) * 0.04;
         item.node.scale.set(item.scaleX * pop, item.scaleY * pop);
       }
 
       if (elapsed >= total) {
         Game.ticker.remove(ticker);
         for (const item of original) {
+          if (item.node.destroyed) continue;
           item.node.x = item.x;
           item.node.y = item.y;
+          item.node.rotation = item.rotation;
           item.node.alpha = item.alpha;
           item.node.scale.set(item.scaleX, item.scaleY);
         }
         this.orderTransitionBusy = false;
+        // 新盘到位瞬间：轻瓷落桌 + 釉面扫光 + 新订单水果图标闪亮提醒
+        if (this.parallelOrders[plateIdx]) {
+          AudioManager.playPlateClinkSound();
+          if (pv?.holder && !pv.holder.destroyed) {
+            playPorcelainSheenSweep(pv.holder, pv.radius * 1.72, 0, 0, 0xfffef2, 0.3);
+          }
+          this.playOrderTargetAnticipation(plateIdx);
+        }
         if (!this.isBowlInteractionBlocked()) {
           this.tryConsumeOrderFromBuffer();
         }
@@ -4442,32 +4522,18 @@ export class BowlScene implements Scene {
     Game.ticker.add(ticker);
   }
 
-  private createOrderCompleteFlash(plateIdx: PlateIdx): PIXI.Container {
-    const root = new PIXI.Container();
-    const cx = this.orderPlateCenterX[plateIdx] ?? Game.logicWidth * 0.5;
-    const cy = this.orderPlateRowY;
-    root.position.set(cx, cy);
-    const ring = new PIXI.Graphics();
-    ring.lineStyle(8, 0xfff2a8, 0.9);
-    ring.beginFill(0xffffff, 0.14);
-    ring.drawCircle(0, 0, 64);
-    ring.endFill();
-    root.addChild(ring);
-    const text = new PIXI.Text('完成', {
-      fontSize: 28,
-      fill: 0xffffff,
-      fontWeight: '900',
-      stroke: 0xc25b16,
-      strokeThickness: 4,
-    });
-    text.anchor.set(0.5);
-    root.addChild(text);
-    return root;
-  }
-
-  private collectPlateIconSprites(plateIdx: PlateIdx): PIXI.Container[] {
-    const layer = this.plateVisualHolders[plateIdx]?.iconLayer;
-    return layer ? (layer.children.filter((child) => child instanceof PIXI.Container) as PIXI.Container[]) : [];
+  /** 目标水果被捞起或新单入场时：对应订单盘气泡上的目标水果图标同步放大闪亮呼应 */
+  private playOrderTargetAnticipation(plateIdx: PlateIdx): void {
+    const view = this.orderViews[plateIdx];
+    const pv = this.plateVisualHolders[plateIdx];
+    if (view && view.container.visible && view.iconSprite.visible && !view.iconSprite.destroyed) {
+      const world = view.iconSprite.toGlobal(new PIXI.Point(0, 0));
+      const local = this.uiVfxLayer.toLocal(world);
+      playTargetMatchFlash(view.iconSprite, this.uiVfxLayer, local.x, local.y, 0xfff4b0);
+    }
+    if (pv?.holder && !pv.holder.destroyed && !this.orderTransitionBusy) {
+      playElasticSquashPop(pv.holder, 1.05, 0.96, 0.18);
+    }
   }
 
   private playFruitTapFeedback(fruit: FruitItem, kind: BowlTapFeedbackKind): void {
@@ -4552,25 +4618,56 @@ export class BowlScene implements Scene {
     const world = holder.toGlobal(new PIXI.Point(lay.slotW / 2, lay.slotH / 2));
     const local = this.uiVfxLayer.toLocal(world);
     const landedFruit = this.bufferSlots[slotIndex];
-    const color = landedFruit ? (FRUIT_MAP[landedFruit.fruitId]?.color ?? 0xdff8ff) : 0xdff8ff;
+    const color = landedFruit ? (FRUIT_MAP[landedFruit.fruitId]?.color ?? 0xfffef0) : 0xfffef0;
     this.uiVfxLayer.playBufferLand(local.x, local.y, color);
-    playElasticSquashPop(holder, 1.1, 0.91, 0.2);
+    // 干爽暂存小碟：承重微沉回弹 + 瓷釉轻扫 + 落碟水果自身 Q 弹
+    playSettleSinkBounce(holder, 3.5, 1.07, 0.94, 0.2);
+    playPorcelainSheenSweep(holder, lay.slotW * 0.86, lay.slotW / 2, lay.slotH / 2, 0xfffef4, 0.28);
+    if (landedFruit && !landedFruit.destroyed) {
+      playElasticSquashPop(landedFruit, 1.15, 0.87, 0.2);
+    }
     AudioManager.playPlateClinkSound();
   }
 
-  private playOrderPlateHitFeedback(plateIdx: PlateIdx, slotIndex: number): void {
+  private playOrderPlateHitFeedback(plateIdx: PlateIdx, slotIndex: number, isCompletingOrder = false): void {
     const target = this.getPlateSlotWorld(plateIdx, slotIndex);
-    const fruitId = this.parallelOrders[plateIdx]?.fruitId;
-    const color = fruitId ? (FRUIT_MAP[fruitId]?.color ?? 0xfff0a6) : 0xfff0a6;
+    const order = this.parallelOrders[plateIdx];
+    const fruitId = order?.fruitId;
+    const color = fruitId ? (FRUIT_MAP[fruitId]?.color ?? 0xfff5c0) : 0xfff5c0;
     this.uiVfxLayer.playPlateHit(target.x, target.y, color);
     AudioManager.playPlateClinkSound();
-    const pv = this.plateVisualHolders[plateIdx]?.holder;
-    if (pv) {
-      playElasticSquashPop(pv, 1.12, 0.89, 0.22);
+
+    const pv = this.plateVisualHolders[plateIdx];
+    if (pv?.holder && !pv.holder.destroyed) {
+      // 刚落盘的那颗水果本体 Q 弹落座
+      const landedIcon = pv.iconLayer.children[slotIndex];
+      if (landedIcon && !landedIcon.destroyed) {
+        playElasticSquashPop(landedIcon, 1.34, 0.78, 0.24);
+      }
+      if (!isCompletingOrder) {
+        // 白瓷盘承重微沉弹性回弹 + 斜向洁净瓷釉扫光（3/3 凑满时交由三段式上菜剧场统一接管，避免双动画打架）
+        playSettleSinkBounce(pv.holder, 4.5, 1.08, 0.93, 0.24);
+        const almostDone = Boolean(order && order.progress === this.orderSize - 1);
+        playPorcelainSheenSweep(
+          pv.holder,
+          pv.radius * 1.76,
+          0,
+          0,
+          almostDone ? 0xfff3b0 : 0xfffef2,
+          0.34,
+        );
+      }
     }
-    const view = this.orderViews[plateIdx]?.container;
-    if (view) {
-      this.pulseContainer(view, 0.14, 0.2);
+
+    const view = this.orderViews[plateIdx];
+    if (view && !isCompletingOrder) {
+      this.pulseContainer(view.container, 0.1, 0.18);
+      if (view.countText && !view.countText.destroyed) {
+        playElasticSquashPop(view.countText, 1.24, 0.84, 0.2);
+      }
+      if (view.iconSprite.visible && !view.iconSprite.destroyed) {
+        playElasticSquashPop(view.iconSprite, 1.22, 0.86, 0.22);
+      }
     }
   }
 
@@ -4877,6 +4974,8 @@ export class BowlScene implements Scene {
         return;
       }
       this.playFruitTapFeedback(fruit, 'order');
+      // 捞起目标水果瞬间，上方对应订单盘的目标水果同步放大闪亮呼应！
+      this.playOrderTargetAnticipation(plateIdx);
       AudioManager.playScoopSound();
       fruit.picked = true;
       fruit.phase = 'flying';
@@ -5051,6 +5150,12 @@ export class BowlScene implements Scene {
     this.bufferFlightBusy = true;
     this.bufferSlots[bufIdx] = null;
     this.evaluateBufferPanicState();
+    const srcHolder = this.slotStripHolders[bufIdx];
+    if (srcHolder && !srcHolder.destroyed) {
+      // 暂存碟卸重轻弹一下
+      playSettleSinkBounce(srcHolder, -3, 0.96, 1.05, 0.18);
+    }
+    this.playOrderTargetAnticipation(plateIdx);
     AudioManager.playScoopSound();
     Haptics.light();
 
@@ -5110,15 +5215,19 @@ export class BowlScene implements Scene {
       this.fruits.splice(fi, 1);
     }
     fruit.destroy({ children: true });
+    const order = this.parallelOrders[plateIdx];
+    const isCompletingOrder = Boolean(order && order.progress >= this.orderSize);
     this.renderOrders();
-    this.playOrderPlateHitFeedback(plateIdx, committedSlotIndex);
+    this.playOrderPlateHitFeedback(plateIdx, committedSlotIndex, isCompletingOrder);
     this.refreshHud();
     this.rebalanceHiddenReserveVisibility();
 
-    const order = this.parallelOrders[plateIdx];
     /** 先让引导决定下一步（结束 or 指下一颗），再走通用补盘 / 关卡判定 */
     this.onTutorialFruitDelivered(plateIdx);
-    if (order && order.progress >= this.orderSize) {
+    if (isCompletingOrder) {
+      if (this.orderProgressBadgeRoot && !this.orderProgressBadgeRoot.destroyed) {
+        playElasticSquashPop(this.orderProgressBadgeRoot, 1.24, 0.84, 0.26);
+      }
       this.refillPlateAfterComplete(plateIdx);
     } else {
       this.checkLevelClear();

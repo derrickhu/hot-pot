@@ -223,6 +223,8 @@ export class DailyOrderPlateView {
   private bounceElapsed = -1;
   private countPopElapsed = -1;
   private sheenElapsed = -1;
+  private anticipateElapsed = -1;
+  private completeWobbleElapsed = -1;
   private rippleRings: Array<{ g: PIXI.Graphics; elapsed: number; duration: number; maxScale: number }> = [];
 
   constructor(
@@ -416,11 +418,20 @@ export class DailyOrderPlateView {
     this.updateGlowPalette();
   }
 
+  /** 玩家刚点中对应目标水果牌瞬间：盘面水果与光晕立即同步放大闪亮呼应！ */
+  playTargetAnticipation(): void {
+    this.anticipateElapsed = 0;
+    this.sheenElapsed = 0;
+  }
+
   /** 目标鲜果入盘瞬间：盘身面积守恒挤压回弹 + 瓷面斜扫光 + 盘沿金波纹 + 计数弹跳 */
   playLandJuice(justCompleted: boolean): void {
     this.bounceElapsed = 0;
     this.countPopElapsed = 0;
     this.sheenElapsed = 0;
+    if (justCompleted) {
+      this.completeWobbleElapsed = 0;
+    }
     this.spawnRippleRing(justCompleted ? 0x5be368 : 0xffd754, justCompleted ? 420 : 300, justCompleted ? 1.46 : 1.32);
     if (justCompleted) {
       this.spawnRippleRing(0xfff49c, 520, 1.58);
@@ -479,8 +490,23 @@ export class DailyOrderPlateView {
       this.rimEmblem.scale.set(1);
     }
 
-    // 5. 空盘（0 颗）盘中鲜果轻柔呼吸，吸引视线识别目标；有入盘弹跳时优先走挤压回弹
-    if (this.bounceElapsed >= 0) {
+    // 5. 目标预呼应放大闪亮 / 满盘轻晃喜悦 / 入盘挤压回弹 / 空盘柔和呼吸
+    if (this.completeWobbleElapsed >= 0) {
+      this.completeWobbleElapsed += dtSec;
+      const dur = 0.42;
+      const p = Math.min(1, this.completeWobbleElapsed / dur);
+      const env = Math.sin(p * Math.PI);
+      this.plateBody.rotation = Math.sin(p * Math.PI * 3.5) * 0.11 * env;
+      const sc = 1 + env * 0.12;
+      this.plateBody.scale.set(sc, sc);
+      this.fruitsLayer.scale.set(1 + env * 0.14);
+      if (p >= 1) {
+        this.plateBody.rotation = 0;
+        this.plateBody.scale.set(1, 1);
+        this.fruitsLayer.scale.set(1);
+        this.completeWobbleElapsed = -1;
+      }
+    } else if (this.bounceElapsed >= 0) {
       this.bounceElapsed += dtSec;
       const dur = 0.30;
       const p = Math.min(1, this.bounceElapsed / dur);
@@ -490,9 +516,23 @@ export class DailyOrderPlateView {
       const sx = 1 + osc * 0.14;
       const sy = 1 / Math.max(0.84, sx);
       this.plateBody.scale.set(sx, sy);
+      this.fruitsLayer.scale.set(1 + Math.sin(p * Math.PI) * 0.18 * (1 - p * 0.35));
       if (p >= 1) {
         this.plateBody.scale.set(1, 1);
+        this.fruitsLayer.scale.set(1);
         this.bounceElapsed = -1;
+      }
+    } else if (this.anticipateElapsed >= 0) {
+      this.anticipateElapsed += dtSec;
+      const dur = 0.28;
+      const p = Math.min(1, this.anticipateElapsed / dur);
+      const pop = 1 + Math.sin(p * Math.PI) * 0.24;
+      this.fruitsLayer.scale.set(pop);
+      this.plateBody.scale.set(1 + Math.sin(p * Math.PI) * 0.05);
+      if (p >= 1) {
+        this.fruitsLayer.scale.set(1);
+        this.plateBody.scale.set(1, 1);
+        this.anticipateElapsed = -1;
       }
     } else if (this.currentFilled === 0) {
       const idleBreath = 1 + Math.sin(t * 2.5) * 0.025;

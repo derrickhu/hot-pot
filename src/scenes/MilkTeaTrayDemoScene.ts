@@ -22,14 +22,17 @@ import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
 import {
   playElasticSquashPop,
+  playHappyWobble,
+  playPorcelainSheenSweep,
+  playRigidRejectShake,
+  playSettleSinkBounce,
+  playTargetMatchFlash,
   spawnArtCalloutBanner,
   spawnConfettiCelebration,
+  spawnCrispSparkleBurst,
   spawnEmeraldCheckPop,
   spawnFlyingCoinsToTarget,
-  spawnJuiceSplashBurst,
   spawnSparkleTrailGlint,
-  spawnStarburstImpact,
-  spawnWaterRippleFx,
   spawnWoodCrateSmashFx,
 } from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
@@ -364,6 +367,8 @@ export class MilkTeaTrayDemoScene implements Scene {
   private readonly drinkDefs = makeDrinkDefs();
   private readonly drinkMap = new Map<DrinkId, DrinkDef>(this.drinkDefs.map((drink) => [drink.id, drink]));
 
+  private readonly boardCellNodes = new Map<number, PIXI.Container>();
+  private readonly orderCupNodes: PIXI.Container[] = [];
   private activeDrinks: DrinkDef[] = [];
   private board: BoardCell[] = [];
   private pendingTrays: Tray[] = [];
@@ -1358,6 +1363,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       const orderCount = Math.max(1, this.orders.length);
       const step = getOrderCupStep(orderCount);
       const startX = -((orderCount - 1) * step) / 2;
+      this.orderCupNodes.length = 0;
       this.orders.forEach((drinkId, index) => {
         const root = new PIXI.Container();
         root.position.set(startX + index * step, 1);
@@ -1377,6 +1383,7 @@ export class MilkTeaTrayDemoScene implements Scene {
           root.addChild(check);
         }
         this.orderRoot.addChild(root);
+        this.orderCupNodes.push(root);
       });
     }
 
@@ -1482,6 +1489,7 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private renderBoard(): void {
     destroyContainerChildren(this.boardRoot);
+    this.boardCellNodes.clear();
     const boardW = BOARD_COLS * BOARD_CELL_W + (BOARD_COLS - 1) * BOARD_GAP;
     const boardH = BOARD_ROWS * BOARD_CELL_H + (BOARD_ROWS - 1) * BOARD_GAP;
 
@@ -1555,6 +1563,7 @@ export class MilkTeaTrayDemoScene implements Scene {
         }
       }
       this.boardRoot.addChild(cellRoot);
+      this.boardCellNodes.set(cell.index, cellRoot);
     }
     this.renderToolBoardHighlights();
   }
@@ -2476,6 +2485,11 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
     this.checkRoundState();
     this.renderAll();
+    // 落盘真实物体物理微沉 + 弹性回弹（在 renderAll 重建完真实格节点后直接驱动该格，零鬼影打架）
+    const placedNode = this.boardCellNodes.get(cellIndex);
+    if (placedNode && !placedNode.destroyed) {
+      playSettleSinkBounce(placedNode, 5.5, 1.09, 0.91, 0.23);
+    }
     return true;
   }
 
@@ -3288,7 +3302,7 @@ export class MilkTeaTrayDemoScene implements Scene {
         continue;
       }
       this.pendingDeliveries.set(cell.index, { drinkId, orderIndex });
-      this.spawnDeliveryReadyEffect(cell);
+      this.spawnDeliveryReadyEffect(cell, orderIndex);
       Haptics.light();
       this.spawnOrderDeliveryCupFlights(cell, drinkId);
       scheduled += 1;
@@ -3375,27 +3389,42 @@ export class MilkTeaTrayDemoScene implements Scene {
     const bag = this.createOrderBagVisual(ORDER_BAG_W, ORDER_BAG_H);
     bag.position.set(fromX, fromY);
     this.overlayRoot.addChild(bag);
-    let nextTrailAt = 0.08;
-    this.deliveryAnimations.push({
-      node: bag,
-      fromX,
-      fromY,
-      toX: ORDER_BAG_EXIT_X,
-      toY: fromY,
-      elapsed: 0,
-      duration: 0.46,
-      slideOnly: true,
-      onUpdate: (t, x, y) => {
-        if (t >= nextTrailAt) {
-          this.spawnOrderBagTrailSpark(x + 18, y - 10 + Math.sin(t * Math.PI * 5) * 18);
-          nextTrailAt += 0.11;
-        }
-      },
-      onComplete: () => {
+    // 先原地封袋喜悦轻晃 0.24s，再优雅滑出左屏外（避免瞬间飞走缺少打包成就感）
+    playHappyWobble(bag, 0.13, 0.14, 0.24);
+    let waited = 0;
+    const waitTick = (): void => {
+      if (bag.destroyed || !bag.parent) {
+        Game.ticker.remove(waitTick);
         this.orderBagExiting = false;
         onComplete?.();
-      },
-    });
+        return;
+      }
+      waited += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      if (waited < 0.24) return;
+      Game.ticker.remove(waitTick);
+      let nextTrailAt = 0.12;
+      this.deliveryAnimations.push({
+        node: bag,
+        fromX,
+        fromY,
+        toX: ORDER_BAG_EXIT_X,
+        toY: fromY,
+        elapsed: 0,
+        duration: 0.42,
+        slideOnly: true,
+        onUpdate: (t, x, y) => {
+          if (t >= nextTrailAt) {
+            this.spawnOrderBagTrailSpark(x + 18, y - 10 + Math.sin(t * Math.PI * 5) * 18);
+            nextTrailAt += 0.13;
+          }
+        },
+        onComplete: () => {
+          this.orderBagExiting = false;
+          onComplete?.();
+        },
+      });
+    };
+    Game.ticker.add(waitTick);
   }
 
   private clearRoundStartBannerTicker(): void {
@@ -3518,6 +3547,21 @@ export class MilkTeaTrayDemoScene implements Scene {
       onComplete: () => {
         this.orderBagEntering = false;
         this.renderOrders();
+        // 新外带袋就位后，新一批顾客订单杯依次俏皮弹现，明确提示新单！
+        this.orderCupNodes.forEach((cupNode, idx) => {
+          let delay = idx * 0.065;
+          const popTick = (): void => {
+            if (cupNode.destroyed) {
+              Game.ticker.remove(popTick);
+              return;
+            }
+            delay -= Math.min(0.05, Game.ticker.deltaMS / 1000);
+            if (delay > 0) return;
+            Game.ticker.remove(popTick);
+            playElasticSquashPop(cupNode, 1.18, 0.86, 0.24);
+          };
+          Game.ticker.add(popTick);
+        });
         onComplete?.();
       },
     });
@@ -4025,8 +4069,12 @@ export class MilkTeaTrayDemoScene implements Scene {
           this.compactDrinkInTray(targetCell.tray, drinkId);
         }
         this.spawnLandingSpark(to.x, to.y);
-        this.spawnTraySettleEffect(targetCell);
+        AudioManager.playPlateClinkSound();
         this.renderBoard();
+        const dstNode = this.boardCellNodes.get(targetCell.index);
+        if (dstNode && !dstNode.destroyed) {
+          playSettleSinkBounce(dstNode, 2.8, 1.05, 0.96, 0.17);
+        }
       },
     });
   }
@@ -4247,17 +4295,16 @@ export class MilkTeaTrayDemoScene implements Scene {
   private spawnEmptyTrayVanishEffect(cell: BoardCell): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.vanishingEmptyTrayCells.add(cell.index);
-    this.spawnPulseRing(x, y, 0.32, 1.15, 0.55);
     const ghost = this.createTrayVisual({ id: -1, drinks: [] }, BOARD_TRAY_W, BOARD_TRAY_H, false);
     ghost.position.set(x, y - 6);
     this.overlayRoot.addChild(ghost);
     this.pulseEffects.push({
       node: ghost,
       elapsed: 0,
-      duration: 0.34,
+      duration: 0.3,
       baseScale: this.boardScale,
-      maxScale: 0.46 * this.boardScale,
-      alphaStart: 0.96,
+      maxScale: 0.42 * this.boardScale,
+      alphaStart: 0.94,
       onComplete: () => {
         this.vanishingEmptyTrayCells.delete(cell.index);
         this.renderTools();
@@ -4273,7 +4320,6 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
     const { x, y } = this.getBoardCellWorldPos(cell.index);
     this.vanishingEmptyTrayCells.add(cell.index);
-    this.spawnPulseRing(x, y, 0.32, 1.18, 0.72);
     const ghost = this.createTrayVisual(cell.tray, BOARD_TRAY_W, BOARD_TRAY_H, false);
     ghost.position.set(x, y);
     this.overlayRoot.addChild(ghost);
@@ -4282,7 +4328,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       elapsed: 0,
       duration: 0.28,
       baseScale: this.boardScale,
-      maxScale: 0.58 * this.boardScale,
+      maxScale: 0.56 * this.boardScale,
       alphaStart: 0.96,
       onComplete: () => {
         this.vanishingEmptyTrayCells.delete(cell.index);
@@ -4295,112 +4341,88 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private spawnCellUnlockEffect(cell: BoardCell): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    spawnStarburstImpact(this.overlayRoot, x, y, 132 * this.boardScale, 0xffe882);
-    spawnConfettiCelebration(this.overlayRoot, x, y - 6, 146 * this.boardScale);
+    spawnCrispSparkleBurst(this.overlayRoot, x, y, 0xffe882, 5, Math.round(48 * this.boardScale));
+    spawnConfettiCelebration(this.overlayRoot, x, y - 6, 138 * this.boardScale);
   }
 
   private spawnMergeLaunchSpark(x: number, y: number): void {
-    spawnSparkleTrailGlint(this.overlayRoot, x, y - 8, 0xfff0a0, 34);
+    spawnSparkleTrailGlint(this.overlayRoot, x, y - 8, 0xfff4c0, 22);
   }
 
+  /** 木托盘干爽落吧台：无水波纹，仅给轻巧木光微闪（主戏由真实 boardCellNodes 承重微沉回弹完成） */
   private spawnPlaceEffect(cell: BoardCell): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    spawnWaterRippleFx(this.overlayRoot, x, y + 6, 118 * this.boardScale, 0xfff4d6);
-    spawnSparkleTrailGlint(this.overlayRoot, x, y - 8, 0xffe88c, 46);
-    const trayBurst = this.createTrayVisual(cell.tray!, BOARD_TRAY_W, BOARD_TRAY_H, false);
-    trayBurst.position.set(x, y);
-    trayBurst.scale.set(0.92 * this.boardScale);
-    trayBurst.alpha = 0.88;
-    this.overlayRoot.addChild(trayBurst);
-    playElasticSquashPop(trayBurst, 1.14, 0.88, 0.22);
-    this.pulseEffects.push({
-      node: trayBurst,
-      elapsed: 0,
-      duration: 0.24,
-      baseScale: 0.92 * this.boardScale,
-      maxScale: 1.04 * this.boardScale,
-      alphaStart: 0.88,
-    });
+    spawnCrispSparkleBurst(this.overlayRoot, x, y + 4, 0xfff2c2, 3, Math.round(32 * this.boardScale));
   }
 
   private spawnTraySettleEffect(cell: BoardCell): void {
-    if (!cell.tray) {
-      return;
+    const dstNode = this.boardCellNodes.get(cell.index);
+    if (dstNode && !dstNode.destroyed) {
+      playSettleSinkBounce(dstNode, 2.5, 1.04, 0.96, 0.16);
     }
-    const { x, y } = this.getBoardCellWorldPos(cell.index);
-    const ghost = this.createTrayVisual(cell.tray, BOARD_TRAY_W, BOARD_TRAY_H, false);
-    ghost.position.set(x, y);
-    ghost.alpha = 0.42;
-    this.overlayRoot.addChild(ghost);
-    this.pulseEffects.push({
-      node: ghost,
-      elapsed: 0,
-      duration: 0.18,
-      baseScale: 1.02 * this.boardScale,
-      maxScale: 0.96 * this.boardScale,
-      alphaStart: 0.42,
-    });
   }
 
-  private spawnDeliveryReadyEffect(cell: BoardCell): void {
+  /**
+   * 同色 6 杯满盘就绪：
+   * 彻底告别爆果汁与橘黄爆炸！改为：托盘划过洁净暖金扫光 + 上方匹配的顾客订单杯立刻放大闪亮呼应！
+   */
+  private spawnDeliveryReadyEffect(cell: BoardCell, orderIndex = -1): void {
     const { x, y } = this.getBoardCellWorldPos(cell.index);
-    const firstDrink = cell.tray?.drinks[0];
-    const drinkColor = firstDrink ? (this.drinkMap.get(firstDrink)?.accentColor ?? 0xffe67a) : 0xffe67a;
-    spawnJuiceSplashBurst(this.overlayRoot, x, y, drinkColor, 118 * this.boardScale);
-    spawnStarburstImpact(this.overlayRoot, x, y, 136 * this.boardScale, 0xffe878);
+    playPorcelainSheenSweep(this.overlayRoot, Math.round(146 * this.boardScale), x, y, 0xfff5c0, 0.36);
+    spawnCrispSparkleBurst(this.overlayRoot, x, y, 0xffe985, 4, Math.round(44 * this.boardScale));
+    if (orderIndex >= 0) {
+      const orderCup = this.orderCupNodes[orderIndex];
+      const orderPos = this.getOrderCupWorldPos(orderIndex);
+      if (orderCup && !orderCup.destroyed) {
+        playTargetMatchFlash(orderCup, this.overlayRoot, orderPos.x, orderPos.y, 0xfff3b0);
+      }
+    }
   }
 
+  /** 无效放盘：干木桌绝不放红水波纹，直接让受阻格实体左右摇头拒绝 */
   private spawnInvalidDropEffect(cellIndex: number): void {
-    const cell = this.board[cellIndex];
-    if (!cell) {
-      return;
+    const blockedNode = this.boardCellNodes.get(cellIndex);
+    if (blockedNode && !blockedNode.destroyed) {
+      playRigidRejectShake(blockedNode, 7, 0.24);
     }
-    const { x, y } = this.getBoardCellWorldPos(cell.index);
-    spawnWaterRippleFx(this.overlayRoot, x, y, 96 * this.boardScale, 0xff8a7a);
   }
 
   private spawnLandingSpark(x: number, y: number): void {
-    spawnStarburstImpact(this.overlayRoot, x, y, 66, 0xfff0a0);
+    spawnCrispSparkleBurst(this.overlayRoot, x, y - 4, 0xfff6c8, 2, 18);
   }
 
   private spawnOrderBagCompleteBurst(x: number, y: number): void {
     AudioManager.playComboPeakSound();
-    spawnStarburstImpact(this.overlayRoot, x, y, 186, 0xffe878);
-    spawnConfettiCelebration(this.overlayRoot, x, y - 12, 224);
+    spawnCrispSparkleBurst(this.overlayRoot, x, y, 0xffe985, 6, 58);
+    spawnConfettiCelebration(this.overlayRoot, x, y - 12, 208);
     spawnArtCalloutBanner(
       this.overlayRoot,
       x,
       Math.max(196, y + 66),
       'calloutPerfectClear',
       {
-        targetWidth: 212,
+        targetWidth: 204,
         withConfetti: false,
         auraColor: 0xffb830,
-        durationSec: 1.02,
+        durationSec: 1.0,
       },
     );
   }
 
   private spawnOrderBagTrailSpark(x: number, y: number): void {
-    spawnSparkleTrailGlint(this.overlayRoot, x, y, 0xfff099, 32);
-  }
-
-  private spawnPulseRing(
-    x: number,
-    y: number,
-    _duration: number,
-    maxScale: number,
-    _alphaStart: number,
-  ): void {
-    spawnWaterRippleFx(this.overlayRoot, x, y, Math.round(76 * maxScale), 0xfff2c8);
+    spawnSparkleTrailGlint(this.overlayRoot, x, y, 0xfff099, 24);
   }
 
   private spawnOrderSlotBurst(orderIndex: number): void {
     const pos = this.getOrderCupWorldPos(orderIndex);
     const x = pos.x;
     const y = pos.y;
-    spawnStarburstImpact(this.overlayRoot, x, y, 108, 0xfff09a);
-    spawnEmeraldCheckPop(this.overlayRoot, x, y, 64);
+    const orderCup = this.orderCupNodes[orderIndex];
+    if (orderCup && !orderCup.destroyed) {
+      playHappyWobble(orderCup, 0.12, 0.16, 0.3);
+    }
+    spawnCrispSparkleBurst(this.overlayRoot, x, y, 0xfff4b0, 4, 34);
+    spawnEmeraldCheckPop(this.overlayRoot, x, y, 58);
   }
 
   private spawnDeliveryTraySubmitAnimation(
@@ -4420,7 +4442,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     node.scale.set(this.boardScale);
     node.position.set(fromX, fromY);
     this.overlayRoot.addChild(node);
-    this.spawnPulseRing(fromX, fromY, 0.45, 1.5, 0.8);
+    playPorcelainSheenSweep(node, Math.round(BOARD_TRAY_W * 0.9), 0, 0, 0xfff6c4, 0.32);
     this.renderBoard();
     this.deliveryAnimations.push({
       node,
@@ -4429,7 +4451,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       toX: orderPos.x,
       toY: orderPos.y,
       elapsed: 0,
-      duration: 0.58,
+      duration: 0.56,
       onComplete: () => {
         AudioManager.playOrderCompleteSound();
         const burstIndex = this.orderCompleted[orderIndex] ? orderIndex : this.findOpenOrderIndex(drinkId);
@@ -4461,7 +4483,8 @@ export class MilkTeaTrayDemoScene implements Scene {
       const t = Math.min(1, anim.elapsed / anim.duration);
       const isDeliveryConfirm = anim.flyKind === 'delivery';
       const eased = isDeliveryConfirm ? 1 - (1 - t) ** 3 : t * t * (3 - 2 * t);
-      const arc = isDeliveryConfirm ? Math.sin(t * Math.PI) * DELIVERY_CONFIRM_ARC : 0;
+      // 互换飞杯也有轻快跃起抛物弧线 + 随飞行方向微倾，像咖啡师端杯轻跳归位
+      const arc = isDeliveryConfirm ? Math.sin(t * Math.PI) * DELIVERY_CONFIRM_ARC : Math.sin(t * Math.PI) * 26;
       const toX = anim.toX;
       const toY = anim.toY;
       anim.node.position.set(
@@ -4473,8 +4496,10 @@ export class MilkTeaTrayDemoScene implements Scene {
         anim.node.scale.set(anim.baseScaleX * pop, anim.baseScaleY * pop);
         anim.node.rotation = Math.sin(t * Math.PI) * 0.12 * (anim.fromX < anim.toX ? 1 : -1);
       } else {
-        anim.node.scale.set(anim.baseScaleX, anim.baseScaleY);
-        anim.node.rotation = 0;
+        const dir = anim.fromX <= anim.toX ? 1 : -1;
+        const hopPop = 1 + 0.09 * Math.sin(t * Math.PI);
+        anim.node.scale.set(anim.baseScaleX * hopPop, anim.baseScaleY * hopPop);
+        anim.node.rotation = Math.sin(t * Math.PI) * 0.13 * dir;
       }
       if (t >= 1) {
         const sourceCellIndex = anim.sourceCellIndex;

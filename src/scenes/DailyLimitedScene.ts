@@ -16,13 +16,14 @@ import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
 import {
+  playElasticSquashPop,
+  playSettleSinkBounce,
   spawnArtCalloutBanner,
   spawnConfettiCelebration,
+  spawnCrispSparkleBurst,
+  spawnEmeraldCheckPop,
   spawnIceShatterFx,
-  spawnJuiceSplashBurst,
   spawnSparkleTrailGlint,
-  spawnStarburstImpact,
-  spawnWaterRippleFx,
 } from '@/utils/JuicyVfxKit';
 import { PersistService } from '@/core/PersistService';
 import type { Scene } from '@/core/SceneManager';
@@ -1620,6 +1621,7 @@ export class DailyLimitedScene implements Scene {
           existing.view.zIndex = band * 100 + card.depthIndex;
           continue;
         }
+        const justRevealed = Boolean(existing && existing.key.startsWith('back|0|') && clickable);
         if (existing && !existing.view.destroyed) {
           existing.view.destroy({ children: true });
         }
@@ -1628,6 +1630,29 @@ export class DailyLimitedScene implements Scene {
         view.zIndex = band * 100 + card.depthIndex;
         this.cardLayer.addChild(view);
         this.mountedStackCardViews.set(card.id, { view, key });
+        // 掀开上层压牌瞬间：下层刚翻亮的新果牌清脆弹醒一次，带出麻将翻牌手感！
+        if (justRevealed) {
+          playElasticSquashPop(
+            view,
+            1.14,
+            0.88,
+            0.22,
+            (fn) => this.addTransientTicker(fn),
+            (fn) => this.removeTransientTicker(fn),
+          );
+          if (isTarget) {
+            spawnCrispSparkleBurst(
+              this.fxLayer,
+              x,
+              y,
+              0xfff2a6,
+              3,
+              26,
+              (fn) => this.addTransientTicker(fn),
+              (fn) => this.removeTransientTicker(fn),
+            );
+          }
+        }
       }
     }
 
@@ -2548,33 +2573,22 @@ export class DailyLimitedScene implements Scene {
     };
   }
 
-  // ==================== 飞行动画与高饱和手绘果汁粒子反馈 ====================
+  // ==================== 飞行动画与清透麻将牌/瓷盘反馈 ====================
 
-  private spawnJuiceBurst(x: number, y: number, color: number, count = 7): void {
+  private spawnTileSparkle(x: number, y: number, color: number, count = 3, spread = 28): void {
     if (!this.container.parent) {
       return;
     }
-    const size = count >= 12 ? 148 : count >= 9 ? 124 : 96;
-    spawnJuiceSplashBurst(
+    spawnCrispSparkleBurst(
       this.fxLayer,
       x,
       y,
       color,
-      size,
+      count,
+      spread,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
-    if (count >= 9) {
-      spawnStarburstImpact(
-        this.fxLayer,
-        x,
-        y,
-        count >= 12 ? 148 : 104,
-        0xffe885,
-        (fn) => this.addTransientTicker(fn),
-        (fn) => this.removeTransientTicker(fn),
-      );
-    }
   }
 
   private flyFruitTo(
@@ -2624,8 +2638,8 @@ export class DailyLimitedScene implements Scene {
           this.fxLayer,
           sprite.position.x,
           sprite.position.y,
-          fruitColor,
-          28,
+          0xfff6cc,
+          20,
           (fn) => this.addTransientTicker(fn),
           (fn) => this.removeTransientTicker(fn),
         );
@@ -2697,7 +2711,10 @@ export class DailyLimitedScene implements Scene {
     AudioManager.playTileTapSound();
     this.cardClicksThisRound += 1;
     const fromPos = this.cardWorldCenter(card);
-    this.spawnJuiceBurst(fromPos.x, fromPos.y, FRUIT_MAP[fruitId].color, isTarget ? 9 : 6);
+    // 立体果牌起飞：绝不爆果汁！仅目标牌轻闪 2 颗清亮星芒，由上方目标瓷盘和下层翻牌提供真实交互细节
+    if (isTarget) {
+      this.spawnTileSparkle(fromPos.x, fromPos.y, 0xfff4b0, 3, 24);
+    }
 
     this.history.push({
       cardId,
@@ -2755,6 +2772,19 @@ export class DailyLimitedScene implements Scene {
         return;
       }
       this.renderBuffer();
+      const landedSlot = this.mountedBufferContents.get(insertIndex)?.view;
+      if (landedSlot && !landedSlot.destroyed) {
+        playSettleSinkBounce(
+          landedSlot,
+          4,
+          1.12,
+          0.89,
+          0.18,
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
+      }
+      AudioManager.playTrayDropSound();
       if (matchIndexes) {
         this.scheduleBufferMatchResolve(matchIndexes);
       } else {
@@ -2809,6 +2839,8 @@ export class DailyLimitedScene implements Scene {
 
     const reachedGoal = this.hasMetAllTargetCounts();
     const targetCenter = this.bowlSlotCenterByIndex(bowlSlotIndex);
+    // 目标果刚从牌堆飞出瞬间：上方对应目标白瓷盘的水果与釉光同步放大闪亮呼应！
+    this.orderPlateViews.get(bowlSlotIndex)?.playTargetAnticipation();
     this.flyFruitTo(fruitId, fromPos, targetCenter, () => {
       if (canCountForGoal) {
         const cur = this.bowlIncomingHidden.get(bowlSlotIndex) ?? 0;
@@ -2825,11 +2857,19 @@ export class DailyLimitedScene implements Scene {
       AudioManager.playPlateClinkSound();
       if (justCompletedPlate && !reachedGoal) {
         AudioManager.playOrderCompleteSound();
+        spawnEmeraldCheckPop(
+          this.fxLayer,
+          targetCenter.x + 36,
+          targetCenter.y - 34,
+          52,
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
         spawnConfettiCelebration(
           this.fxLayer,
           targetCenter.x,
           targetCenter.y - 12,
-          178,
+          172,
           (fn) => this.addTransientTicker(fn),
           (fn) => this.removeTransientTicker(fn),
         );
@@ -2838,19 +2878,15 @@ export class DailyLimitedScene implements Scene {
           targetCenter.x,
           targetCenter.y - 46,
           'calloutPerfectClear',
-          { targetWidth: 196, auraColor: 0xffb830, durationSec: 0.96 },
+          { targetWidth: 192, auraColor: 0xffb830, durationSec: 0.94 },
           (fn) => this.addTransientTicker(fn),
           (fn) => this.removeTransientTicker(fn),
         );
       }
       this.renderOrderPlates();
       this.bounceOrderPlate(bowlSlotIndex, justCompletedPlate);
-      this.spawnJuiceBurst(
-        targetCenter.x,
-        targetCenter.y,
-        FRUIT_MAP[fruitId].color,
-        justCompletedPlate ? 14 : 9,
-      );
+      // 保留白瓷盘本身的高雅瓷釉扫光、金弧与弹性挤压，仅在盘面点缀极纤细微星（零爆汁/爆炸图）
+      this.spawnTileSparkle(targetCenter.x, targetCenter.y, 0xfff4b0, justCompletedPlate ? 5 : 2, justCompletedPlate ? 44 : 24);
       if (canCountForGoal) {
         this.showTargetCollectEncouragement(targetCenter.x, targetCenter.y, comboAtHit);
       }
@@ -2928,17 +2964,6 @@ export class DailyLimitedScene implements Scene {
     const centers = matchIndexes.map((idx) => this.bufferSlotCenter(idx));
     const avgX = centers.reduce((s, c) => s + c.x, 0) / Math.max(1, centers.length);
     const avgY = centers.reduce((s, c) => s + c.y, 0) / Math.max(1, centers.length);
-    const sampleFruit = this.buffer[matchIndexes[0]!] ?? 'orange';
-
-    spawnWaterRippleFx(
-      this.fxLayer,
-      avgX,
-      avgY,
-      118,
-      0xffe885,
-      (fn) => this.addTransientTicker(fn),
-      (fn) => this.removeTransientTicker(fn),
-    );
 
     const items = matchIndexes.map((bufferIndex, i) => {
       const center = centers[i]!;
@@ -2949,11 +2974,15 @@ export class DailyLimitedScene implements Scene {
         holder.addChild(this.createFruitIcon(fruitId, 56));
       }
       fxRoot.addChild(holder);
-      return { holder, startX: center.x, startY: center.y };
+      return {
+        holder,
+        startX: center.x,
+        startY: center.y,
+        tiltDir: center.x < avgX - 2 ? 1 : center.x > avgX + 2 ? -1 : 0,
+      };
     });
 
     AudioManager.playBufferMatchSound(this.bufferClearsThisRound + 1);
-    this.spawnJuiceBurst(avgX, avgY, FRUIT_MAP[sampleFruit].color, 12);
     if (floatingCaption) {
       spawnArtCalloutBanner(
         this.fxLayer,
@@ -2966,7 +2995,9 @@ export class DailyLimitedScene implements Scene {
       );
     }
 
-    const duration = 270;
+    // 麻将式三合碰消：1. 齐齐轻跳微倾蓄力 -> 2. 磁吸啪哒碰合于中心并绽放洁净星芒 -> 3. 利落消散
+    let snapSparked = false;
+    const duration = 300;
     const start = performance.now();
     const tick = () => {
       if (!this.container.parent) {
@@ -2978,17 +3009,31 @@ export class DailyLimitedScene implements Scene {
         return;
       }
       const p = Math.min(1, (performance.now() - start) / duration);
-      const mergeT = Math.min(1, p / 0.48);
-      const easeMerge = 1 - (1 - mergeT) * (1 - mergeT);
-      const fadeT = Math.max(0, (p - 0.42) / 0.58);
-
-      for (const item of items) {
-        item.holder.position.set(
-          item.startX + (avgX - item.startX) * easeMerge * 0.72,
-          item.startY + (avgY - item.startY) * easeMerge * 0.72,
-        );
-        item.holder.scale.set(1 + Math.sin(p * Math.PI) * 0.35);
-        item.holder.alpha = 1 - fadeT;
+      if (p < 0.28) {
+        const liftT = p / 0.28;
+        const hop = Math.sin(liftT * Math.PI * 0.5) * 14;
+        for (const item of items) {
+          item.holder.position.set(item.startX, item.startY - hop);
+          item.holder.rotation = item.tiltDir * 0.12 * liftT;
+          item.holder.scale.set(1 + 0.12 * liftT);
+        }
+      } else {
+        const mergeT = Math.min(1, (p - 0.28) / 0.34);
+        const easeMerge = 1 - (1 - mergeT) * (1 - mergeT);
+        const fadeT = Math.max(0, (p - 0.56) / 0.44);
+        if (!snapSparked && mergeT >= 0.72) {
+          snapSparked = true;
+          this.spawnTileSparkle(avgX, avgY - 6, 0xffe985, 5, 42);
+        }
+        for (const item of items) {
+          item.holder.position.set(
+            item.startX + (avgX - item.startX) * easeMerge * 0.88,
+            item.startY - 14 * (1 - easeMerge) + (avgY - item.startY) * easeMerge * 0.5,
+          );
+          item.holder.rotation = item.tiltDir * 0.12 * (1 - easeMerge);
+          item.holder.scale.set(1.12 + Math.sin(mergeT * Math.PI) * 0.24 - fadeT * 0.45);
+          item.holder.alpha = 1 - fadeT;
+        }
       }
 
       if (p >= 1) {
@@ -3023,11 +3068,11 @@ export class DailyLimitedScene implements Scene {
       return;
     }
     this.frozenCardsActive = false;
-    let thawedCount = 0;
+    let thawedIds: string[] = [];
     for (const card of this.cards) {
       if (card.frozen) {
         card.frozen = false;
-        thawedCount += 1;
+        thawedIds.push(card.id);
         const pos = this.cardWorldCenter(card);
         spawnIceShatterFx(
           this.fxLayer,
@@ -3039,7 +3084,7 @@ export class DailyLimitedScene implements Scene {
         );
       }
     }
-    if (thawedCount > 0) {
+    if (thawedIds.length > 0) {
       AudioManager.playIceCrackSound();
       spawnArtCalloutBanner(
         this.fxLayer,
@@ -3051,6 +3096,19 @@ export class DailyLimitedScene implements Scene {
         (fn) => this.removeTransientTicker(fn),
       );
       this.renderLiftCards();
+      for (const id of thawedIds) {
+        const v = this.mountedLiftCardViews.get(id)?.view;
+        if (v && !v.destroyed) {
+          playElasticSquashPop(
+            v,
+            1.18,
+            0.85,
+            0.26,
+            (fn) => this.addTransientTicker(fn),
+            (fn) => this.removeTransientTicker(fn),
+          );
+        }
+      }
     }
   }
 

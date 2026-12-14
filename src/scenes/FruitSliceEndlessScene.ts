@@ -23,13 +23,14 @@ import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
 import {
   playElasticSquashPop,
+  playHappyWobble,
+  playSettleSinkBounce,
   spawnArtCalloutBanner,
   spawnConfettiCelebration,
+  spawnCrispSparkleBurst,
   spawnFlyingCoinsToTarget,
   spawnIceShatterFx,
-  spawnJuiceSplashBurst,
-  spawnStarburstImpact,
-  spawnWaterRippleFx,
+  spawnWoodCrateSmashFx,
 } from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
@@ -1977,7 +1978,37 @@ export class FruitSliceEndlessScene implements Scene {
     }
 
     Haptics.light();
-    AudioManager.playScoopSound();
+    AudioManager.playTileTapSound();
+    playElasticSquashPop(
+      node,
+      1.18,
+      0.85,
+      0.16,
+      (fn) => this.addTransientTicker(fn),
+      (fn) => this.removeTransientTicker(fn),
+    );
+    // 双向配对预告：若点中的水果正匹配管顶水果，管顶那颗鲜果立即欢快轻晃+闪亮呼应「马上双刀连切！」
+    const pipeTop = this.pipeStack.length > 0 ? this.pipeStack[this.pipeStack.length - 1] : null;
+    if (pipeTop && pipeTop.fruitId === node.fruitId && !pipeTop.node.destroyed) {
+      playHappyWobble(
+        pipeTop.node,
+        0.11,
+        0.13,
+        0.28,
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
+      spawnCrispSparkleBurst(
+        this.effectLayer,
+        pipeTop.node.x,
+        pipeTop.node.y - pipeTop.node.radius * 0.45,
+        0xfff4b0,
+        3,
+        24,
+        (fn) => this.addTransientTicker(fn),
+        (fn) => this.removeTransientTicker(fn),
+      );
+    }
     const wasSettled = node.state === 'settled';
     const originX = node.x;
     const originY = node.y;
@@ -2197,24 +2228,30 @@ export class FruitSliceEndlessScene implements Scene {
     node.__pipeSlot = slot;
     node.zIndex = 10000 + stackIndex;
     this.pipeStack.push({ node, fruitId, specialKind: node.specialKind });
-    playElasticSquashPop(
+    // 干爽玻璃管真实落墩重力感：当前水果承重压扁回弹 + 下方紧贴的那颗水果同步受压微颤（零水波纹！）
+    playSettleSinkBounce(
       node,
-      1.12,
-      0.89,
-      0.18,
+      5,
+      1.15,
+      0.85,
+      0.2,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
-    spawnWaterRippleFx(
-      this.effectLayer,
-      slot.x,
-      slot.y + 8,
-      74,
-      0xfff4d6,
-      (fn) => this.addTransientTicker(fn),
-      (fn) => this.removeTransientTicker(fn),
-    );
-    AudioManager.playPlateClinkSound();
+    if (stackIndex > 0) {
+      const below = this.pipeStack[stackIndex - 1]?.node;
+      if (below && !below.destroyed) {
+        playElasticSquashPop(
+          below,
+          1.09,
+          0.91,
+          0.18,
+          (fn) => this.addTransientTicker(fn),
+          (fn) => this.removeTransientTicker(fn),
+        );
+      }
+    }
+    AudioManager.playTrayDropSound();
     this.updateHud();
 
     if (this.pipeStack.length >= FRUIT_SLICE_PHYSICS.pipeCapacity) {
@@ -2233,12 +2270,13 @@ export class FruitSliceEndlessScene implements Scene {
     const grant = grantFruitSliceInRoundGoldCoins(want);
     if (grant <= 0) return;
     this.goldCoinsEarnedThisRound += grant;
-    spawnStarburstImpact(
+    spawnCrispSparkleBurst(
       this.effectLayer,
       x,
       y,
-      142,
       0xffe46b,
+      5,
+      46,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
@@ -2259,21 +2297,25 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private triggerBombFruitBlast(x: number, y: number): void {
-    spawnJuiceSplashBurst(
+    // 炸弹果复用果切专属手绘高质感橘金刀气波 + 清透星芒，不叠加脏边泥浆贴图
+    spawnPainterlySliceVfx(
       this.effectLayer,
+      this.vfxFrames,
       x,
       y,
       0xff6b35,
-      188,
+      6,
+      true,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
-    spawnStarburstImpact(
+    spawnCrispSparkleBurst(
       this.effectLayer,
       x,
       y,
-      172,
-      0xffb84d,
+      0xffc45c,
+      6,
+      64,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
@@ -3069,31 +3111,13 @@ export class FruitSliceEndlessScene implements Scene {
       this.animateEffect(sp, Math.cos(angle) * speed, Math.sin(angle) * speed - 48, 0.72 + Math.random() * 0.2, 0.19);
     }
 
-    // 亮底双 Pass 手绘果汁大泼溅 + 八芒金星爆发（替代程序 drawEllipse 椭圆点）
-    spawnJuiceSplashBurst(
-      this.effectLayer,
-      x,
-      y,
-      bladePalette ? bladePalette.primaryColor : fruitColor,
-      isMegaFever ? 196 : 138,
-      (fn) => this.addTransientTicker(fn),
-      (fn) => this.removeTransientTicker(fn),
-    );
-    spawnStarburstImpact(
-      this.effectLayer,
-      x,
-      y,
-      isMegaFever ? 176 : 112,
-      bladePalette ? bladePalette.sparkColor : 0xffe885,
-      (fn) => this.addTransientTicker(fn),
-      (fn) => this.removeTransientTicker(fn),
-    );
+    // 保留果切专属的「真·对半切开 + 手绘弯月刀气 + 切碎小果粒」洁净层次，绝不叠脏边泥浆/爆炸图
     if (isMegaFever || this.combo >= 4) {
       spawnConfettiCelebration(
         this.effectLayer,
         x,
         y - 16,
-        isMegaFever ? 210 : 164,
+        isMegaFever ? 196 : 156,
         (fn) => this.addTransientTicker(fn),
         (fn) => this.removeTransientTicker(fn),
       );
@@ -3125,25 +3149,27 @@ export class FruitSliceEndlessScene implements Scene {
     this.addTransientTicker(tick);
   }
 
+  /** 切果槽木挡板解锁碎裂：手绘木屑飞溅 + 暖金微星（符合木板物理，零水波纹） */
   private spawnShockwave(x: number, y: number, color: number, _startRadius: number, endRadius: number, _duration: number): void {
-    spawnWaterRippleFx(
+    spawnWoodCrateSmashFx(
       this.effectLayer,
       x,
       y,
-      Math.round(endRadius * 1.4),
-      color,
+      Math.round(endRadius * 1.18),
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
-    spawnStarburstImpact(
+    spawnCrispSparkleBurst(
       this.effectLayer,
       x,
       y,
-      Math.round(endRadius * 1.1),
       color,
+      5,
+      52,
       (fn) => this.addTransientTicker(fn),
       (fn) => this.removeTransientTicker(fn),
     );
+    AudioManager.playCrateSmashSound();
   }
 
   private spawnScoreGain(gain: number, x: number, y: number, tagText?: string): void {
