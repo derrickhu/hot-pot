@@ -19,7 +19,6 @@ import {
   playElasticSquashPop,
   playSettleSinkBounce,
   spawnArtCalloutBanner,
-  spawnConfettiCelebration,
   spawnCrispSparkleBurst,
   spawnEmeraldCheckPop,
   spawnIceShatterFx,
@@ -2859,26 +2858,18 @@ export class DailyLimitedScene implements Scene {
         AudioManager.playOrderCompleteSound();
         spawnEmeraldCheckPop(
           this.fxLayer,
-          targetCenter.x + 36,
-          targetCenter.y - 34,
-          52,
-          (fn) => this.addTransientTicker(fn),
-          (fn) => this.removeTransientTicker(fn),
-        );
-        spawnConfettiCelebration(
-          this.fxLayer,
-          targetCenter.x,
-          targetCenter.y - 12,
-          172,
+          targetCenter.x + 38,
+          targetCenter.y - 36,
+          50,
           (fn) => this.addTransientTicker(fn),
           (fn) => this.removeTransientTicker(fn),
         );
         spawnArtCalloutBanner(
           this.fxLayer,
           targetCenter.x,
-          targetCenter.y - 46,
+          targetCenter.y - 48,
           'calloutPerfectClear',
-          { targetWidth: 192, auraColor: 0xffb830, durationSec: 0.94 },
+          { targetWidth: 192, withConfetti: false, auraColor: 0xffb830, durationSec: 0.94 },
           (fn) => this.addTransientTicker(fn),
           (fn) => this.removeTransientTicker(fn),
         );

@@ -93,6 +93,66 @@ export class CoinBar extends PIXI.Container {
     this.iconRoot.addChild(createCoinIcon(COIN_ICON_TARGET / 2));
   }
 
+  /** 返回金币图标中心的世界坐标，方便各场景金币飞入动画精准落点 */
+  getCoinIconGlobalPos(): PIXI.Point {
+    return this.iconRoot.toGlobal(new PIXI.Point(0, 0));
+  }
+
+  /**
+   * 顶部金币栏原地弹出「+N」浮雕加数动画（替代局内冗长文字提醒）：
+   * 紧贴金币条正下方弹现、微幅上浮后平滑淡出，绝不顶撞状态栏或遮挡返回键/关卡标题。
+   */
+  showGainPopup(amount: number): void {
+    if (amount <= 0 || this.destroyed) return;
+    const txt = new PIXI.Text(`+${amount}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 29,
+      fill: [0xfff8b5, 0xffd23f],
+      fontWeight: '900',
+      stroke: 0x5c2408,
+      strokeThickness: 6,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x2b1004,
+      dropShadowAlpha: 0.45,
+      dropShadowBlur: 4,
+      dropShadowDistance: 2,
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    const baseX = COIN_LABEL_OFFSET_X + 34;
+    const startY = 38;
+    txt.position.set(baseX, startY);
+    txt.scale.set(0.5);
+    this.addChild(txt);
+
+    let elapsed = 0;
+    const duration = 0.96;
+    const tick = (): void => {
+      if (txt.destroyed || this.destroyed) {
+        Game.ticker.remove(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      const t = Math.min(1, elapsed / duration);
+      const pop =
+        t < 0.22
+          ? 0.5 + (t / 0.22) * 0.72
+          : t < 0.36
+            ? 1.22 - ((t - 0.22) / 0.14) * 0.22
+            : 1;
+      txt.scale.set(pop);
+      txt.y = startY + (1 - Math.pow(1 - t, 2)) * 14;
+      txt.alpha = t < 0.65 ? 1 : Math.max(0, 1 - (t - 0.65) / 0.35);
+      if (t >= 1) {
+        Game.ticker.remove(tick);
+        txt.parent?.removeChild(txt);
+        txt.destroy();
+      }
+    };
+    Game.ticker.add(tick);
+  }
+
   /** 数字刷新后的反馈：金币图标弹动 + 数字短暂放大高亮。 */
   bump(): void {
     let elapsed = 0;

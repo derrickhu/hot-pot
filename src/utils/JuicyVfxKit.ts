@@ -10,17 +10,15 @@ const CALLOUTS_DIR = 'subpackages/gacha_assets/assets/images/fx_callouts';
 
 /**
  * 场景强绑定手绘特效资源（全部置于常驻 gacha_assets 分包，0 KB 主包增量）：
- * - waterRipple   : 仅限捞水果汤碗破水/搅拌液面涟漪
+ * - waterRipple   : 仅限捞水果汤碗破水/搅拌液面涟漪（纯珍珠白汤沫）
  * - iceShatter    : 仅限真实冰块/冻果/冰霜果/薄冰牌破冰
- * - woodSplinters : 仅限果茶店障碍木箱敲裂/碎裂
- * - confetti      : 仅限满袋/大满单/高连击里程碑庆贺
+ * - woodSplinters : 仅限果茶店障碍木箱与果切木挡板敲裂/碎裂
  * - emeraldCheck  : 仅限订单完成打勾印章
  * - coinFly       : 仅限 3D 赏金金币飞向金币栏
  */
 export const JUICY_VFX_ASSETS = {
   waterRipple: `${JUICE_VFX_DIR}/fx_water_ripple_ring.png`,
   iceShatter: `${JUICE_VFX_DIR}/fx_ice_shatter_burst.png`,
-  confetti: `${JUICE_VFX_DIR}/fx_confetti_cluster.png`,
   woodSplinters: `${JUICE_VFX_DIR}/fx_wood_splinters.png`,
   emeraldCheck: `${JUICE_VFX_DIR}/fx_emerald_check.png`,
   coinFly: `${JUICE_VFX_DIR}/fx_golden_coin_fly.png`,
@@ -779,48 +777,62 @@ export function spawnWoodCrateSmashFx(
   );
 }
 
-/** 手绘绘本彩带欢庆喷射（用于整盘大满单、整袋打包、高连击高潮） */
+/**
+ * 轻盈通透的独立微光星屑庆贺（彻底告别一大坨静态彩带贴纸挡盘糊脸！）：
+ * 仅 6 枚纤细星芒沿外缘优雅散开上扬并自然眨眼淡出，不遮挡中心任何水果或文字。
+ */
 export function spawnConfettiCelebration(
   layer: PIXI.Container,
   x: number,
   y: number,
-  targetSize = 176,
+  targetSize = 156,
   addTicker: VfxTickerRegistrar = defaultAddTicker,
   removeTicker: VfxTickerRegistrar = defaultRemoveTicker,
 ): void {
-  const tex = getJuicyVfxTex('confetti');
-  if (!tex || layer.destroyed) return;
+  if (!layer || layer.destroyed) return;
+  const tex = getCrispSparkleTex();
+  const palette = [0xfff4a8, 0xffd26a, 0xff9ec6, 0x9ef0d6, 0xfffef2, 0xffc078];
+  const radius = Math.max(32, Math.min(82, targetSize * 0.38));
 
-  const sp = new PIXI.Sprite(tex);
-  sp.anchor.set(0.5);
-  sp.position.set(x, y);
-  sp.zIndex = 74;
-  const baseScale = targetSize / Math.max(tex.width, tex.height);
-  const startRot = (Math.random() - 0.5) * 0.35;
-  sp.rotation = startRot;
-  sp.scale.set(baseScale * 0.26);
-  layer.addChild(sp);
+  for (let i = 0; i < 6; i += 1) {
+    const sp = new PIXI.Sprite(tex);
+    sp.anchor.set(0.5);
+    sp.tint = palette[i % palette.length]!;
+    sp.blendMode = PIXI.BLEND_MODES.ADD;
+    sp.zIndex = 72;
+    const angle = -Math.PI * 0.92 + (i / 5) * Math.PI * 0.84 + (Math.random() - 0.5) * 0.16;
+    const startR = radius * 0.42;
+    const endR = radius * (0.95 + Math.random() * 0.35);
+    const maxScale = 0.36 + (i % 3) * 0.12;
+    sp.position.set(x + Math.cos(angle) * startR, y + Math.sin(angle) * startR);
+    sp.scale.set(0.1);
+    layer.addChild(sp);
 
-  runAnim(
-    0.7,
-    (t) => {
-      if (sp.destroyed) return false;
-      const pop = t < 0.26 ? easeOutBack(t / 0.26) : 1 + (t - 0.26) * 0.16;
-      sp.scale.set(baseScale * pop);
-      sp.y = y - Math.sin(Math.min(1, t * 1.4) * Math.PI * 0.5) * 26 + t * t * 32;
-      sp.rotation = startRot + Math.sin(t * Math.PI * 2) * 0.08;
-      sp.alpha = t < 0.58 ? 1 : 1 - (t - 0.58) / 0.42;
-      return true;
-    },
-    () => {
-      if (!sp.destroyed) {
-        sp.parent?.removeChild(sp);
-        sp.destroy();
-      }
-    },
-    addTicker,
-    removeTicker,
-  );
+    const dur = 0.48 + (i % 3) * 0.08;
+    runAnim(
+      dur,
+      (t) => {
+        if (sp.destroyed) return false;
+        const e = easeOutCubic(t);
+        const r = startR + (endR - startR) * e;
+        sp.x = x + Math.cos(angle) * r;
+        sp.y = y + Math.sin(angle) * r - Math.sin(t * Math.PI) * 14;
+        const env = Math.sin(t * Math.PI);
+        sp.scale.set(maxScale * (0.3 + 0.85 * env));
+        sp.rotation = t * 0.9;
+        sp.alpha = env * 0.92;
+        return true;
+      },
+      () => {
+        if (!sp.destroyed) {
+          sp.parent?.removeChild(sp);
+          sp.destroy();
+        }
+      },
+      addTicker,
+      removeTicker,
+    );
+  }
 }
 
 /** 手绘翡翠高光打勾印章弹出（用于订单完成瞬间清爽盖章确认） */

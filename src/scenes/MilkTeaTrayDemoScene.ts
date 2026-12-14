@@ -3751,9 +3751,23 @@ export class MilkTeaTrayDemoScene implements Scene {
             const coins = claimMilkTeaShopDailyShareReward();
             if (coins) {
               canClaim = false;
-              this.coinBar.refresh();
-              this.coinBar.bump();
-              this.showToolToast(`分享成功，金币 +${coins}`);
+              const target = this.overlayRoot.toLocal(this.coinBar.getCoinIconGlobalPos());
+              spawnFlyingCoinsToTarget(
+                this.overlayRoot,
+                Game.logicWidth * 0.5,
+                Game.logicHeight * 0.62,
+                target.x,
+                target.y,
+                Math.min(5, Math.max(3, Math.ceil(coins / 5))),
+                (idx) => {
+                  if (idx === 0) {
+                    AudioManager.playCoinSparkleSound();
+                    this.coinBar.showGainPopup(coins);
+                  }
+                  this.coinBar.refresh();
+                  this.coinBar.bump();
+                },
+              );
               analytics.track('milk_tea_shop_clear_share', {
                 shop_level: this.currentRound.shopLevel,
                 coins,
@@ -4116,32 +4130,21 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (bonusCoins > 0) {
       this.overflowCoinsEarnedThisRound += bonusCoins;
       addCoins(bonusCoins);
-      const coinTargetX = this.coinBar.x + 28;
-      const coinTargetY = this.coinBar.y + 20;
+      const coinTarget = this.overlayRoot.toLocal(this.coinBar.getCoinIconGlobalPos());
       spawnFlyingCoinsToTarget(
         this.overlayRoot,
         fromX,
         fromY,
-        coinTargetX,
-        coinTargetY,
+        coinTarget.x,
+        coinTarget.y,
         Math.min(4, Math.max(2, Math.ceil(bonusCoins / 2))),
         (idx) => {
-          if (idx === 0) AudioManager.playCoinSparkleSound();
+          if (idx === 0) {
+            AudioManager.playCoinSparkleSound();
+            this.coinBar.showGainPopup(bonusCoins);
+          }
           this.coinBar.refresh();
           this.coinBar.bump();
-        },
-      );
-      spawnArtCalloutBanner(
-        this.overlayRoot,
-        fromX,
-        fromY - 40,
-        'calloutSuperNice',
-        {
-          subText: `招牌外带 +${bonusCoins} 金币`,
-          targetWidth: 176,
-          withConfetti: true,
-          auraColor: 0xffc83b,
-          durationSec: 0.9,
         },
       );
     }
@@ -4159,7 +4162,9 @@ export class MilkTeaTrayDemoScene implements Scene {
         this.renderPendingTrays();
       },
     });
-    this.setMessage(`招牌外带成功，额外赚取 +${bonusCoins} 金币！${crateChangeMessage}`);
+    if (crateChangeMessage) {
+      this.setMessage(crateChangeMessage);
+    }
     this.renderBoard();
   }
 

@@ -4404,7 +4404,6 @@ export class BowlScene implements Scene {
     const outEnd = celebrateDur + outDur;
     const inStart = outEnd + gapDur;
     const total = inStart + inDur;
-    const slideDelta = 260;
 
     const easeOutBackSoft = (p: number): number => {
       const c1 = 1.25;
@@ -4440,7 +4439,7 @@ export class BowlScene implements Scene {
         return;
       }
 
-      // Phase 2: 端盘向左顺滑退场
+      // Phase 2: 同列轻抬上菜退场（绝不横滑压盖旁边盘子！）
       if (elapsed <= outEnd) {
         const p = Math.min(1, (elapsed - celebrateDur) / outDur);
         const accel = p * p * (2.2 - 1.2 * p);
@@ -4449,17 +4448,17 @@ export class BowlScene implements Scene {
         }
         for (const item of original) {
           if (item.node.destroyed) continue;
-          item.node.x = item.x - slideDelta * accel;
-          item.node.y = item.y - Math.sin(p * Math.PI) * 10;
-          item.node.rotation = item.rotation - 0.09 * accel;
-          item.node.alpha = item.alpha * Math.max(0, 1 - p * 1.12);
-          const sc = 1 + (1 - p) * 0.04;
+          item.node.x = item.x;
+          item.node.y = item.y - 58 * accel;
+          item.node.rotation = item.rotation - 0.06 * accel;
+          item.node.alpha = item.alpha * Math.max(0, 1 - p * 1.18);
+          const sc = 1.04 - 0.24 * accel;
           item.node.scale.set(item.scaleX * sc, item.scaleY * sc);
         }
         return;
       }
 
-      // 切换新订单数据并把新盘就位于右侧屏外
+      // 切换新订单数据并把新盘就位于本列上方轻入位（全程不越界）
       if (!assigned) {
         assigned = true;
         if (iconLayer && !iconLayer.destroyed) {
@@ -4468,11 +4467,11 @@ export class BowlScene implements Scene {
         onDone();
         for (const item of original) {
           if (item.node.destroyed) continue;
-          item.node.x = item.x + slideDelta;
-          item.node.y = item.y;
-          item.node.rotation = item.rotation + 0.08;
+          item.node.x = item.x;
+          item.node.y = item.y - 26;
+          item.node.rotation = item.rotation + 0.05;
           item.node.alpha = 0;
-          item.node.scale.set(item.scaleX * 0.92, item.scaleY * 0.92);
+          item.node.scale.set(item.scaleX * 0.78, item.scaleY * 0.78);
         }
       }
 
@@ -4480,17 +4479,17 @@ export class BowlScene implements Scene {
         return;
       }
 
-      // Phase 3: 新盘从右侧轻盈入场落位
+      // Phase 3: 新盘本列轻盈落座入场
       const p = Math.min(1, (elapsed - inStart) / inDur);
       const slideT = easeOutBackSoft(p);
-      const fadeT = Math.min(1, p / 0.45);
+      const fadeT = Math.min(1, p / 0.42);
       for (const item of original) {
         if (item.node.destroyed) continue;
-        item.node.x = item.x + slideDelta * (1 - slideT);
-        item.node.y = item.y - Math.sin(p * Math.PI) * 6;
-        item.node.rotation = item.rotation + 0.08 * (1 - this.easeOutCubic(p));
+        item.node.x = item.x;
+        item.node.y = item.y - 26 * (1 - slideT);
+        item.node.rotation = item.rotation + 0.05 * (1 - this.easeOutCubic(p));
         item.node.alpha = item.alpha * fadeT;
-        const pop = 0.92 + 0.08 * this.easeOutCubic(p) + Math.sin(p * Math.PI) * 0.04;
+        const pop = 0.78 + 0.22 * slideT;
         item.node.scale.set(item.scaleX * pop, item.scaleY * pop);
       }
 
@@ -4696,15 +4695,17 @@ export class BowlScene implements Scene {
       if (bonusCoins > 0) {
         addCoins(bonusCoins);
         this.refreshThirdPlateLockDecorLabel();
-        const coinTargetX = this.coinBar.x + 28;
-        const coinTargetY = this.coinBar.y + 20;
-        this.uiVfxLayer.playComboBonusCoins(bannerX, bannerY, coinTargetX, coinTargetY, bonusCoins, (i) => {
-          if (i === 0) AudioManager.playCoinSparkleSound();
+        const coinTarget = this.uiVfxLayer.toLocal(this.coinBar.getCoinIconGlobalPos());
+        this.uiVfxLayer.playComboBonusCoins(cx, cy, coinTarget.x, coinTarget.y, bonusCoins, (i) => {
+          if (i === 0) {
+            AudioManager.playCoinSparkleSound();
+            this.coinBar.showGainPopup(bonusCoins);
+          }
           this.coinBar.refresh();
           this.coinBar.bump();
         });
       }
-      this.uiVfxLayer.playComboBanner(bannerX, bannerY, this.orderComboCount, bonusCoins);
+      this.uiVfxLayer.playComboBanner(bannerX, bannerY, this.orderComboCount);
     }
 
     Haptics.medium();

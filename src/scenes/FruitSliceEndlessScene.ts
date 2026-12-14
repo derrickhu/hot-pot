@@ -843,6 +843,57 @@ export class FruitSliceEndlessScene implements Scene {
     this.addTransientTicker(tick);
   }
 
+  /** 顶部金币处弹出「+N」浮雕数字（与全游戏 CoinBar.showGainPopup 统一视觉语言） */
+  private showTopCoinGainPopup(amount: number): void {
+    if (amount <= 0 || this.topCoinRoot.destroyed) return;
+    const txt = new PIXI.Text(`+${amount}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 28,
+      fill: [0xfff8b5, 0xffd23f],
+      fontWeight: '900',
+      stroke: 0x5c2408,
+      strokeThickness: 6,
+      lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x2b1004,
+      dropShadowAlpha: 0.45,
+      dropShadowBlur: 4,
+      dropShadowDistance: 2,
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    const startY = 34;
+    txt.position.set(44, startY);
+    txt.scale.set(0.5);
+    this.topCoinRoot.addChild(txt);
+
+    let elapsed = 0;
+    const duration = 0.94;
+    const tick = (): void => {
+      if (txt.destroyed || this.topCoinRoot.destroyed) {
+        this.removeTransientTicker(tick);
+        return;
+      }
+      elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
+      const t = Math.min(1, elapsed / duration);
+      const pop =
+        t < 0.22
+          ? 0.5 + (t / 0.22) * 0.72
+          : t < 0.36
+            ? 1.22 - ((t - 0.22) / 0.14) * 0.22
+            : 1;
+      txt.scale.set(pop);
+      txt.y = startY + (1 - Math.pow(1 - t, 2)) * 14;
+      txt.alpha = t < 0.65 ? 1 : Math.max(0, 1 - (t - 0.65) / 0.35);
+      if (t >= 1) {
+        this.removeTransientTicker(tick);
+        txt.parent?.removeChild(txt);
+        txt.destroy();
+      }
+    };
+    this.addTransientTicker(tick);
+  }
+
   /** 底部左右两颗大号亮绿立体胶囊道具钮（直接落在左右石墙草丛上，复刻图二消除/打乱） */
   private buildGreenPillToolButtons(): void {
     const setup = (
@@ -2288,7 +2339,10 @@ export class FruitSliceEndlessScene implements Scene {
       this.layout.coinY,
       Math.min(4, Math.max(2, grant)),
       (idx) => {
-        if (idx === 0) AudioManager.playCoinSparkleSound();
+        if (idx === 0) {
+          AudioManager.playCoinSparkleSound();
+          this.showTopCoinGainPopup(grant);
+        }
         this.bumpTopCoin();
       },
       (fn) => this.addTransientTicker(fn),

@@ -2,7 +2,6 @@ import * as PIXI from 'pixi.js';
 import { Game } from '@/core/Game';
 import {
   spawnArtCalloutBanner,
-  spawnConfettiCelebration,
   spawnCrispSparkleBurst,
   spawnEmeraldCheckPop,
   spawnFlyingCoinsToTarget,
@@ -107,8 +106,8 @@ export class BowlVfxLayer extends PIXI.Container {
     spawnSparkleTrailGlint(this, x, y, 0xfff8dc, 20, this.addTicker, this.removeTicker);
   }
 
-  /** 连续完成订单时的多巴胺手绘艺术字演出 */
-  playComboBanner(x: number, y: number, combo: number, bonusCoins = 0): void {
+  /** 连续完成订单时的多巴胺手绘艺术字演出（金币奖励改由飞入顶栏 + 顶栏 +N 表达，零冗长文字） */
+  playComboBanner(x: number, y: number, combo: number): void {
     const artKey =
       combo >= 5
         ? 'calloutComboGod'
@@ -125,11 +124,10 @@ export class BowlVfxLayer extends PIXI.Container {
       artKey,
       {
         suffixText: `×${combo}!`,
-        subText: bonusCoins > 0 ? `连击赏金 +${bonusCoins} 金币` : undefined,
         targetWidth: combo >= 5 ? 212 : combo >= 3 ? 198 : 182,
-        withConfetti: combo >= 3,
+        withConfetti: false,
         auraColor,
-        durationSec: 1.0,
+        durationSec: 0.96,
       },
       this.addTicker,
       this.removeTicker,
@@ -144,11 +142,10 @@ export class BowlVfxLayer extends PIXI.Container {
     spawnCrispSparkleBurst(this, x, y, 0xfff6c2, 3, 28, this.addTicker, this.removeTicker);
   }
 
-  /** 订单盘 3/3 凑满庆贺：右上角清爽翡翠对勾印章 + 盘沿上方轻盈彩带 + 细密金光微闪（不遮挡盘内水果，无爆炸图） */
+  /** 订单盘 3/3 凑满庆贺：右上角清爽翡翠对勾印章 + 盘沿 4 颗纤细微星（彻底告别一大坨假彩带挡盘！） */
   playOrderCompleteBurst(x: number, y: number): void {
-    spawnEmeraldCheckPop(this, x + 50, y - 42, 50, this.addTicker, this.removeTicker);
-    spawnCrispSparkleBurst(this, x, y - 10, 0xffe985, 5, 58, this.addTicker, this.removeTicker);
-    spawnConfettiCelebration(this, x, y - 42, 134, this.addTicker, this.removeTicker);
+    spawnEmeraldCheckPop(this, x + 52, y - 40, 48, this.addTicker, this.removeTicker);
+    spawnCrispSparkleBurst(this, x, y - 8, 0xffe985, 4, 54, this.addTicker, this.removeTicker);
   }
 
   /** 冻果破冰解冻：手绘冰晶爆裂 + 「破冰爽消!」手绘艺术字 */

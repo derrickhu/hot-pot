@@ -1,6 +1,7 @@
 import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
+import { spawnFlyingCoinsToTarget } from '@/utils/JuicyVfxKit';
 import { PersistService } from '@/core/PersistService';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
@@ -528,11 +529,25 @@ export class CatalogScene implements Scene {
         AudioManager.playBadgeUnlockSound();
         const res = claimNextCatalogMilestone();
         if (res.ok) {
-          this.coinBar.refresh();
-          this.coinBar.bump();
+          const fromPos = this.container.toLocal(btn.toGlobal(new PIXI.Point(0, 0)));
+          const targetPos = this.container.toLocal(this.coinBar.getCoinIconGlobalPos());
           this.renderMilestoneBar();
-          const api = typeof wx !== 'undefined' ? wx : null;
-          api?.showToast?.({ title: `获得收集奖励 +${res.coinsGranted} 金币！`, icon: 'none' });
+          spawnFlyingCoinsToTarget(
+            this.container,
+            fromPos.x,
+            fromPos.y,
+            targetPos.x,
+            targetPos.y,
+            Math.min(5, Math.max(3, Math.ceil(res.coinsGranted / 8))),
+            (idx) => {
+              if (idx === 0) {
+                AudioManager.playCoinSparkleSound();
+                this.coinBar.showGainPopup(res.coinsGranted);
+              }
+              this.coinBar.refresh();
+              this.coinBar.bump();
+            },
+          );
         }
       });
     } else {
