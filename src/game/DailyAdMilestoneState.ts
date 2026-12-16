@@ -57,47 +57,58 @@ export const DAILY_AD_MILESTONE_TIERS: readonly DailyAdMilestoneTierDef[] = [
     id: 'ad_tier_1',
     requiredViews: 1,
     title: '首曝破冰箱',
-    coins: 60,
-    starTokens: 5,
+    coins: 30,
+    starTokens: 3,
     tickets: 0,
-    shortReward: '60币+5果徽',
+    shortReward: '30币+3果徽',
   },
   {
     id: 'ad_tier_3',
     requiredViews: 3,
     title: '元气加码箱',
-    coins: 90,
-    starTokens: 10,
+    coins: 45,
+    starTokens: 5,
     tickets: 0,
-    shortReward: '90币+10果徽',
+    shortReward: '45币+5果徽',
   },
   {
     id: 'ad_tier_6',
     requiredViews: 6,
     title: '破局大礼箱',
-    coins: 120,
-    starTokens: 0,
-    tickets: 1,
-    shortReward: '120币+1券',
+    coins: 60,
+    starTokens: 8,
+    tickets: 0,
+    shortReward: '60币+8果徽',
   },
   {
     id: 'ad_tier_10',
     requiredViews: 10,
     title: '传说满额箱',
-    coins: 180,
-    starTokens: 25,
+    coins: 90,
+    starTokens: 12,
     tickets: 1,
-    shortReward: '180币+25果徽+1券',
+    shortReward: '90币+12果徽+1券',
   },
 ];
 
 export const DAILY_AD_MILESTONE_MAX_VIEWS =
   DAILY_AD_MILESTONE_TIERS[DAILY_AD_MILESTONE_TIERS.length - 1]!.requiredViews;
 
+/** 全游 4 玩法共享的每日「过关/结算双倍领赏」总次数上限（防无上限刷币通胀） */
+export const DAILY_CLEAR_DOUBLE_AD_CAP = 4;
+
+export interface DailyClearDoubleStatus {
+  readonly dateKey: string;
+  readonly used: number;
+  readonly remaining: number;
+  readonly cap: number;
+}
+
 interface DailyAdMilestonePersisted {
   dateKey: string;
   viewsToday: number;
   claimedTierIds: string[];
+  clearDoubleUsedToday?: number;
 }
 
 function formatDateKey(now: Date = new Date()): string {
@@ -121,6 +132,7 @@ function readNormalizedState(now: Date = new Date()): DailyAdMilestonePersisted 
       dateKey: today,
       viewsToday: 0,
       claimedTierIds: [],
+      clearDoubleUsedToday: 0,
     };
   }
   const claimed = Array.isArray(raw.claimedTierIds)
@@ -130,6 +142,7 @@ function readNormalizedState(now: Date = new Date()): DailyAdMilestonePersisted 
     dateKey: today,
     viewsToday: sanitizeCount(raw.viewsToday),
     claimedTierIds: claimed,
+    clearDoubleUsedToday: Math.min(DAILY_CLEAR_DOUBLE_AD_CAP, sanitizeCount(raw.clearDoubleUsedToday)),
   };
 }
 
@@ -279,4 +292,45 @@ export function formatDailyAdMilestoneMicroHint(now: Date = new Date()): string 
       : `观影豪礼 ${s.viewsToday}/${s.nextLockedTier.requiredViews} · 同步累计宝箱`;
   }
   return null;
+}
+
+/** 查询今日全游共享的「过关/结算双倍领赏」剩余次数（4 玩法共享每日 4 次，00:00 重置） */
+export function getDailyClearDoubleStatus(now: Date = new Date()): DailyClearDoubleStatus {
+  const state = readNormalizedState(now);
+  const used = Math.min(DAILY_CLEAR_DOUBLE_AD_CAP, sanitizeCount(state.clearDoubleUsedToday));
+  return {
+    dateKey: state.dateKey,
+    used,
+    remaining: Math.max(0, DAILY_CLEAR_DOUBLE_AD_CAP - used),
+    cap: DAILY_CLEAR_DOUBLE_AD_CAP,
+  };
+}
+
+/** 消耗 1 次今日「过关/结算双倍领赏」额度（超额返回 ok=false） */
+export function consumeDailyClearDoubleUse(
+  now: Date = new Date(),
+): DailyClearDoubleStatus & { readonly ok: boolean } {
+  const state = readNormalizedState(now);
+  const used = Math.min(DAILY_CLEAR_DOUBLE_AD_CAP, sanitizeCount(state.clearDoubleUsedToday));
+  if (used >= DAILY_CLEAR_DOUBLE_AD_CAP) {
+    return {
+      ok: false,
+      dateKey: state.dateKey,
+      used,
+      remaining: 0,
+      cap: DAILY_CLEAR_DOUBLE_AD_CAP,
+    };
+  }
+  const nextUsed = used + 1;
+  writeState({
+    ...state,
+    clearDoubleUsedToday: nextUsed,
+  });
+  return {
+    ok: true,
+    dateKey: state.dateKey,
+    used: nextUsed,
+    remaining: Math.max(0, DAILY_CLEAR_DOUBLE_AD_CAP - nextUsed),
+    cap: DAILY_CLEAR_DOUBLE_AD_CAP,
+  };
 }

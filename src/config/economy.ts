@@ -109,8 +109,8 @@ export type GachaReward =
       rewards: LegacyOrUniversalToolRewardItem[];
     };
 
-export const DAILY_FIRST_FRUIT_SLICE_COINS = 15;
-export const DAILY_FIRST_FRUIT_SLICE_STAR_TOKENS = 3;
+export const DAILY_FIRST_FRUIT_SLICE_COINS = 12;
+export const DAILY_FIRST_FRUIT_SLICE_STAR_TOKENS = 2;
 export const DAILY_FIRST_FRUIT_SLICE_MIN_SCORE = 0;
 export const FRUIT_SLICE_DAILY_COIN_CAP = 80;
 export const GAME_CLUB_DAILY_POST_COINS = 50;
@@ -119,7 +119,7 @@ export const GAME_CLUB_DAILY_POST_COINS = 50;
  * 全游统一货币分层（经 60 天三画像 IAA 仿真验证）：
  * - 金币主循环严格锚定「扭蛋抽碎片/欧皇整件 + 每日轮换碎片店 + 手账补挑 + 果茶拓格」；
  * - 局内急救道具与额外订单盘统一走「万能道具券 / 激励视频」，彻底切断金币绕过广告的变现漏口；
- * - 扭蛋单抽 60 金币 / 十连 540 金币（9 折 + 10 抽硬保底 SSR），搭配碎片合成与每日轮换店实现高频抽卡爽感 + 44–90 天健康长尾。
+ * - 扭蛋单抽 80 金币 / 十连 720 金币（9 折 + 10 抽硬保底 SSR），搭配碎片合成与每日轮换店实现高频抽卡爽感 + 43–64 天健康长尾。
  */
 export const UNIVERSAL_TOOL_COIN_COST = 50;
 export const BOWL_TOOL_COIN_COST = UNIVERSAL_TOOL_COIN_COST;
@@ -128,9 +128,9 @@ export const FRUIT_SLICE_TOOL_COIN_COST = UNIVERSAL_TOOL_COIN_COST;
 export const MILK_TEA_TOOL_COIN_COST = UNIVERSAL_TOOL_COIN_COST;
 export const BOWL_THIRD_PLATE_COIN_COST = 60;
 
-export const GACHA_PULL_COST = 60;
-export const GACHA_FIVE_PULL_COST = 285;
-export const GACHA_TEN_PULL_COST = 540;
+export const GACHA_PULL_COST = 80;
+export const GACHA_FIVE_PULL_COST = 380;
+export const GACHA_TEN_PULL_COST = 720;
 export const GACHA_PITY_THRESHOLD = 10;
 
 /**
@@ -182,54 +182,45 @@ export const FRUIT_SLICE_COIN_TIERS: FruitSliceCoinTier[] = [
 ];
 
 /**
- * 扭蛋工坊 v4 奖池（总权重 100 · 「碎片为主 + 6.5% 欧皇整件直出」，经 60 天三画像仿真验证）：
- * - R 翡翠蛋 (56%)：SR碎片×1+4果徽 (24%)、SR碎片×2+2果徽 (14%)、星光果徽×8 (10%)、万能券×1+2果徽 (8%)
- * - SR 星紫蛋 (34%)：SR碎片×3 (16%)、SSR碎片×2 (10%)、欧皇直出整件 SR (4%)、万能券×1+8果徽 (4%)
- * - SSR 传说金蛋 (10%，10抽硬保底 & 十连必中≥1)：SSR碎片×5 (6%)、欧皇直出整件 SSR (2.5%)、星光珍藏盒 30果徽+1券 (1.5%)
+ * 扭蛋工坊 v5 防通胀校准奖池（总权重 100 · 万能券总权重从 13.5% 降至 4.5%，彻底防高频抽卡倒灌券旁路局内广告）：
+ * - R 翡翠蛋 (56%)：SR碎片×1+2果徽 (30%)、SR碎片×2+1果徽 (14%)、星光果徽×5 (12%)
+ * - SR 星紫蛋 (34%)：SR碎片×3 (17%)、SSR碎片×2 (10%)、欧皇直出整件 SR (4%)、万能券×1+4果徽 (3%)
+ * - SSR 传说金蛋 (10%，10抽硬保底 & 十连必中≥1)：SSR碎片×5 (6%)、欧皇直出整件 SSR (2.5%)、星光珍藏盒 20果徽+1券 (1.5%)
  */
 export const GACHA_REWARD_POOL: GachaReward[] = [
   {
     id: 'r_sr_shard_1',
     rarity: 'R',
-    label: '典藏 SR 碎片 ×1 + 4果徽',
-    weight: 24,
+    label: '典藏 SR 碎片 ×1 + 2果徽',
+    weight: 30,
     kind: 'cosmeticShard',
     cosmeticRarity: 'SR',
     shardCount: 1,
-    starTokens: 4,
+    starTokens: 2,
   },
   {
     id: 'r_sr_shard_2',
     rarity: 'R',
-    label: '典藏 SR 碎片 ×2 + 2果徽',
+    label: '典藏 SR 碎片 ×2 + 1果徽',
     weight: 14,
     kind: 'cosmeticShard',
     cosmeticRarity: 'SR',
     shardCount: 2,
-    starTokens: 2,
+    starTokens: 1,
   },
   {
-    id: 'r_tokens_8',
+    id: 'r_tokens_5',
     rarity: 'R',
-    label: '星光果徽 ×8',
-    weight: 10,
+    label: '星光果徽 ×5',
+    weight: 12,
     kind: 'starTokens',
-    count: 8,
-  },
-  {
-    id: 'r_ticket_1',
-    rarity: 'R',
-    label: '万能道具券 ×1 + 2果徽',
-    weight: 8,
-    kind: 'universalTicket',
-    count: 1,
-    starTokens: 2,
+    count: 5,
   },
   {
     id: 'sr_shard_3',
     rarity: 'SR',
     label: '典藏 SR 碎片 ×3',
-    weight: 16,
+    weight: 17,
     kind: 'cosmeticShard',
     cosmeticRarity: 'SR',
     shardCount: 3,
@@ -253,13 +244,13 @@ export const GACHA_REWARD_POOL: GachaReward[] = [
     cosmeticRarity: 'SR',
   },
   {
-    id: 'sr_ticket_1_tokens_8',
+    id: 'sr_ticket_1_tokens_4',
     rarity: 'SR',
-    label: '万能道具券 ×1 + 8果徽',
-    weight: 4,
+    label: '万能道具券 ×1 + 4果徽',
+    weight: 3,
     kind: 'universalTicket',
     count: 1,
-    starTokens: 8,
+    starTokens: 4,
   },
   {
     id: 'ssr_shard_5',
@@ -283,12 +274,12 @@ export const GACHA_REWARD_POOL: GachaReward[] = [
   {
     id: 'ssr_super_bundle',
     rarity: 'SSR',
-    label: '星光珍藏礼盒（30果徽 + 1券）',
+    label: '星光珍藏礼盒（20果徽 + 1券）',
     weight: 1.5,
     isRare: true,
     kind: 'superBundle',
     tickets: 1,
-    starTokens: 30,
+    starTokens: 20,
   },
 ];
 

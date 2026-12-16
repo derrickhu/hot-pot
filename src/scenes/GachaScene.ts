@@ -1417,7 +1417,7 @@ export class GachaScene implements Scene {
     this.playDramaticDropCeremony(res.drops, true);
   }
 
-  /** 金币不足一键看广告领 60 金币（恰好够单抽 1 次 · 每日限 3 次 · 一体化手绘看板） */
+  /** 金币不足一键看广告领 80 金币（恰好够单抽 1 次 · 每日限 2 次 · 一体化手绘看板） */
   private openCoinRefillModal(neededCoins: number): void {
     this.closeModal();
     const status = getGachaDailyAdStatus();
@@ -1522,7 +1522,7 @@ export class GachaScene implements Scene {
         extra: { used_after: status.coinGrantsUsed + 1 },
       });
       if (adRes !== 'completed' && adRes !== 'unavailable') {
-        this.showToast(adRes === 'skipped' ? '看完视频即可立领 60 金币' : '视频暂不可用，请稍后再试');
+        this.showToast(adRes === 'skipped' ? `看完视频即可立领 ${GACHA_AD_COIN_GRANT_AMOUNT} 金币` : '视频暂不可用，请稍后再试');
         return;
       }
       if (adRes === 'unavailable') {

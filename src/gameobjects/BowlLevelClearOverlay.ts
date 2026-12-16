@@ -481,7 +481,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       }
 
       const tagStr = this.tripleClaimed
-        ? '3倍赏金'
+        ? '双倍赏金'
         : masterInfo
           ? '大师赏金'
           : coinReward.isFirstClear
@@ -936,8 +936,8 @@ export class BowlLevelClearOverlay extends PIXI.Container {
         const tripleY = secRowY - (options.adMilestoneHint ? 84 : 70);
         const tripleLabel =
           offer.bonusStarTokens > 0
-            ? `3倍领取 +${offer.totalCoinsDisplay}币 +${offer.bonusStarTokens}果徽`
-            : `3倍领取 +${offer.totalCoinsDisplay}金币`;
+            ? `双倍领取 +${offer.totalCoinsDisplay}币 +${offer.bonusStarTokens}果徽`
+            : `双倍领取 +${offer.totalCoinsDisplay}金币`;
         const tripleBtn = createStorybookCtaPill(
           tripleLabel,
           tripleW,
@@ -982,7 +982,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
         }
       } else {
         const claimedTxt = new PIXI.Text(
-          `✦ 已领取 3 倍赏金（+${offer.totalCoinsDisplay}币${offer.bonusStarTokens > 0 ? ` · +${offer.bonusStarTokens}果徽` : ''}） ✦`,
+          `✦ 已领取双倍赏金（+${offer.totalCoinsDisplay}金币${offer.bonusStarTokens > 0 ? ` · +${offer.bonusStarTokens}果徽` : ''}） ✦`,
           {
             fontFamily: STORYBOOK_FONT_FAMILY,
             fontSize: 17,

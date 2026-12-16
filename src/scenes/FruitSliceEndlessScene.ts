@@ -104,8 +104,11 @@ import {
 import { preloadStorybookModalBoardsV2 } from '@/utils/storybookModalBoards';
 import { TextureCache } from '@/utils/TextureCache';
 import { createFullBleedDim, getStorybookModalV2Tex } from '@/utils/storybookModalBoards';
-import { addStarTokens } from '@/game/CosmeticCollectionState';
-import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
+import {
+  consumeDailyClearDoubleUse,
+  getDailyClearDoubleStatus,
+  recordDailyAdMilestoneView,
+} from '@/game/DailyAdMilestoneState';
 import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
 import {
   FRUIT_SLICE_REWARDED_AD_UNIT_ID,
@@ -2975,10 +2978,14 @@ export class FruitSliceEndlessScene implements Scene {
   private showEndOverlay(isNewBest: boolean): void {
     this.hideEndOverlay();
     const baseCoins = this.lastCoinReward?.totalCoins ?? 0;
-    const bonusStarTokens = 5;
-    if (baseCoins > 0) {
+    const clearDoubleStatus = getDailyClearDoubleStatus();
+    const allowDouble = baseCoins > 0 && clearDoubleStatus.remaining > 0;
+    if (allowDouble) {
       trackAdEntryShow(
-        { scene: 'fruit_slice_clear_double', extra: { score: this.score, base_coins: baseCoins } },
+        {
+          scene: 'fruit_slice_clear_double',
+          extra: { score: this.score, base_coins: baseCoins, cap_remaining: clearDoubleStatus.remaining },
+        },
         FRUIT_SLICE_REWARDED_AD_UNIT_ID,
       );
     }
@@ -2989,13 +2996,17 @@ export class FruitSliceEndlessScene implements Scene {
       maxCombo: this.maxComboThisRound,
       matchCount: this.matchCountThisRound,
       coinsEarned: baseCoins,
-      doubleCoinsOffer: baseCoins > 0
+      doubleCoinsOffer: allowDouble
         ? {
             baseCoins,
             extraCoins: baseCoins,
-            bonusStarTokens,
+            bonusStarTokens: 0,
             onWatchDouble: async () => {
               if (this.reviveAdBusy) return false;
+              if (getDailyClearDoubleStatus().remaining <= 0) {
+                this.spawnCenterBanner('今日双倍领赏次数已用完');
+                return false;
+              }
               this.reviveAdBusy = true;
               try {
                 const res = await showRewardedAd(
@@ -3009,12 +3020,16 @@ export class FruitSliceEndlessScene implements Scene {
                   if (res === 'unavailable') {
                     recordDailyAdMilestoneView();
                   }
+                  const quota = consumeDailyClearDoubleUse();
+                  if (!quota.ok) {
+                    this.spawnCenterBanner('今日双倍领赏次数已用完');
+                    return false;
+                  }
                   addCoins(baseCoins);
-                  addStarTokens(bonusStarTokens);
                   AudioManager.playCoinSparkleSound();
                   this.bumpTopCoin();
                   this.showTopCoinGainPopup(baseCoins);
-                  this.spawnCenterBanner(`双倍赏金！额外 +${baseCoins}币 +${bonusStarTokens}果徽`);
+                  this.spawnCenterBanner(`双倍赏金！额外 +${baseCoins} 金币`);
                   return true;
                 }
                 if (res === 'skipped') {

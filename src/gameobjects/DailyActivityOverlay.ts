@@ -497,14 +497,19 @@ export class DailyActivityOverlay extends PIXI.Container {
 
     // 底部主动决策转化区：主焦全宽金色「双倍领取」 + 下方体面克制「普通领取」
     const ctaY = 262;
+    const todayCheckInDef = summary.checkInDays[summary.currentCycleDay - 1];
+    const todayHasTicket = Boolean(todayCheckInDef?.rewards.some((r) => r.kind === 'universalTicket'));
+    const todayHasTokens = Boolean(todayCheckInDef?.rewards.some((r) => r.kind === 'starTokens'));
     if (summary.canCheckInToday) {
-      const isDay7 = summary.currentCycleDay === 7;
       this.trackAdEntryOnce(`checkin_direct_${summary.currentCycleDay}`, 'daily_checkin_double', {
         day: summary.currentCycleDay,
         mode: 'direct',
       });
+      const directLabel = todayHasTicket
+        ? (todayHasTokens ? '金币果徽翻倍领' : '金币翻倍领好礼')
+        : '双倍领取今日好礼';
       const doubleCta = createStorybookCtaPill(
-        isDay7 ? '双倍领第7天大奖' : '双倍领取今日好礼',
+        directLabel,
         344,
         74,
         'orange',
@@ -527,8 +532,11 @@ export class DailyActivityOverlay extends PIXI.Container {
         day: summary.currentCycleDay,
         mode: 'catchup',
       });
+      const catchupLabel = todayHasTicket
+        ? (todayHasTokens ? '看视频补领金币果徽' : '看视频补领双倍金币')
+        : '看视频补领双倍好礼';
       const catchupCta = createStorybookCtaPill(
-        '看视频补领双倍好礼',
+        catchupLabel,
         344,
         74,
         'orange',

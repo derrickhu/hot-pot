@@ -134,10 +134,10 @@ export const DAILY_QUEST_DEFS: readonly DailyQuestDef[] = [
 ];
 
 export const DAILY_ALL_CLEAR_CHEST_REWARDS: readonly DailyActivityRewardItem[] = [
-  { kind: 'coins', count: 45 },
-  { kind: 'starTokens', count: 8 },
+  { kind: 'coins', count: 30 },
+  { kind: 'starTokens', count: 5 },
 ];
-export const DAILY_ALL_CLEAR_CHEST_LABEL = '+45币 · 8果徽';
+export const DAILY_ALL_CLEAR_CHEST_LABEL = '+30币 · 5果徽';
 
 interface DailyActivityPersisted {
   /** 当前 7 日循环已领取天数（0..7） */
@@ -408,9 +408,9 @@ export function claimTodayCheckIn(now: Date = new Date()): DailyRewardGrantResul
 }
 
 /**
- * 看广告双倍签到：
- * - 若今日尚未签到：一次性发放 2× 当日奖励；
- * - 若今日已普通签到且尚未双倍：补发额外 1× 差额奖励，避免玩家先手点普通签到后错失双倍机会。
+ * 看广告双倍签到（防万能券膨胀：仅翻倍金币与星光果徽，万能道具券保持 1×）：
+ * - 若今日尚未签到：一次性发放当日金币/果徽 2× + 券 1×；
+ * - 若今日已普通签到且尚未双倍：补发当日金币/果徽额外 1× 差额。
  */
 export function claimTodayCheckInDouble(now: Date = new Date()): DailyRewardGrantResult {
   const today = formatDailyDateKey(now);
@@ -418,6 +418,16 @@ export function claimTodayCheckInDouble(now: Date = new Date()): DailyRewardGran
   if (state.lastCheckInDoubleDate === today) {
     return { ok: false, coinsGranted: 0, summaryLabel: '', balance: getCoinBalance() };
   }
+
+  const formatRewardParts = (items: readonly DailyActivityRewardItem[]): string => {
+    const parts: string[] = [];
+    for (const item of items) {
+      if (item.kind === 'coins') parts.push(`${item.count}金币`);
+      else if (item.kind === 'starTokens') parts.push(`${item.count}果徽`);
+      else if (item.kind === 'universalTicket') parts.push(`万能券×${item.count}`);
+    }
+    return parts.join(' + ');
+  };
 
   // 情况 A：今日首次直接看广告双倍签到
   if (state.lastCheckInDate !== today && state.checkInClaimedDays < 7) {
@@ -434,18 +444,18 @@ export function claimTodayCheckInDouble(now: Date = new Date()): DailyRewardGran
 
     const doubledRewards: DailyActivityRewardItem[] = def.rewards.map((item) => ({
       ...item,
-      count: item.count * 2,
+      count: item.kind === 'universalTicket' ? item.count : item.count * 2,
     }));
     const coinsGranted = applyRewardItems(doubledRewards);
     return {
       ok: true,
       coinsGranted,
-      summaryLabel: `第${def.day}天双倍签到成功！（2× ${def.shortRewardLabel}）`,
+      summaryLabel: `第${def.day}天双倍签到成功：${formatRewardParts(doubledRewards)}`,
       balance: getCoinBalance(),
     };
   }
 
-  // 情况 B：今日已普通签到，看广告补领 1× 差额
+  // 情况 B：今日已普通签到，看广告补领金币/果徽 1× 差额
   if (state.lastCheckInDate === today && state.checkInClaimedDays >= 1) {
     const def = SEVEN_DAY_CHECKIN_DEFS[state.checkInClaimedDays - 1];
     if (!def) {
@@ -454,11 +464,12 @@ export function claimTodayCheckInDouble(now: Date = new Date()): DailyRewardGran
     state.lastCheckInDoubleDate = today;
     writeState(state);
 
-    const coinsGranted = applyRewardItems(def.rewards);
+    const extraRewards: DailyActivityRewardItem[] = def.rewards.filter((item) => item.kind !== 'universalTicket');
+    const coinsGranted = applyRewardItems(extraRewards);
     return {
       ok: true,
       coinsGranted,
-      summaryLabel: `双倍好礼补领成功：额外 +${def.shortRewardLabel}`,
+      summaryLabel: `双倍好礼补领成功：额外 +${formatRewardParts(extraRewards)}`,
       balance: getCoinBalance(),
     };
   }

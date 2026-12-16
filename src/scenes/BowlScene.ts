@@ -53,9 +53,10 @@ import {
   resetBowlClearStreak,
   setBowlLevelIndex,
 } from '@/game/BowlProgress';
-import { addStarTokens } from '@/game/CosmeticCollectionState';
 import {
+  consumeDailyClearDoubleUse,
   formatDailyAdMilestoneMicroHint,
+  getDailyClearDoubleStatus,
   recordDailyAdMilestoneView,
 } from '@/game/DailyAdMilestoneState';
 import { addCoins } from '@/game/Wallet';
@@ -4977,13 +4978,16 @@ export class BowlScene implements Scene {
       this.coinBar.bump();
 
       const masterLevelId = BOWL_LEVEL_COUNT + masterRound.masterStage;
-      const masterBonusTokens = 6;
-      const masterExtraCoins = coinReward.totalCoins * 2;
-      trackAdEntryShow({
-        scene: 'bowl_level_clear_triple',
-        levelId: masterLevelId,
-        extra: { is_master: true, base_coins: coinReward.totalCoins },
-      });
+      const masterDoubleStatus = getDailyClearDoubleStatus();
+      const allowMasterDoubleAd = coinReward.totalCoins > 0 && masterDoubleStatus.remaining > 0;
+      const masterExtraCoins = coinReward.totalCoins;
+      if (allowMasterDoubleAd) {
+        trackAdEntryShow({
+          scene: 'bowl_level_clear_double',
+          levelId: masterLevelId,
+          extra: { is_master: true, base_coins: coinReward.totalCoins, cap_remaining: masterDoubleStatus.remaining },
+        });
+      }
       this.levelClearOverlay.show({
         newFruitIds: [],
         newSkinUnlocks: [],
@@ -4998,13 +5002,15 @@ export class BowlScene implements Scene {
           nextAffixName: nextMasterDef.affixName,
           nextAffixDesc: nextMasterDef.affixDesc,
         },
-        tripleRewardOffer: {
-          totalCoinsDisplay: coinReward.totalCoins * 3,
-          bonusStarTokens: masterBonusTokens,
-          onWatchTriple: () =>
-            this.watchClearTripleRewardAd(masterLevelId, masterExtraCoins, masterBonusTokens, true),
-        },
-        adMilestoneHint: formatDailyAdMilestoneMicroHint(),
+        tripleRewardOffer: allowMasterDoubleAd
+          ? {
+              totalCoinsDisplay: coinReward.totalCoins * 2,
+              bonusStarTokens: 0,
+              onWatchTriple: () =>
+                this.watchClearDoubleRewardAd(masterLevelId, masterExtraCoins, true),
+            }
+          : null,
+        adMilestoneHint: allowMasterDoubleAd ? formatDailyAdMilestoneMicroHint() : null,
         isLastLevel: false,
         isAllClear: false,
         onHome: () => {
@@ -5056,16 +5062,17 @@ export class BowlScene implements Scene {
     this.coinBar.bump();
 
     const clearedLevelNum = this.levelDef.levelNumber;
-    const allowTripleClearAd = clearedLevelNum >= 2 && coinReward.totalCoins > 0 && !isLast;
-    const clearBonusTokens = 6;
-    const clearExtraCoins = coinReward.totalCoins * 2;
+    const clearDoubleStatus = getDailyClearDoubleStatus();
+    const allowDoubleClearAd =
+      clearedLevelNum >= 2 && coinReward.totalCoins > 0 && !isLast && clearDoubleStatus.remaining > 0;
+    const clearExtraCoins = coinReward.totalCoins;
 
     const showLevelClear = (): void => {
-      if (allowTripleClearAd) {
+      if (allowDoubleClearAd) {
         trackAdEntryShow({
-          scene: 'bowl_level_clear_triple',
+          scene: 'bowl_level_clear_double',
           levelId: clearedLevelNum,
-          extra: { is_master: false, base_coins: coinReward.totalCoins },
+          extra: { is_master: false, base_coins: coinReward.totalCoins, cap_remaining: clearDoubleStatus.remaining },
         });
       }
       this.levelClearOverlay.show({
@@ -5075,15 +5082,15 @@ export class BowlScene implements Scene {
         passRate: null,
         clearedLevelNumber: clearedLevelNum,
         clearStreak: streak,
-        tripleRewardOffer: allowTripleClearAd
+        tripleRewardOffer: allowDoubleClearAd
           ? {
-              totalCoinsDisplay: coinReward.totalCoins * 3,
-              bonusStarTokens: clearBonusTokens,
+              totalCoinsDisplay: coinReward.totalCoins * 2,
+              bonusStarTokens: 0,
               onWatchTriple: () =>
-                this.watchClearTripleRewardAd(clearedLevelNum, clearExtraCoins, clearBonusTokens, false),
+                this.watchClearDoubleRewardAd(clearedLevelNum, clearExtraCoins, false),
             }
           : null,
-        adMilestoneHint: allowTripleClearAd ? formatDailyAdMilestoneMicroHint() : null,
+        adMilestoneHint: allowDoubleClearAd ? formatDailyAdMilestoneMicroHint() : null,
         isLastLevel: isLast,
         isAllClear: isLast,
         onHome: () => {
@@ -5166,38 +5173,45 @@ export class BowlScene implements Scene {
     });
   }
 
-  private async watchClearTripleRewardAd(
+  private async watchClearDoubleRewardAd(
     levelId: number,
     extraCoins: number,
-    bonusStarTokens: number,
     isMaster: boolean,
   ): Promise<boolean> {
     if (this.rewardedAdBusy) {
       this.toast('广告加载中');
       return false;
     }
+    if (getDailyClearDoubleStatus().remaining <= 0) {
+      this.toast('今日双倍领赏次数已用完');
+      return false;
+    }
     this.rewardedAdBusy = true;
     try {
       const result = await showGameplayRewardedAd({
-        scene: 'bowl_level_clear_triple',
+        scene: 'bowl_level_clear_double',
         levelId,
-        extra: { is_master: isMaster, extra_coins: extraCoins, star_tokens: bonusStarTokens },
+        extra: { is_master: isMaster, extra_coins: extraCoins },
       });
       if (result === 'completed' || result === 'unavailable') {
         if (result === 'unavailable') {
           recordDailyAdMilestoneView();
         }
+        const quota = consumeDailyClearDoubleUse();
+        if (!quota.ok) {
+          this.toast('今日双倍领赏次数已用完');
+          return false;
+        }
         addCoins(extraCoins);
-        if (bonusStarTokens > 0) addStarTokens(bonusStarTokens);
         AudioManager.playCoinSparkleSound();
         this.coinBar.refresh();
         this.coinBar.bump();
         this.coinBar.showGainPopup(extraCoins);
-        this.toast(`3倍赏金到账！额外 +${extraCoins}币 +${bonusStarTokens}果徽`);
+        this.toast(`双倍赏金到账！额外 +${extraCoins} 金币`);
         return true;
       }
       if (result === 'skipped') {
-        this.toast('看完视频即可领 3 倍赏金');
+        this.toast('看完视频即可领双倍赏金');
       } else {
         this.toast('广告暂不可用，请稍后再试');
       }

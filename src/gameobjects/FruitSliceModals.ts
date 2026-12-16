@@ -470,7 +470,9 @@ export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container 
     let claimed = false;
     let busy = false;
     const doubleBtn = createStorybookCtaPill(
-      `双倍领赏 +${totalDoubled}币 +${doubleOffer.bonusStarTokens}果徽`,
+      doubleOffer.bonusStarTokens > 0
+        ? `双倍领赏 +${totalDoubled}币 +${doubleOffer.bonusStarTokens}果徽`
+        : `双倍领赏 +${totalDoubled}金币`,
       Math.min(innerW - 14, 386),
       isCompact ? 58 : 64,
       'orange',
@@ -488,7 +490,9 @@ export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container 
                 coinLabelRef.text = `本局双倍入账 +${totalDoubled} 金币`;
               }
               const doneTxt = new PIXI.Text(
-                `✦ 已领双倍赏金（+${totalDoubled}币 · +${doubleOffer.bonusStarTokens}果徽）✦`,
+                doubleOffer.bonusStarTokens > 0
+                  ? `✦ 已领双倍赏金（+${totalDoubled}币 · +${doubleOffer.bonusStarTokens}果徽）✦`
+                  : `✦ 已领双倍赏金（+${totalDoubled}金币）✦`,
                 {
                   fontFamily: STORYBOOK_FONT_FAMILY,
                   fontSize: 16.5,

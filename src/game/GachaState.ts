@@ -18,9 +18,9 @@ import {
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
 
-export const GACHA_DAILY_FREE_AD_PULL_CAP = 2;
-export const GACHA_DAILY_AD_COIN_GRANT_CAP = 3;
-export const GACHA_AD_COIN_GRANT_AMOUNT = 60;
+export const GACHA_DAILY_FREE_AD_PULL_CAP = 1;
+export const GACHA_DAILY_AD_COIN_GRANT_CAP = 2;
+export const GACHA_AD_COIN_GRANT_AMOUNT = 80;
 
 export interface GachaState {
   totalPulls: number;
@@ -133,7 +133,7 @@ export function getGachaDailyAdStatus(now: Date = new Date()): GachaDailyAdStatu
   };
 }
 
-/** 看广告每日免费单抽（每日限 2 次，与付费抽共享 10 抽 SSR 硬保底！） */
+/** 看广告每日免费单抽（每日限 1 次，与付费抽共享 10 抽 SSR 硬保底！） */
 export function pullGachaOnceByAd(now: Date = new Date()): GachaPullResult {
   const status = getGachaDailyAdStatus(now);
   const current = readGachaState();
@@ -172,7 +172,7 @@ export function pullGachaOnceByAd(now: Date = new Date()): GachaPullResult {
   };
 }
 
-/** 金币不足一键看广告补给 60 金币（恰好够单抽 1 次，每日限 3 次） */
+/** 金币不足一键看广告补给 80 金币（恰好够单抽 1 次，每日限 2 次） */
 export function claimGachaAdCoinGrant(now: Date = new Date()): GachaAdCoinGrantResult {
   const status = getGachaDailyAdStatus(now);
   if (status.coinGrantsRemaining <= 0) {
@@ -240,7 +240,7 @@ export function pullGachaOnce(): GachaPullResult {
   };
 }
 
-/** 十连抽（540 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
+/** 十连抽（720 金币，9 折优惠 + 保底必出 ≥1 颗 SSR 传说金蛋！） */
 export function pullGachaTen(): GachaBatchPullResult {
   const current = readGachaState();
   const spent = spendCoins(GACHA_TEN_PULL_COST);
