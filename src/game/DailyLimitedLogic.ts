@@ -221,11 +221,14 @@ export function generateDailyLimitedDeal(
     }
   }
 
-  // 2. 堆叠区：目标水果（含词条加成）+ 严格 3 倍数干扰水果
+  // 2. 堆叠区：目标水果（校准冗余至 +4 + 词条封顶 +2，将无广告裸通率从 87.9% 精准回调至 55%~65% 策略区间）+ 严格 3 倍数干扰水果
   const stackCards: FruitId[] = [];
-  const extraPerTarget = Math.max(0, Math.ceil(modifier.extraTargetCopies / Math.max(1, level.targets.length)));
+  const extraPerTarget = Math.min(
+    2,
+    Math.max(0, Math.ceil(modifier.extraTargetCopies / Math.max(1, level.targets.length))),
+  );
   for (const target of level.targets) {
-    const effectiveCopies = Math.max(target.cardCopies, target.requiredCount + 6) + extraPerTarget;
+    const effectiveCopies = Math.max(target.cardCopies, target.requiredCount + 4) + extraPerTarget;
     for (let i = 0; i < effectiveCopies; i += 1) {
       stackCards.push(target.fruitId);
     }

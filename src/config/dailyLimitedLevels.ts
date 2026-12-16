@@ -1,7 +1,7 @@
 import type { FruitId } from '@/config/fruits';
 
-export const DAILY_LIMITED_MAX_FRUIT_TYPES = 15;
-export const DAILY_LIMITED_MIN_STACK_CARDS = 138;
+export const DAILY_LIMITED_MAX_FRUIT_TYPES = 16;
+export const DAILY_LIMITED_MIN_STACK_CARDS = 144;
 
 /** 每日限定每局每种道具（洗牌 / 撤销 / 抬起）各自可用次数上限 */
 export const DAILY_LIMITED_TOOL_USES_PER_ROUND = 3;

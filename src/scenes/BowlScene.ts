@@ -2,6 +2,7 @@ import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Haptics } from '@/core/Haptics';
+import { PersistService } from '@/core/PersistService';
 import {
   playElasticSquashPop,
   playPorcelainSheenSweep,
@@ -98,7 +99,11 @@ import {
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
-import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import {
+  createSoftWarmAuraSprite,
+  createStorybookCloseButton,
+  STORYBOOK_FONT_FAMILY,
+} from '@/utils/storybookUiKit';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import { PublishHub } from '@/core/PublishHub';
 import { createBadgeShareCard } from '@/utils/badgeShareCard';
@@ -784,6 +789,10 @@ export class BowlScene implements Scene {
   /** 底栏三钮说明弹层（剪贴板式面板雪碧图） */
   private readonly toolHelpOverlay = new PIXI.Container();
   private unlockPlateConfirmOverlay: PIXI.Container | null = null;
+  /** L4+ 暂存槽达 4/5 危急态时的零暗幕快捷解锁决策浮条（8s 自动淡出，每日最多 1 次） */
+  private quickUnlockBarRoot: PIXI.Container | null = null;
+  private quickUnlockBarRemainSec = 0;
+  private quickUnlockBarShownThisRound = false;
   private readonly toolHelpPanelRoot = new PIXI.Container();
   private readonly toolHelpSprite = new PIXI.Sprite();
   private readonly toolHelpCloseBtn = new PIXI.Container();
@@ -902,6 +911,7 @@ export class BowlScene implements Scene {
   private navigateToHome(): void {
     if (this.returningHome) return;
     this.hideUnlockPlateConfirmOverlay();
+    this.hideQuickUnlockBar();
     this.returningHome = true;
     const leavingLevel = this.levelDef?.levelNumber ?? 1;
     void SceneManager.prepare('home')
@@ -1076,6 +1086,7 @@ export class BowlScene implements Scene {
 
     this.advanceFrozenBufferTimers(dt);
     this.updateBufferPanicFrame(dt);
+    this.updateQuickUnlockBar(dt);
     this.updateIdleOrderHint(dt);
 
     if (this.tutorialActive) {
@@ -1172,6 +1183,7 @@ export class BowlScene implements Scene {
       }
       AudioManager.playButtonSound();
       this.hideToolHelpPanel();
+      this.hideQuickUnlockBar();
       this.exitBufferPanic();
       this.settingsOverlay.visible = true;
       this.fruitLayer.eventMode = 'none';
@@ -2576,6 +2588,7 @@ export class BowlScene implements Scene {
     if (this.isBowlInteractionBlocked()) {
       return;
     }
+    this.hideQuickUnlockBar();
     const sheet = TextureCache.get('bowl_tool_panels');
     if (!sheet) {
       return;
@@ -2670,6 +2683,7 @@ export class BowlScene implements Scene {
       return;
     }
     this.hideToolHelpPanel();
+    this.hideQuickUnlockBar();
     const levelId = this.activeMasterChallenge
       ? BOWL_LEVEL_COUNT + this.activeMasterChallenge.masterStage
       : this.levelDef?.levelNumber;
@@ -3484,6 +3498,8 @@ export class BowlScene implements Scene {
   private startRound(): void {
     this.hideToolHelpPanel();
     this.hideUnlockPlateConfirmOverlay();
+    this.hideQuickUnlockBar();
+    this.quickUnlockBarShownThisRound = false;
     this.hideLevelPassRateHint();
     this.failSettlementOverlay.hide();
     this.badgeUnlockOverlay.hide();
@@ -4342,6 +4358,7 @@ export class BowlScene implements Scene {
   }
 
   private unlockNextOrderPlateReward(): void {
+    this.hideQuickUnlockBar();
     if (this.unlockNextParallelPlateForRound()) {
       this.refreshThirdPlateLockDecorLabel();
       this.toast('已解锁1路订单盘');
@@ -4926,6 +4943,7 @@ export class BowlScene implements Scene {
     this.hasShownClearForRound = true;
     this.hideToolHelpPanel();
     this.hideUnlockPlateConfirmOverlay();
+    this.hideQuickUnlockBar();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
     const idx = getBowlLevelIndex();
@@ -5192,6 +5210,7 @@ export class BowlScene implements Scene {
   private showLoseOverlay(): void {
     this.hideToolHelpPanel();
     this.hideUnlockPlateConfirmOverlay();
+    this.hideQuickUnlockBar();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
     const failLevelId = this.activeMasterChallenge
@@ -6652,6 +6671,173 @@ export class BowlScene implements Scene {
       this.enterBufferPanic();
     } else if (!isFull && this.bufferPanicActive) {
       this.exitBufferPanic();
+    }
+
+    // L4+ 首次暂存槽达到 4/5 危急态且仍有未解锁订单盘时，弹出零暗幕精简直达浮条（≤12字，8s淡出，1次/日）
+    const isNearFull = occupied >= Math.max(1, this.bufferSize - 1);
+    if (isNearFull) {
+      this.tryShowQuickUnlockFloatingBar();
+    } else if (this.quickUnlockBarRoot) {
+      this.hideQuickUnlockBar();
+    }
+  }
+
+  private getQuickUnlockTodayKey(): string {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  private tryShowQuickUnlockFloatingBar(forceForPreview = false): void {
+    if (this.quickUnlockBarRoot) return;
+    if (!forceForPreview) {
+      if (this.quickUnlockBarShownThisRound || this.tutorialActive || this.isBowlInteractionBlocked()) {
+        return;
+      }
+      if (this.parallelPlateCount >= 4) return;
+      const effectiveLevel = this.activeMasterChallenge ? 99 : (this.levelDef?.levelNumber ?? 1);
+      if (effectiveLevel < 4) return;
+      const today = this.getQuickUnlockTodayKey();
+      if (PersistService.readRaw('hot_pot_bowl_quick_unlock_nudge_date_v1') === today) {
+        return;
+      }
+      PersistService.writeRaw('hot_pot_bowl_quick_unlock_nudge_date_v1', today, { markDirty: false });
+      this.quickUnlockBarShownThisRound = true;
+    }
+
+    const levelId = this.activeMasterChallenge
+      ? BOWL_LEVEL_COUNT + this.activeMasterChallenge.masterStage
+      : this.levelDef?.levelNumber;
+    trackAdEntryShow({
+      scene: 'unlock_plate_quick_bar',
+      levelId,
+    });
+
+    const barW = 476;
+    const barH = 74;
+    const root = new PIXI.Container();
+    root.eventMode = 'static';
+    root.zIndex = 18500;
+    root.on('pointertap', (e: PIXI.FederatedPointerEvent) => e.stopPropagation());
+
+    // 偏右对齐首个锁定订单盘，位于进度条附近，零暗幕、不遮挡暂存槽与大碗主操作区
+    const lockedHolder = this.plateVisualHolders[Math.min(3, this.parallelPlateCount)];
+    const anchorX = lockedHolder ? lockedHolder.holder.x - 36 : Game.logicWidth * 0.56;
+    const cx = Math.max(barW / 2 + 12, Math.min(Game.logicWidth - barW / 2 - 12, Math.round(anchorX)));
+    const cy = Math.round(this.orderProgressRoot.y + 18);
+    root.position.set(cx, cy);
+
+    // 100% 手绘暖奶横带底图（questStrip，零程序椭圆框！）
+    const stripTex = getStorybookModalV2Tex('questStrip');
+    if (stripTex && stripTex.width > 4) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = barW;
+      sp.height = barH;
+      sp.tint = 0xfff3cc;
+      root.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0xfff6dd, 0.98);
+      g.lineStyle(3.5, 0xc97b2b, 1);
+      g.drawRoundedRect(-barW / 2, -barH / 2, barW, barH, 22);
+      g.endFill();
+      root.addChild(g);
+    }
+
+    // 左侧：迷你真实手绘白瓷盘 + +1 标
+    const iconX = -barW / 2 + 38;
+    const plateSheet = TextureCache.get('bowl_plates');
+    if (plateSheet && plateSheet.width > 2) {
+      const halfW = Math.floor(plateSheet.width / 2);
+      const plateTex = new PIXI.Texture(plateSheet.baseTexture, new PIXI.Rectangle(0, 0, halfW, plateSheet.height));
+      const plateSp = new PIXI.Sprite(plateTex);
+      plateSp.anchor.set(0.5);
+      plateSp.scale.set(44 / Math.max(plateTex.width, plateTex.height));
+      plateSp.position.set(iconX, 0);
+      root.addChild(plateSp);
+    }
+    const plusTag = new PIXI.Text('+1', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 16,
+      fill: 0xffe454,
+      fontWeight: '900',
+      stroke: 0x6b2806,
+      strokeThickness: 4,
+      lineJoin: 'round',
+    });
+    plusTag.anchor.set(0.5);
+    plusTag.resolution = 2;
+    plusTag.position.set(iconX + 16, 12);
+    root.addChild(plusTag);
+
+    // 中部：≤12 字精简直觉收益（8 字！）
+    const label = new PIXI.Text('多开1盘 · 瞬间解围', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      fill: 0x5c2b10,
+      fontWeight: '900',
+    });
+    label.anchor.set(0, 0.5);
+    label.resolution = 2;
+    label.position.set(-barW / 2 + 68, -1);
+    root.addChild(label);
+
+    // 右侧：一指直达手绘芒果橙行动钮 [▶ 解锁]
+    const ctaBtn = createStorybookCtaPill(
+      '解锁',
+      116,
+      46,
+      'orange',
+      () => {
+        AudioManager.playButtonSound();
+        this.hideQuickUnlockBar();
+        void this.runRewardedGameplayAction('unlock_next_order_plate', () => {
+          this.unlockNextOrderPlateReward();
+        });
+      },
+      { fontSize: 19, leftIcon: createStorybookVideoIcon(0.68) },
+    );
+    ctaBtn.position.set(barW / 2 - 110, 0);
+    root.addChild(ctaBtn);
+
+    // 清晰体面关闭钮 ×
+    const closeBtn = createStorybookCloseButton(34, () => {
+      AudioManager.playButtonSound();
+      this.hideQuickUnlockBar();
+    });
+    closeBtn.position.set(barW / 2 - 26, 0);
+    root.addChild(closeBtn);
+
+    this.quickUnlockBarRoot = root;
+    this.quickUnlockBarRemainSec = 8.0;
+    this.container.addChild(root);
+  }
+
+  private updateQuickUnlockBar(dt: number): void {
+    if (!this.quickUnlockBarRoot) return;
+    this.quickUnlockBarRemainSec -= dt;
+    if (this.quickUnlockBarRemainSec <= 0) {
+      this.hideQuickUnlockBar();
+      return;
+    }
+    if (this.quickUnlockBarRemainSec < 0.6) {
+      this.quickUnlockBarRoot.alpha = Math.max(0, this.quickUnlockBarRemainSec / 0.6);
+    } else {
+      this.quickUnlockBarRoot.alpha = 1;
+    }
+  }
+
+  private hideQuickUnlockBar(): void {
+    if (!this.quickUnlockBarRoot) return;
+    const bar = this.quickUnlockBarRoot;
+    this.quickUnlockBarRoot = null;
+    this.quickUnlockBarRemainSec = 0;
+    bar.parent?.removeChild(bar);
+    if (!bar.destroyed) {
+      bar.destroy({ children: true });
     }
   }
 

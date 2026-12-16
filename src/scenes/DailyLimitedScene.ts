@@ -1307,6 +1307,14 @@ export class DailyLimitedScene implements Scene {
     this.renderAll();
     this.playRoundEntranceChoreography();
 
+    trackAdEntryShow(
+      {
+        scene: 'daily_limited_unlock_buffer_slot',
+        levelId: this.level.themeId,
+        extra: { day_of_month: this.level.dayOfMonth },
+      },
+      DAILY_LIMITED_REWARDED_AD_UNIT_ID,
+    );
     analytics.track('daily_limited_start', {
       mode: 'daily_limited',
       level_id: this.level.dayOfMonth,

@@ -315,18 +315,18 @@ export function buildReviveModal(opts: ReviveModalOpts): PIXI.Container {
     heroMetric: {
       label: '本局当前得分',
       value: `${opts.score}`,
-      subHint: opts.coinProgressHint || '清槽立刻继续冲刺高分！',
+      subHint: opts.coinProgressHint || '清槽 + 5秒双倍狂热冲刺高分！',
     },
     rescueCard: {
       headerText: '✦ 复活立刻获双倍救场增益 ✦',
       perks: [
         { iconKind: 'clear', title: '清空切果槽', sub: '瞬间腾空全槽位' },
-        { iconKind: 'slice', title: '续接高分', sub: '保留连击与分数' },
+        { iconKind: 'slice', title: '5秒双倍狂热', sub: '切消得分全×2暴涨' },
       ],
     },
     reviveBtn: {
-      label: '免费复活 · 清槽冲分',
-      badgeText: '超值救场',
+      label: '复活 · 5秒双倍冲分',
+      badgeText: '双倍狂热',
       onTap: opts.onRevive,
     },
     secondaryButtons: [{ label: '放弃复活 · 直接结算', onTap: opts.onAbandon }],

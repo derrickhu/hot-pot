@@ -109,7 +109,8 @@ export type GachaReward =
       rewards: LegacyOrUniversalToolRewardItem[];
     };
 
-export const DAILY_FIRST_FRUIT_SLICE_COINS = 8;
+export const DAILY_FIRST_FRUIT_SLICE_COINS = 15;
+export const DAILY_FIRST_FRUIT_SLICE_STAR_TOKENS = 3;
 export const DAILY_FIRST_FRUIT_SLICE_MIN_SCORE = 0;
 export const FRUIT_SLICE_DAILY_COIN_CAP = 80;
 export const GAME_CLUB_DAILY_POST_COINS = 50;

@@ -359,16 +359,16 @@ interface LevelBlueprint {
  * - L11 起普通/进阶/Boss 常驻开放 3 路订单盘，显著提高中后期汤面有效命中率。
  */
 const LEVEL_BLUEPRINTS: readonly LevelBlueprint[] = [
-  // 第 1 章（L1-L5）：上手 → 四盘甜头 → 冰块初见 → 红汤推进 → 冻果初见 Boss
+  // 第 1 章（L1-L5）：上手(L1) → 四盘甜头(L2) → 2盘落差+冰块(L3) → 首个策略卡点+冻果(L4 Hard) → 章节 Boss(L5)
   { name: '第1关 酸奶初醒', paceTag: 'normal', types: 4, copies: 3, lanes: 2, ice: 0, frozen: 0, visible: 12, reveal: 4 },
   { name: '第2关 鲜果开张', paceTag: 'relief', types: 6, copies: 6, lanes: 4, ice: 0, frozen: 0, visible: 36, reveal: 6 },
   { name: '第3关 热带开席', paceTag: 'normal', types: 6, copies: 6, lanes: 2, ice: 2, frozen: 0, visible: 36, reveal: 6 },
-  { name: '第4关 星果长廊', paceTag: 'normal', types: 7, copies: 6, lanes: 2, ice: 2, frozen: 0, visible: 42, reveal: 6 },
-  { name: '第5关 薄冰试饮', paceTag: 'boss', types: 8, copies: 6, lanes: 2, ice: 3, frozen: 1, visible: 48, reveal: 6 },
+  { name: '第4关 星果长廊', paceTag: 'hard', types: 8, copies: 6, lanes: 2, ice: 3, frozen: 1, visible: 44, reveal: 6 },
+  { name: '第5关 薄冰试饮', paceTag: 'boss', types: 9, copies: 6, lanes: 2, ice: 4, frozen: 2, visible: 48, reveal: 6 },
 
-  // 第 2 章（L6-L10）：习惯养成 + 首次难关与 4 盘爽快关交替（表层 ~26 + 水下 ~26-32，满满一碗三层纵深！）
-  { name: '第6关 坚果蜜语', paceTag: 'normal', types: 9, copies: 6, lanes: 2, ice: 3, frozen: 1, visible: 52, reveal: 6 },
-  { name: '第7关 暖盅小宴', paceTag: 'normal', types: 10, copies: 6, lanes: 2, ice: 4, frozen: 2, visible: 54, reveal: 6 },
+  // 第 2 章（L6-L10）：锯齿泄压回血(L6 4盘爽消) → 正常升温(L7) → 难关高峰(L8) → 爽消(L9) → 章节 Boss(L10)
+  { name: '第6关 坚果蜜语', paceTag: 'relief', types: 8, copies: 6, lanes: 4, ice: 1, frozen: 0, visible: 48, reveal: 7 },
+  { name: '第7关 暖盅小宴', paceTag: 'normal', types: 9, copies: 6, lanes: 2, ice: 3, frozen: 1, visible: 52, reveal: 6 },
   { name: '第8关 满席小酌', paceTag: 'hard', types: 11, copies: 6, lanes: 2, ice: 5, frozen: 3, visible: 58, reveal: 6 },
   { name: '第9关 甜脆交锋', paceTag: 'relief', types: 9, copies: 6, lanes: 4, ice: 1, frozen: 0, visible: 54, reveal: 7 },
   { name: '第10关 深汤追单', paceTag: 'boss', types: 11, copies: 6, lanes: 3, ice: 5, frozen: 3, visible: 58, reveal: 6 },

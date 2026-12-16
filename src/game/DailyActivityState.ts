@@ -134,10 +134,10 @@ export const DAILY_QUEST_DEFS: readonly DailyQuestDef[] = [
 ];
 
 export const DAILY_ALL_CLEAR_CHEST_REWARDS: readonly DailyActivityRewardItem[] = [
-  { kind: 'coins', count: 30 },
-  { kind: 'universalTicket', count: 1 },
+  { kind: 'coins', count: 45 },
+  { kind: 'starTokens', count: 8 },
 ];
-export const DAILY_ALL_CLEAR_CHEST_LABEL = '+30币 · 万能券×1';
+export const DAILY_ALL_CLEAR_CHEST_LABEL = '+45币 · 8果徽';
 
 interface DailyActivityPersisted {
   /** 当前 7 日循环已领取天数（0..7） */

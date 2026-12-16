@@ -42,8 +42,8 @@ export interface MilkTeaShopLevelDef {
   readonly roundCoins: number;
 }
 
-/** 单局金币格解锁成本 */
-const UNLOCK_COIN_COST = 8;
+/** 单局金币格解锁成本（提高至 40 币防廉价绕过广告；Lv.1 新手格单独给 20 币） */
+const UNLOCK_COIN_COST = 40;
 
 const crate = (row: number, col: number, seal: MilkTeaShopCrateSeal = 'full'): MilkTeaShopCellBlockerDef => ({
   row,
@@ -93,7 +93,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     pityThreshold: 0.65,
     overflowBonusCoins: 3,
     blockers: [crate(1, 1, 'half')],
-    unlockCells: [coinUnlock(5, 0), adUnlock(5, 3)],
+    unlockCells: [coinUnlock(5, 0, 20), adUnlock(5, 3)],
     roundCoins: 14,
   },
   {
@@ -110,7 +110,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     pityThreshold: 0.74,
     overflowBonusCoins: 3,
     blockers: [crate(0, 0, 'half'), crate(0, 3, 'full'), crate(2, 1, 'half')],
-    unlockCells: [coinUnlock(5, 0), shareUnlock(5, 3), adUnlock(4, 3)],
+    unlockCells: [adUnlock(5, 0), shareUnlock(5, 3), adUnlock(4, 3)],
     roundCoins: 16,
   },
   {
@@ -127,7 +127,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     pityThreshold: 0.76,
     overflowBonusCoins: 3,
     blockers: [crate(1, 1, 'half'), crate(1, 2, 'half'), crate(2, 1, 'full'), crate(3, 2, 'half')],
-    unlockCells: [coinUnlock(5, 0), shareUnlock(4, 3), adUnlock(5, 3)],
+    unlockCells: [adUnlock(5, 0), shareUnlock(4, 3), adUnlock(5, 3)],
     roundCoins: 18,
   },
   {
@@ -167,7 +167,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     pityThreshold: 0.62,
     overflowBonusCoins: 5,
     blockers: [crate(2, 1, 'half'), crate(2, 2, 'half')],
-    unlockCells: [coinUnlock(5, 0), adUnlock(5, 3)],
+    unlockCells: [adUnlock(5, 0), adUnlock(5, 3)],
     roundCoins: 28,
   },
   {
@@ -185,7 +185,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     overflowBonusCoins: 3,
     // 保留中部通道，斜廊造型且 100% 单连通零孤岛
     blockers: [crate(0, 3, 'half'), crate(1, 2, 'full'), crate(3, 1, 'half'), crate(3, 0, 'full')],
-    unlockCells: [coinUnlock(4, 0), shareUnlock(5, 0), adUnlock(5, 3)],
+    unlockCells: [adUnlock(4, 0), shareUnlock(5, 0), adUnlock(5, 3)],
     roundCoins: 24,
   },
   {
@@ -202,7 +202,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     pityThreshold: 0.76,
     overflowBonusCoins: 3,
     blockers: [crate(1, 1, 'full'), crate(1, 2, 'half'), crate(2, 1, 'half'), crate(2, 2, 'full')],
-    unlockCells: [coinUnlock(5, 0), shareUnlock(4, 3), adUnlock(5, 3)],
+    unlockCells: [adUnlock(5, 0), shareUnlock(4, 3), adUnlock(5, 3)],
     roundCoins: 26,
   },
   {
@@ -243,7 +243,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
     pityThreshold: 0.64,
     overflowBonusCoins: 6,
     blockers: [crate(1, 1, 'half'), crate(3, 2, 'half')],
-    unlockCells: [coinUnlock(5, 0), adUnlock(5, 3)],
+    unlockCells: [adUnlock(5, 0), adUnlock(5, 3)],
     roundCoins: 36,
   },
   {
@@ -266,7 +266,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
       crate(2, 2, 'full'),
       crate(3, 2, 'half'),
     ],
-    unlockCells: [coinUnlock(4, 0), coinUnlock(5, 0), shareUnlock(5, 2), adUnlock(5, 3)],
+    unlockCells: [coinUnlock(4, 0), adUnlock(5, 0), shareUnlock(5, 2), adUnlock(5, 3)],
     roundCoins: 32,
   },
   {
@@ -290,7 +290,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
       crate(2, 2, 'full'),
       crate(3, 1, 'half'),
     ],
-    unlockCells: [coinUnlock(5, 0), shareUnlock(5, 1), adUnlock(5, 3)],
+    unlockCells: [adUnlock(5, 0), shareUnlock(5, 1), adUnlock(5, 3)],
     roundCoins: 35,
   },
   {
@@ -315,7 +315,7 @@ export const MILK_TEA_SHOP_LEVELS: readonly MilkTeaShopLevelDef[] = [
       crate(3, 1, 'full'),
       crate(3, 2, 'half'),
     ],
-    unlockCells: [coinUnlock(5, 0), shareUnlock(5, 1), adUnlock(5, 3)],
+    unlockCells: [adUnlock(5, 0), shareUnlock(5, 1), adUnlock(5, 3)],
     roundCoins: 40,
   },
 ];

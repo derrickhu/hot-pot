@@ -833,6 +833,13 @@ export class MilkTeaTrayDemoScene implements Scene {
       this.spawnOrderBagEnterEffect();
       this.tryStartDragTutorial();
     });
+    const adCellCount = levelDef.unlockCells.filter((u) => u.kind === 'ad').length;
+    if (adCellCount > 0) {
+      trackAdEntryShow(
+        { scene: 'milk_tea_cell_unlock_ad', extra: { shop_level: this.currentRound.shopLevel, ad_cells: adCellCount } },
+        MILK_TEA_SHOP_REWARDED_AD_UNIT_ID,
+      );
+    }
     analytics.track('milk_tea_shop_start', {
       shop_level: this.currentRound.shopLevel,
       order_bag_count: this.currentRound.orderBagCount,
@@ -1012,7 +1019,7 @@ export class MilkTeaTrayDemoScene implements Scene {
   private createInitialCellBlocker(levelDef: MilkTeaShopLevelDef, row: number, col: number): CellBlocker | null {
     const unlock = levelDef.unlockCells.find((cell) => cell.row === row && cell.col === col);
     if (unlock?.kind === 'coin') {
-      return { kind: 'coin', cost: unlock.cost ?? 20 };
+      return { kind: 'coin', cost: unlock.cost ?? 40 };
     }
     if (unlock?.kind === 'ad') {
       return { kind: 'ad' };

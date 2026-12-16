@@ -1,11 +1,13 @@
 import {
   DAILY_FIRST_FRUIT_SLICE_COINS,
   DAILY_FIRST_FRUIT_SLICE_MIN_SCORE,
+  DAILY_FIRST_FRUIT_SLICE_STAR_TOKENS,
   FRUIT_SLICE_DAILY_COIN_CAP,
   fruitSliceCoinsForScore,
 } from '@/config/economy';
 import { FRUIT_SLICE_REWARD_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
 import { addCoins, getCoinBalance } from '@/game/Wallet';
 
 export interface FruitSliceCoinRewardState {
@@ -19,6 +21,7 @@ export interface FruitSliceCoinRewardState {
 
 export interface FruitSliceCoinRewardResult {
   firstRunCoins: number;
+  firstRunStarTokens: number;
   scoreCoins: number;
   totalCoins: number;
   firstRunTicketGranted: boolean;
@@ -82,10 +85,10 @@ export function settleFruitSliceCoinReward(
   const earnedToday = state.dailyCoinDate === today ? state.dailyCoinsEarned : 0;
   const remainingCap = Math.max(0, FRUIT_SLICE_DAILY_COIN_CAP - earnedToday);
 
-  const rawFirstRunCoins =
-    state.lastFirstRunRewardDate !== today && netScore >= DAILY_FIRST_FRUIT_SLICE_MIN_SCORE
-      ? DAILY_FIRST_FRUIT_SLICE_COINS
-      : 0;
+  const isDailyFirstRun =
+    state.lastFirstRunRewardDate !== today && netScore >= DAILY_FIRST_FRUIT_SLICE_MIN_SCORE;
+  const rawFirstRunCoins = isDailyFirstRun ? DAILY_FIRST_FRUIT_SLICE_COINS : 0;
+  const firstRunStarTokens = isDailyFirstRun ? DAILY_FIRST_FRUIT_SLICE_STAR_TOKENS : 0;
   const tier = fruitSliceCoinsForScore(netScore);
   const rawScoreCoins = tier?.coins ?? 0;
 
@@ -104,8 +107,12 @@ export function settleFruitSliceCoinReward(
   };
   writeFruitSliceCoinRewardState(nextState);
   const wallet = totalCoins > 0 ? addCoins(totalCoins) : { coins: getCoinBalance() };
+  if (firstRunStarTokens > 0) {
+    addStarTokens(firstRunStarTokens);
+  }
   return {
     firstRunCoins,
+    firstRunStarTokens,
     scoreCoins,
     totalCoins,
     firstRunTicketGranted: false,

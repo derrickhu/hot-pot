@@ -6,6 +6,7 @@ import {
   getShopkeeperMascotDef,
 } from '@/config/cosmetics';
 import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
+import { formatDailyAdMilestoneMicroHint } from '@/game/DailyAdMilestoneState';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
   createFullBleedDim,
@@ -650,20 +651,36 @@ export function createSomberFailReviveShell(opts: SomberFailShellOptions): PIXI.
   contentLayer.addChild(perkCard);
 
   // 5. 高对比跳脱主钮：大号翡翠绿呼吸扫光看广告复活按钮
+  const adMilestoneHint = formatDailyAdMilestoneMicroHint();
   const reviveW = Math.min(innerW - 6, 392);
-  const reviveH = isCompact ? 70 : 78;
+  const reviveH = isCompact ? 66 : 74;
   const reviveParts = buildPulsingReviveCta(
     opts.reviveBtn.label,
     reviveW,
     reviveH,
     opts.reviveBtn.onTap,
-    { badgeText: opts.reviveBtn.badgeText ?? '超值救场', fontSize: isCompact ? 23 : 26 },
+    { badgeText: opts.reviveBtn.badgeText ?? '超值救场', fontSize: isCompact ? 22 : 25 },
   );
-  reviveParts.wrap.position.set(0, Math.round(panelH * 0.172));
+  const reviveY = Math.round(panelH * (adMilestoneHint ? 0.156 : 0.172));
+  reviveParts.wrap.position.set(0, reviveY);
   contentLayer.addChild(reviveParts.wrap);
 
+  if (adMilestoneHint) {
+    const mHint = new PIXI.Text(`✦ ${adMilestoneHint}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: isCompact ? 13.5 : 14.5,
+      fill: 0x9c5a20,
+      fontWeight: '900',
+    });
+    mHint.anchor.set(0.5);
+    mHint.resolution = 2;
+    if (mHint.width > innerW - 14) mHint.scale.set((innerW - 14) / mHint.width);
+    mHint.position.set(0, reviveY + Math.round(reviveH / 2) + 17);
+    contentLayer.addChild(mHint);
+  }
+
   // 6. 底部低对比浅灰次级按钮行
-  const secY = Math.round(panelH * 0.315);
+  const secY = Math.round(panelH * (adMilestoneHint ? 0.332 : 0.315));
   const secCount = opts.secondaryButtons.length;
   const secH = isCompact ? 46 : 50;
   if (secCount === 1) {

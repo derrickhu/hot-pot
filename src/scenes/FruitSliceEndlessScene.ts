@@ -280,6 +280,21 @@ export class FruitSliceEndlessScene implements Scene {
     strokeThickness: 5,
     lineJoin: 'round',
   });
+  /** 复活 5 秒狂热双倍分倒计时无框手绘描边字 */
+  private readonly reviveFeverHudText = new PIXI.Text('', {
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 24,
+    fill: 0xffe44d,
+    fontWeight: '900',
+    stroke: 0x7a2408,
+    strokeThickness: 6,
+    lineJoin: 'round',
+    dropShadow: true,
+    dropShadowColor: 0x3b1204,
+    dropShadowAlpha: 0.45,
+    dropShadowDistance: 2.5,
+    dropShadowBlur: 3,
+  });
 
   // 左草坡零框融景浮雕分数（对标图二「剩余 174」）
   private readonly scoreTitleText = new PIXI.Text('分数', {
@@ -358,6 +373,8 @@ export class FruitSliceEndlessScene implements Scene {
   private lastComboAt = 0;
   private feverCharge = 0;
   private feverTriggerBusy = false;
+  /** 复活后激活的 5 秒狂热双倍分剩余时长（秒） */
+  private reviveFeverRemainingSec = 0;
   private goldCoinsEarnedThisRound = 0;
   private nextMilestoneIndex = 0;
   private currentStageIndex = 0;
@@ -517,6 +534,20 @@ export class FruitSliceEndlessScene implements Scene {
 
     this.tutorialGuideOverlay.update(dt);
 
+    if (this.reviveFeverRemainingSec > 0) {
+      this.reviveFeverRemainingSec = Math.max(0, this.reviveFeverRemainingSec - clampedDt);
+      if (this.reviveFeverRemainingSec > 0) {
+        this.reviveFeverHudText.visible = true;
+        this.reviveFeverHudText.text = `⚡ 狂热双倍分 ${this.reviveFeverRemainingSec.toFixed(1)}s`;
+        const pulse = 1 + Math.sin(this.ambientClock * 12) * 0.055;
+        this.reviveFeverHudText.scale.set(pulse);
+      } else {
+        this.reviveFeverHudText.visible = false;
+      }
+    } else if (this.reviveFeverHudText.visible) {
+      this.reviveFeverHudText.visible = false;
+    }
+
     if (this.combo > 0 && Date.now() - this.lastComboAt > FRUIT_SLICE_COMBO_WINDOW_MS + 400) {
       this.combo = 0;
     }
@@ -580,7 +611,13 @@ export class FruitSliceEndlessScene implements Scene {
         aura.rotation += dt * 1.4;
       }
     }
-    // 编织果篮金光随 5 连切必杀蓄力渐亮
+    // 编织果篮金光随 5 连切必杀蓄力或复活 5 秒双倍狂热渐亮
+    if (this.reviveFeverRemainingSec > 0) {
+      const pulse = 0.8 + Math.sin(t * 14) * 0.2;
+      this.basketAuraSprite.alpha = Math.min(0.95, 0.88 * pulse);
+      this.basketAuraSprite.scale.set(1.16 + Math.sin(t * 10) * 0.08);
+      return;
+    }
     const ratio = this.feverCharge / FRUIT_SLICE_FEVER_CHARGE_MAX;
     if (ratio > 0) {
       const pulse = 0.78 + Math.sin(t * (4 + ratio * 6)) * 0.22;
@@ -791,6 +828,11 @@ export class FruitSliceEndlessScene implements Scene {
     this.topStageText.anchor.set(0.5);
     this.topStageText.resolution = 2;
     this.hudLayer.addChild(this.topStageText);
+
+    this.reviveFeverHudText.anchor.set(0.5);
+    this.reviveFeverHudText.resolution = 2;
+    this.reviveFeverHudText.visible = false;
+    this.hudLayer.addChild(this.reviveFeverHudText);
 
     // 2. 左草坡零框浮雕分数（直接浮在翠绿草坡上，对标图二「剩余 174」）
     this.scoreTitleText.anchor.set(0.5);
@@ -1167,6 +1209,7 @@ export class FruitSliceEndlessScene implements Scene {
     this.layoutBackButton();
     this.topCoinRoot.position.set(L.coinX, L.coinY);
     this.topStageText.position.set(L.stageBadgeX, L.stageBadgeY);
+    this.reviveFeverHudText.position.set(L.stageBadgeX, L.stageBadgeY + 36);
 
     // 左草坡零框浮雕分数
     this.scoreTitleText.position.set(L.leftHudX, L.leftHudY - 22);
@@ -1749,6 +1792,8 @@ export class FruitSliceEndlessScene implements Scene {
     this.lastComboAt = 0;
     this.feverCharge = 0;
     this.feverTriggerBusy = false;
+    this.reviveFeverRemainingSec = 0;
+    this.reviveFeverHudText.visible = false;
     this.goldCoinsEarnedThisRound = 0;
     this.hitStopRemaining = 0;
     this.shakeTime = 0;
@@ -2533,12 +2578,16 @@ export class FruitSliceEndlessScene implements Scene {
       + (unlocked ? FRUIT_SLICE_UNLOCKED_BONUS : 0)
       + getFruitSliceStageBonus(fruitId, this.score)
       + comboBonus;
-    const gain = Math.round(baseGain * multiplier);
+    const reviveFeverActive = this.reviveFeverRemainingSec > 0;
+    const effectiveMul = multiplier * (reviveFeverActive ? 2 : 1);
+    const gain = Math.round(baseGain * effectiveMul);
     this.score += gain;
 
     const popupX = this.layout.canyonCenterX;
     const popupY = this.pipeStackY(Math.max(0, this.pipeStack.length)) - 26;
-    const tagText = opts?.tag ?? (unlocked ? '图鉴加成' : undefined);
+    const tagText = reviveFeverActive
+      ? (opts?.tag?.includes('鎏金') ? '鎏金四倍!' : '狂热双倍!')
+      : (opts?.tag ?? (unlocked ? '图鉴加成' : undefined));
     this.spawnScoreGain(gain, popupX, popupY, tagText);
     if (countCombo && this.combo >= 2) {
       this.spawnComboBanner(this.combo, Math.max(120, popupX - 154), popupY - 12);
@@ -2873,8 +2922,8 @@ export class FruitSliceEndlessScene implements Scene {
     const isNewBest = this.score > 0 ? recordFruitSliceRun(this.score) : false;
     this.bestScore = getFruitSliceBestScore();
     this.updateHud();
-    if (this.lastCoinReward.firstRunTicketGranted) {
-      this.spawnCenterBanner('每日首局果切 · 获赠万能道具券 ×1！');
+    if (this.lastCoinReward.firstRunStarTokens > 0) {
+      this.spawnCenterBanner(`每日首局果切 · 额外获赠 +${this.lastCoinReward.firstRunCoins}币 +${this.lastCoinReward.firstRunStarTokens}星光果徽！`);
     }
     analytics.track('fruit_slice_end', {
       mode: 'fruit_slice',
@@ -3084,6 +3133,22 @@ export class FruitSliceEndlessScene implements Scene {
     amount.resolution = 2;
     root.addChild(amount);
 
+    if (reward.firstRunStarTokens > 0) {
+      const tokenNote = new PIXI.Text(`每日首局额外赠 +${reward.firstRunStarTokens} 星光果徽`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 22,
+        fill: 0xffe88c,
+        fontWeight: '900',
+        stroke: 0x5c2410,
+        strokeThickness: 5,
+        lineJoin: 'round',
+      });
+      tokenNote.anchor.set(0.5);
+      tokenNote.position.set(centerX, centerY + 194);
+      tokenNote.resolution = 2;
+      root.addChild(tokenNote);
+    }
+
     const closeHint = new PIXI.Text('点击任意处查看战绩', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 23,
@@ -3130,24 +3195,29 @@ export class FruitSliceEndlessScene implements Scene {
   private getFruitSliceCoinProgressHint(netScore: number): string {
     const remainingCap = getRemainingFruitSliceDailyCoins();
     if (remainingCap <= 0) {
-      return '今日果切金币已满额（80/80），可继续冲分破纪录！';
+      return '5秒双倍狂热 · 冲刺历史最高纪录！';
     }
     const current = fruitSliceCoinsForScore(netScore);
     const next = nextFruitSliceCoinTier(netScore);
-    const prefix = this.roundInitialScore > 0 ? '本局净增分' : '';
     if (!current && next) {
-      return `${prefix}再涨 ${next.minScore - netScore} 分可领 +${Math.min(next.coins, remainingCap)} 金币`;
+      const gap = Math.max(1, next.minScore - netScore);
+      const gain = Math.min(next.coins, remainingCap);
+      return `只差 ${gap} 分即可升档领 +${gain} 金币！`;
     }
     if (current && next) {
       const curCoins = Math.min(current.coins, remainingCap);
       const nextCoins = Math.min(next.coins, remainingCap);
-      if (nextCoins <= curCoins) return `本局已锁定今日余下全部 ${curCoins} 金币！`;
-      return `${prefix}已锁定 ${curCoins} 币 · 再涨 ${next.minScore - netScore} 分升至 ${nextCoins} 币`;
+      if (nextCoins <= curCoins) {
+        return `已锁定今日全部 ${curCoins} 金币 · 5秒双倍冲新纪录！`;
+      }
+      const gap = Math.max(1, next.minScore - netScore);
+      const deltaCoins = nextCoins - curCoins;
+      return `只差 ${gap} 分即可升档多拿 +${deltaCoins} 金币！`;
     }
     if (current) {
-      return `已锁定最高档 ${Math.min(current.coins, remainingCap)} 金币奖励！`;
+      return `已锁定最高档 ${Math.min(current.coins, remainingCap)} 金币 · 5秒双倍冲榜！`;
     }
-    return '本局净增 300 分起结算领金币（每日上限 80 币）';
+    return '只差 300 分即可解锁金币档位！';
   }
 
   private async reviveFromFailByAd(): Promise<void> {
@@ -3179,8 +3249,13 @@ export class FruitSliceEndlessScene implements Scene {
         entry.node.destroy({ children: true });
       }
       this.pipeStack.length = 0;
+      // 复活双倍救场核心爽点：清空管道 + 5 秒狂热双倍分！
+      this.reviveFeverRemainingSec = 5.0;
+      this.reviveFeverHudText.visible = true;
+      this.reviveFeverHudText.text = '⚡ 狂热双倍分 5.0s';
+      AudioManager.playFeverSlashSound();
       this.updateHud();
-      this.spawnCenterBanner('满血复活 · 继续冲分!');
+      this.spawnCenterBanner('满血复活 · 5秒双倍狂热!');
     } finally {
       this.reviveAdBusy = false;
     }
