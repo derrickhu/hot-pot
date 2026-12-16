@@ -333,6 +333,13 @@ export function buildReviveModal(opts: ReviveModalOpts): PIXI.Container {
   });
 }
 
+export interface SettlementDoubleCoinsOffer {
+  readonly baseCoins: number;
+  readonly extraCoins: number;
+  readonly bonusStarTokens: number;
+  readonly onWatchDouble: () => Promise<boolean>;
+}
+
 export interface SettlementModalOpts {
   isNewBest: boolean;
   score: number;
@@ -340,6 +347,7 @@ export interface SettlementModalOpts {
   maxCombo: number;
   matchCount: number;
   coinsEarned?: number;
+  doubleCoinsOffer?: SettlementDoubleCoinsOffer | null;
   onRetry: () => void;
   onHome: () => void;
   onLeaderboard: () => void;
@@ -348,10 +356,11 @@ export interface SettlementModalOpts {
 
 export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container {
   const isNewBest = opts.isNewBest;
+  const doubleOffer = opts.doubleCoinsOffer ?? null;
   const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
     titleText: isNewBest ? '刷新纪录!' : '切果战绩',
     ribbonText: isNewBest ? '✦ 刷新历史新纪录 ✦' : undefined,
-    tallBoard: isNewBest,
+    tallBoard: isNewBest || Boolean(doubleOffer),
     showStars: isNewBest,
     celebrateBurst: isNewBest,
     showMascot: true,
@@ -433,6 +442,7 @@ export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container 
   contentLayer.addChild(subStats);
 
   // 若本局有金币入账，展示紧凑金光小徽标
+  let coinLabelRef: PIXI.Text | null = null;
   if ((opts.coinsEarned ?? 0) > 0) {
     const coinY = stripY + (isCompact ? 42 : 46);
     const coinRow = new PIXI.Container();
@@ -451,6 +461,90 @@ export function buildSettlementModal(opts: SettlementModalOpts): PIXI.Container 
     ct.position.set(-totalW / 2 + 36, 0);
     coinRow.addChild(ic, ct);
     contentLayer.addChild(coinRow);
+    coinLabelRef = ct;
+  }
+
+  if (doubleOffer) {
+    const doubleY = Math.round(panelH * 0.138);
+    const totalDoubled = doubleOffer.baseCoins + doubleOffer.extraCoins;
+    let claimed = false;
+    let busy = false;
+    const doubleBtn = createStorybookCtaPill(
+      `双倍领赏 +${totalDoubled}币 +${doubleOffer.bonusStarTokens}果徽`,
+      Math.min(innerW - 14, 386),
+      isCompact ? 58 : 64,
+      'orange',
+      () => {
+        if (claimed || busy) return;
+        busy = true;
+        void doubleOffer
+          .onWatchDouble()
+          .then((ok) => {
+            busy = false;
+            if (ok && !contentLayer.destroyed) {
+              claimed = true;
+              if (!doubleBtn.destroyed) doubleBtn.visible = false;
+              if (coinLabelRef && !coinLabelRef.destroyed) {
+                coinLabelRef.text = `本局双倍入账 +${totalDoubled} 金币`;
+              }
+              const doneTxt = new PIXI.Text(
+                `✦ 已领双倍赏金（+${totalDoubled}币 · +${doubleOffer.bonusStarTokens}果徽）✦`,
+                {
+                  fontFamily: STORYBOOK_FONT_FAMILY,
+                  fontSize: 16.5,
+                  fill: 0x3b8c2a,
+                  fontWeight: '900',
+                },
+              );
+              doneTxt.anchor.set(0.5);
+              doneTxt.resolution = 2;
+              if (doneTxt.width > innerW - 12) doneTxt.scale.set((innerW - 12) / doneTxt.width);
+              doneTxt.position.set(0, doubleY);
+              contentLayer.addChild(doneTxt);
+            }
+          })
+          .catch(() => {
+            busy = false;
+          });
+      },
+      { fontSize: isCompact ? 20 : 21.5, leftIcon: createStorybookVideoIcon(0.84) },
+    );
+    doubleBtn.position.set(0, doubleY);
+    contentLayer.addChild(doubleBtn);
+
+    const midY = Math.round(panelH * 0.246);
+    if (isNewBest && opts.onShare) {
+      const gapMid = 12;
+      const midW = Math.floor((Math.min(innerW - 14, 376) - gapMid) / 2);
+      const midH = isCompact ? 50 : 54;
+      const shareBtn = createStorybookCtaPill('炫耀纪录', midW, midH, 'cream', opts.onShare, { fontSize: 19 });
+      shareBtn.position.set(-Math.round(midW / 2 + gapMid / 2), midY);
+      const retryBtn = createStorybookCtaPill('再来一局 ▸', midW, midH, 'green', opts.onRetry, { fontSize: 20 });
+      retryBtn.position.set(Math.round(midW / 2 + gapMid / 2), midY);
+      contentLayer.addChild(shareBtn, retryBtn);
+    } else {
+      const retryBtn = createStorybookCtaPill(
+        '再来一局 ▸',
+        Math.min(innerW - 22, 344),
+        isCompact ? 54 : 58,
+        'green',
+        opts.onRetry,
+        { fontSize: isCompact ? 22 : 24 },
+      );
+      retryBtn.position.set(0, midY);
+      contentLayer.addChild(retryBtn);
+    }
+
+    const secY = Math.round(panelH * 0.340);
+    const gap = 14;
+    const secW = Math.floor((Math.min(innerW - 18, 362) - gap) / 2);
+    const secH = isCompact ? 46 : 50;
+    const rankBtn = createStorybookCtaPill('排行榜', secW, secH, 'cream', opts.onLeaderboard, { fontSize: 20 });
+    rankBtn.position.set(-Math.round(secW / 2 + gap / 2), secY);
+    const homeBtn = createStorybookCtaPill('返回首页', secW, secH, 'cream', opts.onHome, { fontSize: 20 });
+    homeBtn.position.set(Math.round(secW / 2 + gap / 2), secY);
+    contentLayer.addChild(rankBtn, homeBtn);
+    return root;
   }
 
   // 主行动钮：大号翡翠绿「再来一局 ▸」（清晰主视觉焦点）

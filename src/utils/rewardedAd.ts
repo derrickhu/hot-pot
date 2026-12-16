@@ -1,4 +1,5 @@
 import { analytics, EVENT_NAMES } from '@/analytics';
+import { recordDailyAdMilestoneView, type DailyAdMilestoneRecordResult } from '@/game/DailyAdMilestoneState';
 import { isWxDevtoolsSimulator } from '@/utils/wxMinigameEnv';
 
 export const GAMEPLAY_REWARDED_AD_UNIT_ID = 'adunit-baadf000b7626d29';
@@ -18,12 +19,24 @@ export interface RewardedAdContext {
 
 type RewardedVideoAd = ReturnType<NonNullable<typeof wx.createRewardedVideoAd>>;
 
-const rewardedAds = new Map<string, RewardedVideoAd>();
-const rewardedAdListenersReady = new Set<string>();
+interface RewardedAdSlot {
+  readonly ad: RewardedVideoAd;
+  readonly unitId: string;
+  /** WeChat createRewardedVideoAd 创建时已自动触发首次拉取；仅播完/出错后才标脏重拉，避免双倍请求浪费 */
+  needsReload: boolean;
+  loadingPromise: Promise<void> | null;
+  listenersReady: boolean;
+}
+
+const rewardedAdSlots = new Map<string, RewardedAdSlot>();
+const rewardedCompleteListeners = new Set<(scene: string, milestone: DailyAdMilestoneRecordResult) => void>();
+
 let pendingResolve: ((result: RewardedAdResult) => void) | null = null;
 let pendingContext: RewardedAdContext | null = null;
 let pendingAdUnitId: string | null = null;
 let pendingShowResolved = false;
+let lastRewardedAdFinishTs = 0;
+
 /**
  * 单次播放周期内是否已上报过 ad_error。
  *
@@ -79,6 +92,60 @@ function trackAd(
 }
 
 /**
+ * 统一上报广告入口曝光（ad_entry_show），用于经分计算每个广告位的「入口曝光 → 点击率（CTR）」。
+ * 严禁漏传 scene。
+ */
+export function trackAdEntryShow(
+  context: RewardedAdContext,
+  adUnitId = GAMEPLAY_REWARDED_AD_UNIT_ID,
+): void {
+  trackAd(EVENT_NAMES.AD_ENTRY_SHOW, adUnitId, context);
+}
+
+/** 获取最近一次激励视频关闭时间戳（供插屏广告执行 60s 激励后免打扰保护期） */
+export function getLastRewardedAdFinishTs(): number {
+  return lastRewardedAdFinishTs;
+}
+
+/** 订阅任意激励视频完播事件（用于实时刷新首页/福利红点与观影里程碑） */
+export function subscribeRewardedAdComplete(
+  listener: (scene: string, milestone: DailyAdMilestoneRecordResult) => void,
+): () => void {
+  rewardedCompleteListeners.add(listener);
+  return () => {
+    rewardedCompleteListeners.delete(listener);
+  };
+}
+
+function notifyRewardedAdCompleted(scene: string): void {
+  const milestone = recordDailyAdMilestoneView();
+  for (const listener of rewardedCompleteListeners) {
+    try {
+      listener(scene, milestone);
+    } catch {
+      // ignore listener errors
+    }
+  }
+  // 若玩家在局内/结算页看视频刚好解锁观影豪礼新档位，给出温和喜报（已在观影面板内则由面板自身刷新）
+  if (
+    milestone.newlyUnlockedTier &&
+    scene !== 'home_ad_milestone_watch' &&
+    scene !== 'welfare_ad_milestone_watch'
+  ) {
+    try {
+      const api = typeof wx !== 'undefined' ? wx : null;
+      api?.showToast?.({
+        title: `观影豪礼解锁：${milestone.newlyUnlockedTier.title}待领`,
+        icon: 'none',
+        duration: 2200,
+      });
+    } catch {
+      // ignore toast errors
+    }
+  }
+}
+
+/**
  * 同一次播放周期内只允许打一次 ad_error。
  *
  * 还有一个并行约束：context 为空时不上报。
@@ -97,6 +164,29 @@ function reportAdErrorOnce(
   trackAd(EVENT_NAMES.AD_ERROR, adUnitId, context, { err_code: errCode, err_msg: errMsg || 'unknown' });
 }
 
+function reloadSlotOnce(slot: RewardedAdSlot): Promise<void> {
+  if (slot.loadingPromise) {
+    return slot.loadingPromise;
+  }
+  const p = slot.ad
+    .load()
+    .then(() => {
+      slot.needsReload = false;
+    })
+    .catch((err: { errMsg?: string; errCode?: number } | Error | undefined) => {
+      slot.needsReload = true;
+      console.warn('Rewarded video ad load failed', slot.unitId, err);
+      throw err;
+    })
+    .finally(() => {
+      if (slot.loadingPromise === p) {
+        slot.loadingPromise = null;
+      }
+    });
+  slot.loadingPromise = p;
+  return p;
+}
+
 function finishPendingRewardedAd(adUnitId: string, result: RewardedAdResult): void {
   if (pendingAdUnitId !== adUnitId) {
     return;
@@ -110,66 +200,102 @@ function finishPendingRewardedAd(adUnitId: string, result: RewardedAdResult): vo
   pendingContext = null;
   pendingAdUnitId = null;
   pendingShowResolved = false;
+
+  if (result === 'completed' || result === 'skipped') {
+    lastRewardedAdFinishTs = Date.now();
+  }
+
   trackAd(EVENT_NAMES.AD_CLOSE, adUnitId, context, {
     completed: result === 'completed',
     result,
   });
+
+  if (result === 'completed') {
+    notifyRewardedAdCompleted(context?.scene || 'unknown');
+  }
+
   resolve(result);
-  rewardedAds.get(adUnitId)?.load().catch((err: { errMsg?: string; errCode?: number } | Error | undefined) => {
-    console.warn('Rewarded video ad reload failed', adUnitId, err);
-  });
+
+  const slot = rewardedAdSlots.get(adUnitId);
+  if (slot) {
+    slot.needsReload = true;
+    // 仅在真正播放关闭后静默补拉一次；error 态由下次 show 或 warmup 按需单次拉取，避免连续失败重试
+    if (result === 'completed' || result === 'skipped') {
+      reloadSlotOnce(slot).catch(() => {});
+    }
+  }
 }
 
-function bindRewardedAdListeners(ad: RewardedVideoAd, adUnitId: string): void {
-  if (rewardedAdListenersReady.has(adUnitId)) {
+function bindRewardedAdListeners(slot: RewardedAdSlot): void {
+  if (slot.listenersReady) {
     return;
   }
-  rewardedAdListenersReady.add(adUnitId);
-  ad.onClose((res?: { isEnded?: boolean }) => {
-    finishPendingRewardedAd(adUnitId, res?.isEnded === false ? 'skipped' : 'completed');
+  slot.listenersReady = true;
+  slot.ad.onLoad?.(() => {
+    slot.needsReload = false;
   });
-  ad.onError((err: { errMsg?: string; errCode?: number }) => {
-    console.warn('Rewarded video ad error', adUnitId, err);
-    if (pendingAdUnitId !== adUnitId) {
+  slot.ad.onClose((res?: { isEnded?: boolean }) => {
+    finishPendingRewardedAd(slot.unitId, res?.isEnded === false ? 'skipped' : 'completed');
+  });
+  slot.ad.onError((err: { errMsg?: string; errCode?: number }) => {
+    console.warn('Rewarded video ad error', slot.unitId, err);
+    slot.needsReload = true;
+    if (pendingAdUnitId !== slot.unitId) {
       return;
     }
     // wx 真实 errCode 透传；onError 与 show().catch() 谁先到谁负责，cycle 标志去重。
-    reportAdErrorOnce(pendingContext, adUnitId, Number(err?.errCode ?? -1), String(err?.errMsg || 'unknown'));
+    reportAdErrorOnce(pendingContext, slot.unitId, Number(err?.errCode ?? -1), String(err?.errMsg || 'unknown'));
     if (pendingShowResolved) {
-      finishPendingRewardedAd(adUnitId, 'error');
+      finishPendingRewardedAd(slot.unitId, 'error');
     }
   });
 }
 
-function getRewardedAdByUnitId(adUnitId: string): RewardedVideoAd | null {
+function getOrCreateSlot(adUnitId: string): { slot: RewardedAdSlot; created: boolean } | null {
   if (typeof wx === 'undefined' || !wx.createRewardedVideoAd) {
     return null;
   }
-  const existing = rewardedAds.get(adUnitId);
+  const existing = rewardedAdSlots.get(adUnitId);
   if (existing) {
-    bindRewardedAdListeners(existing, adUnitId);
-    return existing;
+    bindRewardedAdListeners(existing);
+    return { slot: existing, created: false };
   }
   try {
     // 小游戏端默认全局单例：不传 multiton 时多次 create 返回同一实例，收益只记到首个 adUnitId。
+    // 微信底层 createRewardedVideoAd 创建后自动发起首次预拉取，此时 needsReload=false，严禁同帧再调 load() 造成双倍请求浪费！
     const ad = wx.createRewardedVideoAd({ adUnitId, multiton: true });
-    rewardedAds.set(adUnitId, ad);
-    bindRewardedAdListeners(ad, adUnitId);
-    return ad;
+    const slot: RewardedAdSlot = {
+      ad,
+      unitId: adUnitId,
+      needsReload: false,
+      loadingPromise: null,
+      listenersReady: false,
+    };
+    rewardedAdSlots.set(adUnitId, slot);
+    bindRewardedAdListeners(slot);
+    return { slot, created: true };
   } catch {
     return null;
   }
 }
 
-/** 提前创建并加载广告对象，降低玩家点击时才临场 load 的失败率。 */
+/**
+ * 轻量预热激励视频广告（防双倍请求版）：
+ * - 首次创建实例时微信底层已自动发起第 1 次拉取，不再立刻二次调 ad.load()；
+ * - 切场景重复调用时若缓冲未标脏，零额外请求，守住微信流量主请求曝光率 ≥ 85%。
+ */
 export function warmupRewardedAd(adUnitId = GAMEPLAY_REWARDED_AD_UNIT_ID): void {
-  const ad = getRewardedAdByUnitId(adUnitId);
-  if (!ad) {
+  if (isWxDevtoolsSimulator()) {
     return;
   }
-  ad.load().catch((err: { errMsg?: string; errCode?: number } | Error | undefined) => {
-    console.warn('Rewarded video ad warmup failed', adUnitId, err);
-  });
+  const found = getOrCreateSlot(adUnitId);
+  if (!found) {
+    return;
+  }
+  if (found.created || !found.slot.needsReload) {
+    return;
+  }
+  reloadSlotOnce(found.slot).catch(() => {});
 }
 
 /**
@@ -198,43 +324,74 @@ export async function showRewardedAd(
     return 'error';
   }
 
-  const ad = getRewardedAdByUnitId(adUnitId);
-  if (!ad) {
+  const found = getOrCreateSlot(adUnitId);
+  if (!found) {
     // SDK 不可用走自定义码（不会被 wx 真实码覆盖）
     trackAd(EVENT_NAMES.AD_ERROR, adUnitId, context, { err_code: SDK_ERR_UNAVAILABLE, err_msg: 'unavailable' });
     return 'unavailable';
   }
+  const { slot } = found;
 
   pendingAdUnitId = adUnitId;
   pendingContext = context;
   pendingShowResolved = false;
   errorReportedThisCycle = false;
+
   return new Promise<RewardedAdResult>((resolve) => {
     pendingResolve = resolve;
 
-    ad.show()
-      .then(() => {
-        // 真正展示成功才打 ad_show，避免 load 失败时虚高曝光数据
-        if (pendingAdUnitId === adUnitId) {
-          pendingShowResolved = true;
-          trackAd(EVENT_NAMES.AD_SHOW, adUnitId, context);
-        }
-      })
-      .catch(() => ad.load().then(() => ad.show()).then(() => {
-        if (pendingAdUnitId === adUnitId) {
-          pendingShowResolved = true;
-          trackAd(EVENT_NAMES.AD_SHOW, adUnitId, context);
-        }
-      }))
-      .catch((err: { errMsg?: string; errCode?: number } | Error | undefined) => {
-        if (pendingAdUnitId !== adUnitId) {
-          return;
-        }
-        // 兜底：极少数情况 promise 立即 reject 但 onError 没触发（如 ad.show is undefined），
-        // 此时 reportAdErrorOnce 会真的打一次；onError 已上报过则被 cycle flag 跳过。
-        const e = err as { errMsg?: string; errCode?: number } | undefined;
-        reportAdErrorOnce(pendingContext, adUnitId, Number(e?.errCode ?? -1), String(e?.errMsg || (err as Error)?.message || 'unknown'));
-        finishPendingRewardedAd(adUnitId, 'error');
-      });
+    const markShown = (): void => {
+      if (pendingAdUnitId === adUnitId) {
+        pendingShowResolved = true;
+        trackAd(EVENT_NAMES.AD_SHOW, adUnitId, context);
+      }
+    };
+
+    const runShowSequence = async (): Promise<void> => {
+      if (slot.loadingPromise) {
+        await slot.loadingPromise.catch(() => {});
+      }
+      if (slot.needsReload) {
+        await reloadSlotOnce(slot);
+        await slot.ad.show();
+        markShown();
+        return;
+      }
+      try {
+        await slot.ad.show();
+        markShown();
+      } catch {
+        // 仅在 show 确实因未就绪失败时才触发单次补拉，杜绝无意义双拉
+        await reloadSlotOnce(slot);
+        await slot.ad.show();
+        markShown();
+      }
+    };
+
+    runShowSequence().catch((err: { errMsg?: string; errCode?: number } | Error | undefined) => {
+      if (pendingAdUnitId !== adUnitId) {
+        return;
+      }
+      const e = err as { errMsg?: string; errCode?: number } | undefined;
+      reportAdErrorOnce(
+        pendingContext,
+        adUnitId,
+        Number(e?.errCode ?? -1),
+        String(e?.errMsg || (err as Error)?.message || 'unknown'),
+      );
+      finishPendingRewardedAd(adUnitId, 'error');
+    });
   });
+}
+
+/** 仅用于单元测试重置模块内存态 */
+export function resetRewardedAdStateForTest(): void {
+  rewardedAdSlots.clear();
+  rewardedCompleteListeners.clear();
+  pendingResolve = null;
+  pendingContext = null;
+  pendingAdUnitId = null;
+  pendingShowResolved = false;
+  errorReportedThisCycle = false;
+  lastRewardedAdFinishTs = 0;
 }

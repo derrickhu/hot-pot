@@ -2,6 +2,7 @@ import { DAILY_ACTIVITY_STATE_KEY } from '@/config/CloudConfig';
 import { PersistService } from '@/core/PersistService';
 import { getMaxUnlockedBowlBadgeLevelNumber } from '@/game/BowlProgress';
 import { addStarTokens } from '@/game/CosmeticCollectionState';
+import { getDailyAdMilestoneSummary } from '@/game/DailyAdMilestoneState';
 import { addFruitSliceTools, type FruitSliceInventoryToolKind } from '@/game/FruitSliceToolInventory';
 import { addTools, type ToolKind } from '@/game/ToolInventory';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
@@ -143,6 +144,8 @@ interface DailyActivityPersisted {
   checkInClaimedDays: number;
   /** 最近一次签到日期 YYYY-MM-DD */
   lastCheckInDate: string;
+  /** 最近一次完成今日双倍签到（直领或补领）日期 YYYY-MM-DD */
+  lastCheckInDoubleDate: string;
   /** 最近一次首页自动弹出签到面板日期 YYYY-MM-DD */
   lastAutoPopupDate: string;
   /** 每日任务所属日期 YYYY-MM-DD */
@@ -167,6 +170,8 @@ export interface DailyActivitySummary {
   readonly today: string;
   readonly checkInDays: readonly CheckInDayView[];
   readonly canCheckInToday: boolean;
+  /** 今日是否可看广告双倍领取（首次双倍直领，或普通签完后当日补领差额） */
+  readonly canDoubleTodayCheckIn: boolean;
   readonly currentCycleDay: number;
   readonly quests: readonly DailyQuestView[];
   readonly completedQuestCount: number;
@@ -174,6 +179,7 @@ export interface DailyActivitySummary {
   readonly allClearChestClaimable: boolean;
   readonly allClearChestClaimed: boolean;
   readonly allClearChestLabel: string;
+  readonly adMilestoneClaimableCount: number;
   readonly totalClaimableCount: number;
 }
 
@@ -204,6 +210,7 @@ function readNormalizedState(now: Date = new Date()): DailyActivityPersisted {
   const raw = PersistService.readJSON<Partial<DailyActivityPersisted>>(DAILY_ACTIVITY_STATE_KEY) || {};
   let checkInClaimedDays = sanitizeNonNegInt(raw.checkInClaimedDays, 7);
   const lastCheckInDate = typeof raw.lastCheckInDate === 'string' ? raw.lastCheckInDate : '';
+  const lastCheckInDoubleDate = typeof raw.lastCheckInDoubleDate === 'string' ? raw.lastCheckInDoubleDate : '';
   const lastAutoPopupDate = typeof raw.lastAutoPopupDate === 'string' ? raw.lastAutoPopupDate : '';
 
   // 上一轮第 7 天已在更早日期领完时，新的一天自动开启下一轮 1..7 循环
@@ -218,6 +225,7 @@ function readNormalizedState(now: Date = new Date()): DailyActivityPersisted {
   return {
     checkInClaimedDays,
     lastCheckInDate,
+    lastCheckInDoubleDate,
     lastAutoPopupDate,
     questDate: today,
     questProgress: {
@@ -281,6 +289,9 @@ export function getDailyActivitySummary(now: Date = new Date()): DailyActivitySu
   const today = formatDailyDateKey(now);
   const state = readNormalizedState(now);
   const canCheckInToday = state.lastCheckInDate !== today && state.checkInClaimedDays < 7;
+  const canDoubleTodayCheckIn =
+    canCheckInToday ||
+    (state.lastCheckInDate === today && state.lastCheckInDoubleDate !== today && state.checkInClaimedDays >= 1);
   const currentCycleDay = canCheckInToday
     ? state.checkInClaimedDays + 1
     : Math.max(1, Math.min(7, state.checkInClaimedDays));
@@ -320,13 +331,19 @@ export function getDailyActivitySummary(now: Date = new Date()): DailyActivitySu
 
   const allClearChestClaimable =
     completedQuestCount >= DAILY_QUEST_DEFS.length && !state.allClearChestClaimed;
+  const adMilestoneClaimableCount = getDailyAdMilestoneSummary(now).claimableCount;
+  // 红点单一口径：仅统计「免费可领签到 + 已达成任务/全勤宝箱 + 已达档待开的观影宝箱」，严禁为未看视频挂红点
   const totalClaimableCount =
-    (canCheckInToday ? 1 : 0) + claimableQuestCount + (allClearChestClaimable ? 1 : 0);
+    (canCheckInToday ? 1 : 0) +
+    claimableQuestCount +
+    (allClearChestClaimable ? 1 : 0) +
+    adMilestoneClaimableCount;
 
   return {
     today,
     checkInDays,
     canCheckInToday,
+    canDoubleTodayCheckIn,
     currentCycleDay,
     quests,
     completedQuestCount,
@@ -334,6 +351,7 @@ export function getDailyActivitySummary(now: Date = new Date()): DailyActivitySu
     allClearChestClaimable,
     allClearChestClaimed: state.allClearChestClaimed,
     allClearChestLabel: DAILY_ALL_CLEAR_CHEST_LABEL,
+    adMilestoneClaimableCount,
     totalClaimableCount,
   };
 }
@@ -387,6 +405,65 @@ export function claimTodayCheckIn(now: Date = new Date()): DailyRewardGrantResul
     summaryLabel: `第${def.day}天签到成功：${def.shortRewardLabel}`,
     balance: getCoinBalance(),
   };
+}
+
+/**
+ * 看广告双倍签到：
+ * - 若今日尚未签到：一次性发放 2× 当日奖励；
+ * - 若今日已普通签到且尚未双倍：补发额外 1× 差额奖励，避免玩家先手点普通签到后错失双倍机会。
+ */
+export function claimTodayCheckInDouble(now: Date = new Date()): DailyRewardGrantResult {
+  const today = formatDailyDateKey(now);
+  const state = readNormalizedState(now);
+  if (state.lastCheckInDoubleDate === today) {
+    return { ok: false, coinsGranted: 0, summaryLabel: '', balance: getCoinBalance() };
+  }
+
+  // 情况 A：今日首次直接看广告双倍签到
+  if (state.lastCheckInDate !== today && state.checkInClaimedDays < 7) {
+    const nextDay = state.checkInClaimedDays + 1;
+    const def = SEVEN_DAY_CHECKIN_DEFS[nextDay - 1];
+    if (!def) {
+      return { ok: false, coinsGranted: 0, summaryLabel: '', balance: getCoinBalance() };
+    }
+    state.checkInClaimedDays = nextDay;
+    state.lastCheckInDate = today;
+    state.lastCheckInDoubleDate = today;
+    state.lastAutoPopupDate = today;
+    writeState(state);
+
+    const doubledRewards: DailyActivityRewardItem[] = def.rewards.map((item) => ({
+      ...item,
+      count: item.count * 2,
+    }));
+    const coinsGranted = applyRewardItems(doubledRewards);
+    return {
+      ok: true,
+      coinsGranted,
+      summaryLabel: `第${def.day}天双倍签到成功！（2× ${def.shortRewardLabel}）`,
+      balance: getCoinBalance(),
+    };
+  }
+
+  // 情况 B：今日已普通签到，看广告补领 1× 差额
+  if (state.lastCheckInDate === today && state.checkInClaimedDays >= 1) {
+    const def = SEVEN_DAY_CHECKIN_DEFS[state.checkInClaimedDays - 1];
+    if (!def) {
+      return { ok: false, coinsGranted: 0, summaryLabel: '', balance: getCoinBalance() };
+    }
+    state.lastCheckInDoubleDate = today;
+    writeState(state);
+
+    const coinsGranted = applyRewardItems(def.rewards);
+    return {
+      ok: true,
+      coinsGranted,
+      summaryLabel: `双倍好礼补领成功：额外 +${def.shortRewardLabel}`,
+      balance: getCoinBalance(),
+    };
+  }
+
+  return { ok: false, coinsGranted: 0, summaryLabel: '', balance: getCoinBalance() };
 }
 
 export function claimDailyQuest(id: DailyQuestId, now: Date = new Date()): DailyRewardGrantResult {

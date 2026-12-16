@@ -5,6 +5,7 @@ import { BackendService } from '@/core/BackendService';
 import { Game } from '@/core/Game';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
 import { awaitFlushPendingRankUploads } from '@/game/RankUpload';
 import { PrivacyAuthService } from '@/services/PrivacyAuthService';
 import {
@@ -489,6 +490,7 @@ export class LeaderboardScene implements Scene {
     const close = createStorybookCloseButton(Math.round(56 * s), () => {
       AudioManager.playButtonSound();
       SceneManager.switchTo('home');
+      void tryShowGentleInterstitial({ scene: 'leaderboard_back_home' });
     });
     close.position.set(this.boardCenterX + 272 * s, this.boardCenterY - 334 * s);
     this.cardChrome.addChild(close);

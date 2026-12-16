@@ -57,6 +57,8 @@ import {
   consumeUniversalToolTicket,
   getUniversalToolTicketCount,
 } from '@/game/UniversalToolTickets';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
+import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
 import { addCoins } from '@/game/Wallet';
 import {
   BOWL_TUTORIAL_HAND_ASSET,
@@ -74,7 +76,8 @@ import {
   loadDailyLimitedSubpackage,
   loadDailyRecipesSubpackage,
 } from '@/utils/loadBowlSubpackage';
-import { showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
+import { showRewardedAd, trackAdEntryShow, warmupRewardedAd } from '@/utils/rewardedAd';
 import {
   attachStorybookPressScale,
   createSoftWarmAuraSprite,
@@ -752,6 +755,7 @@ export class DailyLimitedScene implements Scene {
         this.trackDailyLimitedEnd(false, 'back_home');
       }
       SceneManager.switchTo('home');
+      void tryShowGentleInterstitial({ scene: 'daily_limited_back_home' });
     });
     this.hudLayer.addChild(this.backButtonRoot);
 
@@ -3339,6 +3343,9 @@ export class DailyLimitedScene implements Scene {
         this.toast(result === 'skipped' ? '看完广告才能使用道具' : '广告加载失败，请稍后再试');
         return;
       }
+      if (result === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
       this.executeTool(kind, 'ad');
     } finally {
       this.toolRewardedAdBusy = false;
@@ -3555,6 +3562,9 @@ export class DailyLimitedScene implements Scene {
         this.toast(result === 'skipped' ? '看完广告才能复活' : '广告加载失败，请稍后再试');
         return;
       }
+      if (result === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
 
       this.restoreFailedBufferCardForRevive();
       const liftedCount = this.reviveMoveAllBufferCardsUp();
@@ -3593,6 +3603,9 @@ export class DailyLimitedScene implements Scene {
         levelId: this.level.themeId,
       }, DAILY_LIMITED_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         this.extraBufferSlotUnlocked = true;
         analytics.track('daily_limited_buffer_unlock', {
           mode: 'daily_limited',
@@ -4088,6 +4101,15 @@ export class DailyLimitedScene implements Scene {
       ? `太可惜啦！差 ${remainingTargets} 颗解锁「${this.level.drinkName}」`
       : `暂存碟已满 · 还差 ${remainingTargets} 颗完成今日特调`;
 
+    trackAdEntryShow(
+      {
+        scene: 'daily_limited_fail_revive',
+        levelId: this.level.themeId,
+        extra: { remaining_targets: remainingTargets },
+      },
+      DAILY_LIMITED_REWARDED_AD_UNIT_ID,
+    );
+
     const failModal = createSomberFailReviveShell({
       titleText: '暂存碟满啦',
       progressText,
@@ -4121,6 +4143,7 @@ export class DailyLimitedScene implements Scene {
           onTap: () => {
             AudioManager.playButtonSound();
             SceneManager.switchTo('home');
+            void tryShowGentleInterstitial({ scene: 'daily_limited_back_home' });
           },
         },
       ],
@@ -4196,11 +4219,90 @@ export class DailyLimitedScene implements Scene {
     recipeCard.position.set(cardOffsetX, cardY);
     contentLayer.addChild(recipeCard);
 
-    const shareBtn = createStorybookCtaPill(
-      '分享秘制配方给好友',
-      Math.min(innerW - 14, 344),
-      isCompact ? 64 : 72,
+    // 主焦：看广告 3 倍领赏（额外 +100 币 +5 星光果徽）
+    const extraCoins = DAILY_LIMITED_CLEAR_REWARD_COINS * 2;
+    const bonusTokens = 5;
+    const tripleTotal = DAILY_LIMITED_CLEAR_REWARD_COINS * 3;
+    trackAdEntryShow(
+      {
+        scene: 'daily_limited_clear_triple',
+        levelId: this.level.themeId,
+        extra: { first_clear: true, base_coins: DAILY_LIMITED_CLEAR_REWARD_COINS },
+      },
+      DAILY_LIMITED_REWARDED_AD_UNIT_ID,
+    );
+    let tripleClaimed = false;
+    let tripleBusy = false;
+    const tripleY = Math.round(panelH * 0.212);
+    const tripleBtn = createStorybookCtaPill(
+      `3倍领赏 +${tripleTotal}币 +${bonusTokens}果徽`,
+      Math.min(innerW - 8, 396),
+      isCompact ? 62 : 68,
       'orange',
+      () => {
+        if (tripleClaimed || tripleBusy) return;
+        tripleBusy = true;
+        AudioManager.playButtonSound();
+        void (async () => {
+          try {
+            const adRes = await showRewardedAd(
+              {
+                scene: 'daily_limited_clear_triple',
+                levelId: this.level.themeId,
+                extra: { first_clear: true, extra_coins: extraCoins },
+              },
+              DAILY_LIMITED_REWARDED_AD_UNIT_ID,
+            );
+            if (adRes === 'completed' || adRes === 'unavailable') {
+              if (adRes === 'unavailable') {
+                recordDailyAdMilestoneView();
+              }
+              tripleClaimed = true;
+              addCoins(extraCoins);
+              addStarTokens(bonusTokens);
+              AudioManager.playCoinSparkleSound();
+              this.coinBar.refresh();
+              this.coinBar.bump();
+              this.coinBar.showGainPopup(extraCoins);
+              if (!tripleBtn.destroyed) tripleBtn.visible = false;
+              const doneTxt = new PIXI.Text(`✦ 已领 3 倍赏金（+${tripleTotal}币 · +${bonusTokens}果徽）✦`, {
+                fontFamily: FONT,
+                fontSize: 16.5,
+                fill: 0x3b8c2a,
+                fontWeight: '900',
+              });
+              doneTxt.anchor.set(0.5);
+              doneTxt.resolution = 2;
+              if (doneTxt.width > innerW - 12) doneTxt.scale.set((innerW - 12) / doneTxt.width);
+              doneTxt.position.set(0, tripleY);
+              if (!contentLayer.destroyed) contentLayer.addChild(doneTxt);
+              this.toast(`3倍赏金到账！额外 +${extraCoins}币 +${bonusTokens}果徽`);
+            } else if (adRes === 'skipped') {
+              this.toast('看完视频即可领 3 倍赏金');
+            } else {
+              this.toast('广告暂不可用，请稍后再试');
+            }
+          } finally {
+            tripleBusy = false;
+          }
+        })();
+      },
+      { fontSize: isCompact ? 20 : 22, leftIcon: createStorybookVideoIcon(0.84) },
+    );
+    tripleBtn.position.set(0, tripleY);
+    contentLayer.addChild(tripleBtn);
+
+    const secGap = 10;
+    const totalSecW = Math.min(innerW - 6, 408);
+    const secW = Math.floor((totalSecW - secGap * 2) / 3);
+    const secH = isCompact ? 52 : 58;
+    const secY = Math.round(panelH * 0.348);
+
+    const shareBtn = createStorybookCtaPill(
+      '分享配方',
+      secW,
+      secH,
+      'cream',
       () => {
         AudioManager.playButtonSound();
         const ok = shareGame({
@@ -4219,15 +4321,11 @@ export class DailyLimitedScene implements Scene {
           this.toast('请在微信小游戏中分享');
         }
       },
-      { fontSize: isCompact ? 21 : 23 },
+      { fontSize: 18 },
     );
-    shareBtn.position.set(0, Math.round(panelH * 0.215));
+    shareBtn.position.set(-secW - secGap, secY);
     contentLayer.addChild(shareBtn);
 
-    const secGap = 14;
-    const secW = Math.floor((Math.min(innerW - 10, 386) - secGap) / 2);
-    const secH = isCompact ? 54 : 60;
-    const secY = Math.round(panelH * 0.345);
     const replayBtn = createStorybookCtaPill(
       '再来一局',
       secW,
@@ -4237,9 +4335,9 @@ export class DailyLimitedScene implements Scene {
         AudioManager.playButtonSound();
         this.startRound();
       },
-      { fontSize: 21 },
+      { fontSize: 19 },
     );
-    replayBtn.position.set(-Math.round(secW / 2 + secGap / 2), secY);
+    replayBtn.position.set(0, secY);
     contentLayer.addChild(replayBtn);
 
     const homeBtn = createStorybookCtaPill(
@@ -4250,19 +4348,21 @@ export class DailyLimitedScene implements Scene {
       () => {
         AudioManager.playButtonSound();
         SceneManager.switchTo('home');
+        void tryShowGentleInterstitial({ scene: 'daily_limited_back_home' });
       },
-      { fontSize: 21 },
+      { fontSize: 18 },
     );
-    homeBtn.position.set(Math.round(secW / 2 + secGap / 2), secY);
+    homeBtn.position.set(secW + secGap, secY);
     contentLayer.addChild(homeBtn);
   }
 
   private showDailyRepeatClearOverlay(): void {
     AudioManager.playBadgeUnlockSound();
+    const hasTripleOffer = this.lastClearRewardCoins > 0;
     const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
       titleText: '重温通关',
       ribbonText: `✦ 今日配方已收入图鉴 ✦`,
-      tallBoard: false,
+      tallBoard: hasTripleOffer,
       showStars: true,
       celebrateBurst: true,
       showMascot: true,
@@ -4276,27 +4376,101 @@ export class DailyLimitedScene implements Scene {
       createCoinIcon(52),
       null,
     );
-    coinCard.scale.set(isCompact ? 0.88 : 0.96);
-    coinCard.position.set(0, Math.round(-panelH * 0.035));
+    coinCard.scale.set(isCompact ? 0.84 : 0.92);
+    coinCard.position.set(0, Math.round(-panelH * (hasTripleOffer ? 0.08 : 0.035)));
     contentLayer.addChild(coinCard);
 
-    const msg = new PIXI.Text('今日秘制配方已收藏，明日再来解锁全新饮品！', {
-      fontFamily: FONT,
-      fontSize: isCompact ? 16 : 18,
-      fill: 0x7a4822,
-      fontWeight: '800',
-      align: 'center',
-    });
-    msg.anchor.set(0.5);
-    msg.resolution = 2;
-    if (msg.width > innerW - 14) msg.scale.set((innerW - 14) / msg.width);
-    msg.position.set(0, Math.round(panelH * 0.178));
-    contentLayer.addChild(msg);
+    if (hasTripleOffer) {
+      const extraCoins = this.lastClearRewardCoins * 2;
+      const bonusTokens = 5;
+      const tripleTotal = this.lastClearRewardCoins * 3;
+      trackAdEntryShow(
+        {
+          scene: 'daily_limited_clear_triple',
+          levelId: this.level.themeId,
+          extra: { first_clear: false, base_coins: this.lastClearRewardCoins },
+        },
+        DAILY_LIMITED_REWARDED_AD_UNIT_ID,
+      );
+      let tripleClaimed = false;
+      let tripleBusy = false;
+      const tripleY = Math.round(panelH * 0.195);
+      const tripleBtn = createStorybookCtaPill(
+        `3倍领赏 +${tripleTotal}币 +${bonusTokens}果徽`,
+        Math.min(innerW - 8, 396),
+        isCompact ? 62 : 68,
+        'orange',
+        () => {
+          if (tripleClaimed || tripleBusy) return;
+          tripleBusy = true;
+          AudioManager.playButtonSound();
+          void (async () => {
+            try {
+              const adRes = await showRewardedAd(
+                {
+                  scene: 'daily_limited_clear_triple',
+                  levelId: this.level.themeId,
+                  extra: { first_clear: false, extra_coins: extraCoins },
+                },
+                DAILY_LIMITED_REWARDED_AD_UNIT_ID,
+              );
+              if (adRes === 'completed' || adRes === 'unavailable') {
+                if (adRes === 'unavailable') {
+                  recordDailyAdMilestoneView();
+                }
+                tripleClaimed = true;
+                addCoins(extraCoins);
+                addStarTokens(bonusTokens);
+                AudioManager.playCoinSparkleSound();
+                this.coinBar.refresh();
+                this.coinBar.bump();
+                this.coinBar.showGainPopup(extraCoins);
+                if (!tripleBtn.destroyed) tripleBtn.visible = false;
+                const doneTxt = new PIXI.Text(`✦ 已领 3 倍赏金（+${tripleTotal}币 · +${bonusTokens}果徽）✦`, {
+                  fontFamily: FONT,
+                  fontSize: 16.5,
+                  fill: 0x3b8c2a,
+                  fontWeight: '900',
+                });
+                doneTxt.anchor.set(0.5);
+                doneTxt.resolution = 2;
+                if (doneTxt.width > innerW - 12) doneTxt.scale.set((innerW - 12) / doneTxt.width);
+                doneTxt.position.set(0, tripleY);
+                if (!contentLayer.destroyed) contentLayer.addChild(doneTxt);
+                this.toast(`3倍赏金到账！额外 +${extraCoins}币 +${bonusTokens}果徽`);
+              } else if (adRes === 'skipped') {
+                this.toast('看完视频即可领 3 倍赏金');
+              } else {
+                this.toast('广告暂不可用，请稍后再试');
+              }
+            } finally {
+              tripleBusy = false;
+            }
+          })();
+        },
+        { fontSize: isCompact ? 20 : 22, leftIcon: createStorybookVideoIcon(0.84) },
+      );
+      tripleBtn.position.set(0, tripleY);
+      contentLayer.addChild(tripleBtn);
+    } else {
+      const msg = new PIXI.Text('今日秘制配方已收藏，明日再来解锁全新饮品！', {
+        fontFamily: FONT,
+        fontSize: isCompact ? 16 : 18,
+        fill: 0x7a4822,
+        fontWeight: '800',
+        align: 'center',
+      });
+      msg.anchor.set(0.5);
+      msg.resolution = 2;
+      if (msg.width > innerW - 14) msg.scale.set((innerW - 14) / msg.width);
+      msg.position.set(0, Math.round(panelH * 0.178));
+      contentLayer.addChild(msg);
+    }
 
     const secGap = 14;
     const secW = Math.floor((Math.min(innerW - 10, 386) - secGap) / 2);
-    const secH = isCompact ? 56 : 62;
-    const secY = Math.round(panelH * 0.305);
+    const secH = isCompact ? 54 : 60;
+    const secY = Math.round(panelH * (hasTripleOffer ? 0.345 : 0.305));
     const replayBtn = createStorybookCtaPill(
       '再来一局',
       secW,
@@ -4319,6 +4493,7 @@ export class DailyLimitedScene implements Scene {
       () => {
         AudioManager.playButtonSound();
         SceneManager.switchTo('home');
+        void tryShowGentleInterstitial({ scene: 'daily_limited_back_home' });
       },
       { fontSize: 22 },
     );

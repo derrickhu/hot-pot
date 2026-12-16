@@ -61,6 +61,8 @@ import {
   MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS,
   readMilkTeaShopProgress,
 } from '@/game/MilkTeaShopProgress';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
+import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
 import { getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
 import { settleMilkTeaShopRound, type MilkTeaShopRoundRewardResult } from '@/game/MilkTeaShopRewards';
 import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
@@ -83,7 +85,13 @@ import {
   markMilkTeaTutorialDone,
 } from '@/utils/tutorialState';
 import { loadBowlSubpackage, loadGachaAssetsSubpackage, loadMilkTeaDemoSubpackage } from '@/utils/loadBowlSubpackage';
-import { MILK_TEA_SHOP_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
+import {
+  MILK_TEA_SHOP_REWARDED_AD_UNIT_ID,
+  showRewardedAd,
+  trackAdEntryShow,
+  warmupRewardedAd,
+} from '@/utils/rewardedAd';
 import {
   createCompactStorybookBoardShell,
   createStorybookCtaPill,
@@ -429,6 +437,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       onHome: () => {
         this.endDrag(false);
         SceneManager.switchTo('home');
+        void tryShowGentleInterstitial({ scene: 'milk_tea_back_home' });
       },
       onContinue: () => {},
     });
@@ -2095,6 +2104,9 @@ export class MilkTeaTrayDemoScene implements Scene {
         extra: { cell_index: cellIndex, shop_level: this.currentRound.shopLevel },
       }, MILK_TEA_SHOP_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         this.applyCellUnlock(cellIndex, '已观看广告，格子解锁。');
         analytics.track('milk_tea_shop_cell_unlock_ad', {
           cell_index: cellIndex,
@@ -2232,6 +2244,10 @@ export class MilkTeaTrayDemoScene implements Scene {
       ticketBtn.position.set(0, 152);
       stage.addChild(ticketBtn);
     } else {
+      trackAdEntryShow(
+        { scene: 'milk_tea_tool_use', extra: { tool_id: toolId, shop_level: this.currentRound.shopLevel } },
+        MILK_TEA_SHOP_REWARDED_AD_UNIT_ID,
+      );
       const adBtn = createStorybookCtaPill(
         '看广告免费用',
         356,
@@ -2300,6 +2316,9 @@ export class MilkTeaTrayDemoScene implements Scene {
         extra: { tool_id: toolId, shop_level: this.currentRound.shopLevel },
       }, MILK_TEA_SHOP_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         this.dismissOverlay(panelRoot);
         this.activateToolAfterReward(toolId);
         analytics.track('milk_tea_shop_tool_use', {
@@ -3567,22 +3586,24 @@ export class MilkTeaTrayDemoScene implements Scene {
     });
   }
 
-  /** 旗舰绘本风营业过关 / 店铺升级新品庆典弹窗（旋转金光圣芒 + 五彩礼花 + 欢呼店长 + 3金星 + 悬浮新品展台） */
+  /** 旗舰绘本风营业过关 / 店铺升级新品庆典弹窗（旋转金光圣芒 + 五彩礼花 + 欢呼店长 + 3金星 + 3倍赏金主焦） */
   private showRoundClearOverlay(result: MilkTeaShopRoundRewardResult): void {
     AudioManager.playBadgeUnlockSound();
     const isLevelUp = result.levelUps > 0;
+    const hasTripleOffer = result.coins > 0;
     const { root, contentLayer, panelW, panelH, isCompact, addSpotlightStage } = createCelebrationResultShell({
       titleText: isLevelUp ? '店铺升级' : '营业过关',
       ribbonText: isLevelUp
         ? `✦ Lv.${result.previousLevel} → Lv.${result.state.shopLevel} 晋级 ✦`
         : `✦ 果茶店 Lv.${result.state.shopLevel} ✦`,
-      tallBoard: isLevelUp,
+      tallBoard: isLevelUp || hasTripleOffer,
       showStars: true,
       celebrateBurst: true,
       showMascot: true,
     });
 
     const innerW = Math.round(panelW * 0.78);
+    let coinTextRef: PIXI.Text | null = null;
 
     if (isLevelUp) {
       const previousDef = getMilkTeaShopLevelDef(result.previousLevel);
@@ -3590,28 +3611,28 @@ export class MilkTeaTrayDemoScene implements Scene {
       const unlocked = this.drinkDefs.slice(previousDef.unlockedDrinkCount, currentDef.unlockedDrinkCount);
       const heroDrink = unlocked[0] ?? this.activeDrinks[0];
       if (heroDrink) {
-        const cup = this.createDrinkVisual(heroDrink.id, isCompact ? 96 : 108, isCompact ? 92 : 104);
-        addSpotlightStage(cup, isCompact ? 62 : 70, Math.round(-panelH * 0.095), {
+        const cup = this.createDrinkVisual(heroDrink.id, isCompact ? 88 : 98, isCompact ? 84 : 94);
+        addSpotlightStage(cup, isCompact ? 56 : 64, Math.round(-panelH * 0.125), {
           showNewBadge: true,
           tintHex: 0xffdf72,
         });
 
         const tag = new PIXI.Text(`解锁招牌新品 · ${heroDrink.name}`, {
           fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: isCompact ? 21 : 24,
+          fontSize: isCompact ? 20 : 22,
           fill: 0x5c2c10,
           fontWeight: '900',
         });
         tag.anchor.set(0.5);
         tag.resolution = 2;
         if (tag.width > innerW - 14) tag.scale.set((innerW - 14) / tag.width);
-        tag.position.set(0, Math.round(panelH * 0.068));
+        tag.position.set(0, Math.round(panelH * 0.028));
         contentLayer.addChild(tag);
       }
 
       // 升级金币奖励行
       const coinRow = new PIXI.Container();
-      coinRow.position.set(0, Math.round(panelH * 0.132));
+      coinRow.position.set(0, Math.round(panelH * 0.09));
       const cIcon = createCoinIcon(15);
       const cText = new PIXI.Text(
         result.synergyBonusCoins > 0
@@ -3631,8 +3652,9 @@ export class MilkTeaTrayDemoScene implements Scene {
       cText.position.set(-cw / 2 + 38, 0);
       coinRow.addChild(cIcon, cText);
       contentLayer.addChild(coinRow);
+      coinTextRef = cText;
     } else {
-      const heroY = Math.round(-panelH * 0.112);
+      const heroY = Math.round(-panelH * 0.145);
       const aura = createSoftWarmAuraSprite(190, 0xffd75e, 0.55);
       aura.position.set(0, heroY);
       contentLayer.addChild(aura);
@@ -3658,6 +3680,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       coinVal.position.set(-span / 2 + iconGap, 0);
       coinRow.addChild(coinIcon, coinVal);
       contentLayer.addChild(coinRow);
+      coinTextRef = coinVal;
 
       if (result.synergyBonusCoins > 0) {
         const syn = new PIXI.Text(`含全游果坊口碑分红 +${result.synergyBonusCoins} 币`, {
@@ -3679,7 +3702,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       const hintStr = isMax
         ? '已达最高皇冠店级！'
         : `再通 ${remaining} 局升至 Lv.${result.state.shopLevel + 1}`;
-      const barY = Math.round(panelH * 0.055);
+      const barY = Math.round(panelH * 0.012);
       const hint = new PIXI.Text(hintStr, {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: isCompact ? 18 : 20,
@@ -3708,30 +3731,109 @@ export class MilkTeaTrayDemoScene implements Scene {
       contentLayer.addChild(bar);
     }
 
-    const nextBtn = createStorybookCtaPill(
-      isLevelUp ? '去尝新杯 ▸' : '继续营业 ▸',
-      Math.min(innerW - 14, 356),
-      isCompact ? 68 : 76,
-      'green',
-      () => {
-        AudioManager.playButtonSound();
-        this.dismissOverlay(root);
-        this.startRound();
-      },
-      { fontSize: isCompact ? 26 : 29 },
-    );
-    nextBtn.position.set(0, Math.round(panelH * (isLevelUp ? 0.245 : 0.205)));
-    contentLayer.addChild(nextBtn);
+    // 主焦金色按钮：看广告 3 倍领赏（额外 +2× 金币 +5 果徽）
+    if (hasTripleOffer) {
+      const extraCoins = result.coins * 2;
+      const bonusTokens = 5;
+      const tripleTotal = result.coins * 3;
+      trackAdEntryShow(
+        { scene: 'milk_tea_clear_triple', extra: { shop_level: result.state.shopLevel, base_coins: result.coins } },
+        MILK_TEA_SHOP_REWARDED_AD_UNIT_ID,
+      );
+      let tripleClaimed = false;
+      const tripleY = Math.round(panelH * 0.195);
+      const tripleBtn = createStorybookCtaPill(
+        `3倍领赏 +${tripleTotal}币 +${bonusTokens}果徽`,
+        Math.min(innerW - 6, 396),
+        isCompact ? 62 : 68,
+        'orange',
+        () => {
+          if (tripleClaimed || this.rewardedAdBusy) return;
+          AudioManager.playButtonSound();
+          this.rewardedAdBusy = true;
+          void (async () => {
+            try {
+              const adRes = await showRewardedAd(
+                {
+                  scene: 'milk_tea_clear_triple',
+                  extra: { shop_level: result.state.shopLevel, extra_coins: extraCoins },
+                },
+                MILK_TEA_SHOP_REWARDED_AD_UNIT_ID,
+              );
+              if (adRes === 'completed' || adRes === 'unavailable') {
+                if (adRes === 'unavailable') {
+                  recordDailyAdMilestoneView();
+                }
+                tripleClaimed = true;
+                addCoins(extraCoins);
+                addStarTokens(bonusTokens);
+                if (coinTextRef && !coinTextRef.destroyed) {
+                  coinTextRef.text = isLevelUp ? `营业金币 +${tripleTotal}（已3倍）` : `+${tripleTotal}`;
+                }
+                if (!tripleBtn.destroyed) {
+                  tripleBtn.visible = false;
+                }
+                const doneTxt = new PIXI.Text(`✦ 已领 3 倍赏金（+${tripleTotal}币 · +${bonusTokens}果徽）✦`, {
+                  fontFamily: STORYBOOK_FONT_FAMILY,
+                  fontSize: 17,
+                  fill: 0x3b8c2a,
+                  fontWeight: '900',
+                });
+                doneTxt.anchor.set(0.5);
+                doneTxt.resolution = 2;
+                if (doneTxt.width > innerW - 12) doneTxt.scale.set((innerW - 12) / doneTxt.width);
+                doneTxt.position.set(0, tripleY);
+                if (!contentLayer.destroyed) contentLayer.addChild(doneTxt);
+                const target = this.overlayRoot.toLocal(this.coinBar.getCoinIconGlobalPos());
+                spawnFlyingCoinsToTarget(
+                  this.overlayRoot,
+                  Game.logicWidth * 0.5,
+                  Game.logicHeight * 0.55,
+                  target.x,
+                  target.y,
+                  Math.min(7, Math.max(4, Math.ceil(extraCoins / 6))),
+                  (idx) => {
+                    if (idx === 0) {
+                      AudioManager.playCoinSparkleSound();
+                      this.coinBar.showGainPopup(extraCoins);
+                    }
+                    this.coinBar.refresh();
+                    this.coinBar.bump();
+                  },
+                );
+              } else if (adRes === 'skipped') {
+                this.showToolToast('看完视频即可领 3 倍赏金');
+              } else {
+                this.showToolToast('广告暂不可用，请稍后再试');
+              }
+            } finally {
+              this.rewardedAdBusy = false;
+            }
+          })();
+        },
+        { fontSize: isCompact ? 20 : 22, leftIcon: createStorybookVideoIcon(0.84) },
+      );
+      tripleBtn.position.set(0, tripleY);
+      contentLayer.addChild(tripleBtn);
+    }
+
+    // 底部清晰双钮：分享领金币（左） + 继续营业（右）
+    const secY = Math.round(panelH * 0.34);
+    const secGap = 12;
+    const spanW = Math.min(innerW - 6, 396);
+    const shareW = Math.round((spanW - secGap) * 0.48);
+    const nextW = spanW - secGap - shareW;
+    const secH = isCompact ? 54 : 60;
 
     let canClaim = canClaimMilkTeaShopDailyShareReward();
     let busy = false;
     const shareLabel = canClaim
-      ? `分享领 +${MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS} 金币`
+      ? `分享 +${MILK_TEA_SHOP_DAILY_SHARE_REWARD_COINS}币`
       : '炫耀给好友';
     const shareBtn = createStorybookCtaPill(
       shareLabel,
-      Math.min(innerW - 54, 296),
-      isCompact ? 52 : 58,
+      shareW,
+      secH,
       'cream',
       () => {
         if (busy) return;
@@ -3778,10 +3880,25 @@ export class MilkTeaTrayDemoScene implements Scene {
           busy = false;
         })();
       },
-      { fontSize: 20 },
+      { fontSize: 19 },
     );
-    shareBtn.position.set(0, Math.round(panelH * (isLevelUp ? 0.365 : 0.335)));
+    shareBtn.position.set(Math.round(-spanW / 2 + shareW / 2), secY);
     contentLayer.addChild(shareBtn);
+
+    const nextBtn = createStorybookCtaPill(
+      isLevelUp ? '去尝新杯 ▸' : '继续营业 ▸',
+      nextW,
+      secH,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.dismissOverlay(root);
+        this.startRound();
+      },
+      { fontSize: isCompact ? 22 : 24 },
+    );
+    nextBtn.position.set(Math.round(spanW / 2 - nextW / 2), secY);
+    contentLayer.addChild(nextBtn);
 
     this.overlayRoot.addChild(root);
   }
@@ -3792,6 +3909,13 @@ export class MilkTeaTrayDemoScene implements Scene {
       return;
     }
     this.failOverlayOpen = true;
+    trackAdEntryShow(
+      {
+        scene: 'milk_tea_fail_revive',
+        extra: { shop_level: this.currentRound.shopLevel, delivered: this.delivered },
+      },
+      MILK_TEA_SHOP_REWARDED_AD_UNIT_ID,
+    );
     analytics.track('milk_tea_shop_end', {
       result: 'fail',
       shop_level: this.currentRound.shopLevel,
@@ -3847,6 +3971,7 @@ export class MilkTeaTrayDemoScene implements Scene {
             this.dismissOverlay(failRoot);
             this.failOverlayOpen = false;
             SceneManager.switchTo('home');
+            void tryShowGentleInterstitial({ scene: 'milk_tea_back_home' });
           },
         },
       ],
@@ -3870,6 +3995,9 @@ export class MilkTeaTrayDemoScene implements Scene {
         },
       }, MILK_TEA_SHOP_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         this.dismissOverlay(panelRoot);
         this.reviveByClearingBoard();
         analytics.track('milk_tea_shop_fail_revive', {

@@ -13,6 +13,7 @@ import {
 import { getDailyModifierForDay } from '@/game/DailyLimitedLogic';
 import { createCoinIcon } from '@/gameobjects/CoinBar';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
+import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
 import { showRewardedAd } from '@/utils/rewardedAd';
 import {
   createStorybookCtaPill,
@@ -565,6 +566,9 @@ export class DailyJournalCalendarOverlay extends PIXI.Container {
       if (result !== 'completed' && result !== 'unavailable') {
         this.callbacks.onToast(result === 'skipped' ? '看完广告才能解锁补挑哦' : '广告加载失败，请稍后再试');
         return;
+      }
+      if (result === 'unavailable') {
+        recordDailyAdMilestoneView();
       }
       unlockCatchupDayByAd(entry.dayOfMonth);
       this.close();

@@ -107,6 +107,8 @@ declare const wx: {
   createRewardedVideoAd?: (options: { adUnitId: string; multiton?: boolean }) => {
     load: () => Promise<void>;
     show: () => Promise<void>;
+    onLoad?: (handler: () => void) => void;
+    offLoad?: (handler: () => void) => void;
     onClose: (handler: (res?: { isEnded?: boolean }) => void) => void;
     offClose?: (handler: (res?: { isEnded?: boolean }) => void) => void;
     onError: (handler: (err: { errMsg?: string; errCode?: number }) => void) => void;

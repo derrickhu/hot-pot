@@ -49,13 +49,18 @@ import {
 } from '@/game/CosmeticCollectionState';
 import { getFruitShopStarSummary } from '@/game/CrossModeSynergy';
 import {
+  claimGachaAdCoinGrant,
+  GACHA_AD_COIN_GRANT_AMOUNT,
+  getGachaDailyAdStatus,
   getGachaPullsUntilRare,
   pullGachaOnce,
+  pullGachaOnceByAd,
   pullGachaTen,
   type GachaBatchPullResult,
   type GachaPullResult,
   type GachaResolvedDrop,
 } from '@/game/GachaState';
+import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
 import { getUniversalToolTicketCount } from '@/game/UniversalToolTickets';
 import { addCoins, getCoinBalance } from '@/game/Wallet';
 import {
@@ -65,7 +70,12 @@ import {
   createCoinIcon,
 } from '@/gameobjects/CoinBar';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
-import { showRewardedAd } from '@/utils/rewardedAd';
+import {
+  GAMEPLAY_REWARDED_AD_UNIT_ID,
+  showRewardedAd,
+  trackAdEntryShow,
+  warmupRewardedAd,
+} from '@/utils/rewardedAd';
 import {
   GACHA_CAPSULE_R_ICON_KEY,
   GACHA_CAPSULE_R_ICON_PATH,
@@ -83,6 +93,7 @@ import {
 import { gameTopBarY, GAME_TOP_BAR_BACK_X, GAME_TOP_BAR_COIN_X } from '@/utils/gameTopBarLayout';
 import { loadBowlSubpackage, loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
+  createCompactStorybookBoardShell,
   createFullBleedDim,
   createStorybookCtaPill,
   createStorybookRibbonBadge,
@@ -268,6 +279,7 @@ export class GachaScene implements Scene {
   private exchangeScrollY = 0;
   private exchangeDragging = false;
   private shopRefreshAdBusy = false;
+  private gachaAdBusy = false;
 
   constructor() {
     this.container.sortableChildren = true;
@@ -339,6 +351,14 @@ export class GachaScene implements Scene {
       this.refreshAllUi();
     });
     this.refreshAllUi();
+    warmupRewardedAd(GAMEPLAY_REWARDED_AD_UNIT_ID);
+    const dailyAd = getGachaDailyAdStatus();
+    if (dailyAd.freePullsRemaining > 0) {
+      trackAdEntryShow({
+        scene: 'gacha_free_ad_pull',
+        extra: { remaining: dailyAd.freePullsRemaining },
+      });
+    }
     Game.ticker.add(this.mainTick);
   }
 
@@ -993,20 +1013,35 @@ export class GachaScene implements Scene {
   private refreshButtons(): void {
     destroyContainerChildren(this.buttonsRoot);
     const balance = getCoinBalance();
+    const dailyAd = getGachaDailyAdStatus();
     const isCompact = Game.logicHeight < 1420;
     const btnH = isCompact ? 76 : 84;
 
-    const singleBtn = this.createPullActionButton({
-      width: 266,
-      height: btnH,
-      title: '抽 1 次',
-      cost: GACHA_PULL_COST,
-      affordable: balance >= GACHA_PULL_COST,
-      variant: 'blue',
-      onTap: () => this.triggerSinglePull(),
-    });
-    singleBtn.position.set(-184, 0);
-    this.buttonsRoot.addChild(singleBtn);
+    if (dailyAd.freePullsRemaining > 0) {
+      const freeBtn = this.createFreeAdPullButton(
+        266,
+        btnH,
+        dailyAd.freePullsRemaining,
+        dailyAd.freePullCap,
+        () => {
+          void this.triggerFreeAdPull();
+        },
+      );
+      freeBtn.position.set(-184, 0);
+      this.buttonsRoot.addChild(freeBtn);
+    } else {
+      const singleBtn = this.createPullActionButton({
+        width: 266,
+        height: btnH,
+        title: '抽 1 次',
+        cost: GACHA_PULL_COST,
+        affordable: balance >= GACHA_PULL_COST,
+        variant: 'blue',
+        onTap: () => this.triggerSinglePull(),
+      });
+      singleBtn.position.set(-184, 0);
+      this.buttonsRoot.addChild(singleBtn);
+    }
 
     const tenBtn = this.createPullActionButton({
       width: 356,
@@ -1020,6 +1055,62 @@ export class GachaScene implements Scene {
     });
     tenBtn.position.set(148, 0);
     this.buttonsRoot.addChild(tenBtn);
+  }
+
+  private createFreeAdPullButton(
+    w: number,
+    h: number,
+    remaining: number,
+    cap: number,
+    onTap: () => void,
+  ): PIXI.Container {
+    const root = new PIXI.Container();
+    const greenTex = getStorybookModalV2Tex('ctaGreen');
+    if (greenTex && greenTex.width > 2) {
+      const bsp = new PIXI.Sprite(greenTex);
+      bsp.anchor.set(0.5);
+      bsp.width = w;
+      bsp.height = h;
+      root.addChild(bsp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0x47bd33, 1);
+      g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      g.endFill();
+      root.addChild(g);
+    }
+
+    const videoIc = createStorybookVideoIcon(0.84);
+    const title = new PIXI.Text('免费抽 1 次', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 26,
+      fill: 0xffffff,
+      fontWeight: '900',
+      stroke: 0x1a5912,
+      strokeThickness: 6,
+      lineJoin: 'round',
+    });
+    title.anchor.set(0, 0.5);
+    title.resolution = 2;
+
+    const totalW = 30 + 10 + title.width;
+    videoIc.position.set(-totalW / 2 + 15, -1);
+    title.position.set(-totalW / 2 + 40, -2);
+    root.addChild(videoIc, title);
+
+    const ribWrap = this.createPaintedRibbonTag(`今日免费 ${remaining}/${cap}`, 152, 36, 13.5);
+    ribWrap.position.set(w / 2 - 74, -h / 2 - 4);
+    root.addChild(ribWrap);
+
+    root.eventMode = 'static';
+    root.cursor = 'pointer';
+    root.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
+    attachStorybookPressScale(root, 1);
+    root.on('pointertap', () => {
+      if (this.ceremonyActive) return;
+      onTap();
+    });
+    return root;
   }
 
   private createPullActionButton(opts: {
@@ -1268,21 +1359,186 @@ export class GachaScene implements Scene {
   private triggerSinglePull(): void {
     const res: GachaPullResult = pullGachaOnce();
     if (!res.ok || !res.drop) {
-      this.showToast(`金币不足，单抽需要 ${GACHA_PULL_COST} 金币`);
+      if (getGachaDailyAdStatus().coinGrantsRemaining > 0) {
+        this.openCoinRefillModal(GACHA_PULL_COST);
+      } else {
+        this.showToast(`金币不足，单抽需要 ${GACHA_PULL_COST} 金币`);
+      }
       return;
     }
     this.refreshAllUi();
     this.playDramaticDropCeremony([res.drop], false);
   }
 
+  private async triggerFreeAdPull(): Promise<void> {
+    if (this.ceremonyActive || this.gachaAdBusy) return;
+    const status = getGachaDailyAdStatus();
+    if (status.freePullsRemaining <= 0) {
+      this.refreshButtons();
+      return;
+    }
+    AudioManager.playButtonSound();
+    this.gachaAdBusy = true;
+    try {
+      const adRes = await showRewardedAd({
+        scene: 'gacha_free_ad_pull',
+        extra: { used_after: status.freePullsUsed + 1 },
+      });
+      if (adRes !== 'completed' && adRes !== 'unavailable') {
+        this.showToast(adRes === 'skipped' ? '看完视频即可免费抽 1 次彩蛋' : '视频暂不可用，请稍后再试');
+        return;
+      }
+      if (adRes === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
+      const res = pullGachaOnceByAd();
+      if (!res.ok || !res.drop) {
+        this.refreshAllUi();
+        return;
+      }
+      this.refreshAllUi();
+      this.playDramaticDropCeremony([res.drop], false);
+    } finally {
+      this.gachaAdBusy = false;
+    }
+  }
+
   private triggerTenPull(): void {
     const res: GachaBatchPullResult = pullGachaTen();
     if (!res.ok || res.drops.length === 0) {
-      this.showToast(`金币不足，十连需要 ${GACHA_TEN_PULL_COST} 金币`);
+      if (getGachaDailyAdStatus().coinGrantsRemaining > 0) {
+        this.openCoinRefillModal(GACHA_TEN_PULL_COST);
+      } else {
+        this.showToast(`金币不足，十连需要 ${GACHA_TEN_PULL_COST} 金币`);
+      }
       return;
     }
     this.refreshAllUi();
     this.playDramaticDropCeremony(res.drops, true);
+  }
+
+  /** 金币不足一键看广告领 60 金币（恰好够单抽 1 次 · 每日限 3 次 · 一体化手绘看板） */
+  private openCoinRefillModal(neededCoins: number): void {
+    this.closeModal();
+    const status = getGachaDailyAdStatus();
+    if (status.coinGrantsRemaining <= 0) {
+      this.showToast(`金币不足，需要 ${neededCoins} 金币`);
+      return;
+    }
+    trackAdEntryShow({
+      scene: 'gacha_coin_refill_ad',
+      extra: { needed_coins: neededCoins, remaining: status.coinGrantsRemaining },
+    });
+
+    const { root, stage } = createCompactStorybookBoardShell(
+      '金币补给',
+      () => {
+        AudioManager.playButtonSound();
+        this.closeModal();
+      },
+      true,
+      true,
+    );
+
+    const aura = createSoftWarmAuraSprite(216, 0xffd75e, 0.58);
+    aura.position.set(0, -86);
+    stage.addChild(aura);
+
+    const coinIc = createCoinIcon(56);
+    coinIc.position.set(0, -96);
+    stage.addChild(coinIc);
+
+    const amountTxt = new PIXI.Text(`+${GACHA_AD_COIN_GRANT_AMOUNT} 金币`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 40,
+      fill: 0xe66212,
+      fontWeight: '900',
+      stroke: 0xfff8e2,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+    });
+    amountTxt.anchor.set(0.5);
+    amountTxt.resolution = 2;
+    amountTxt.position.set(0, -14);
+    stage.addChild(amountTxt);
+
+    const sub = new PIXI.Text(`立刻够抽 1 次彩蛋 · 今日余 ${status.coinGrantsRemaining}/${status.coinGrantCap} 次`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: 0x7c4a22,
+      fontWeight: '900',
+    });
+    sub.anchor.set(0.5);
+    sub.resolution = 2;
+    sub.position.set(0, 38);
+    stage.addChild(sub);
+
+    const claimBtn = createStorybookCtaPill(
+      `免费领 +${GACHA_AD_COIN_GRANT_AMOUNT} 金币`,
+      360,
+      82,
+      'orange',
+      () => {
+        void this.handleClaimGachaCoinRefillByAd();
+      },
+      { fontSize: 26, leftIcon: createStorybookVideoIcon(0.92) },
+    );
+    claimBtn.position.set(0, 130);
+    stage.addChild(claimBtn);
+
+    const skipTxt = new PIXI.Text('去闯关赚金币 ›', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: 0x855028,
+      fontWeight: '900',
+    });
+    skipTxt.anchor.set(0.5);
+    skipTxt.resolution = 2;
+    skipTxt.position.set(0, 198);
+    skipTxt.eventMode = 'static';
+    skipTxt.cursor = 'pointer';
+    skipTxt.hitArea = new PIXI.Rectangle(-110, -22, 220, 44);
+    skipTxt.on('pointertap', () => {
+      AudioManager.playButtonSound();
+      this.closeModal();
+    });
+    stage.addChild(skipTxt);
+
+    this.modalLayer.addChild(root);
+  }
+
+  private async handleClaimGachaCoinRefillByAd(): Promise<void> {
+    if (this.gachaAdBusy) return;
+    const status = getGachaDailyAdStatus();
+    if (status.coinGrantsRemaining <= 0) {
+      this.closeModal();
+      return;
+    }
+    AudioManager.playButtonSound();
+    this.gachaAdBusy = true;
+    try {
+      const adRes = await showRewardedAd({
+        scene: 'gacha_coin_refill_ad',
+        extra: { used_after: status.coinGrantsUsed + 1 },
+      });
+      if (adRes !== 'completed' && adRes !== 'unavailable') {
+        this.showToast(adRes === 'skipped' ? '看完视频即可立领 60 金币' : '视频暂不可用，请稍后再试');
+        return;
+      }
+      if (adRes === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
+      const grant = claimGachaAdCoinGrant();
+      if (grant.ok) {
+        AudioManager.playCoinSparkleSound();
+        this.closeModal();
+        this.refreshAllUi();
+        this.coinBar.showGainPopup(grant.coinsGranted);
+        this.showToast(`已领 +${grant.coinsGranted} 金币，快来抽彩蛋！`);
+      }
+    } finally {
+      this.gachaAdBusy = false;
+    }
   }
 
   /**
@@ -1697,20 +1953,30 @@ export class GachaScene implements Scene {
     );
     closeBtn.position.set(W / 2 - 154, btnY);
 
+    const dailyAdAfter = getGachaDailyAdStatus();
+    const canFreeAgain = !isTenPull && dailyAdAfter.freePullsRemaining > 0;
     const againCost = isTenPull ? GACHA_TEN_PULL_COST : GACHA_PULL_COST;
     const againBtn = createStorybookCtaPill(
-      isTenPull ? `再十连 · ${againCost}` : `再抽1次 · ${againCost}`,
-      276,
+      canFreeAgain
+        ? `免费再抽 (${dailyAdAfter.freePullsRemaining}/${dailyAdAfter.freePullCap})`
+        : isTenPull
+          ? `再十连 · ${againCost}`
+          : `再抽1次 · ${againCost}`,
+      284,
       78,
       'orange',
       () => {
         AudioManager.playButtonSound();
         this.clearCeremony();
         this.ceremonyActive = false;
-        if (isTenPull) this.triggerTenPull();
+        if (canFreeAgain) void this.triggerFreeAdPull();
+        else if (isTenPull) this.triggerTenPull();
         else this.triggerSinglePull();
       },
-      { fontSize: 25 },
+      {
+        fontSize: canFreeAgain ? 23 : 25,
+        leftIcon: canFreeAgain ? createStorybookVideoIcon(0.84) : undefined,
+      },
     );
     againBtn.position.set(W / 2 + 138, btnY);
     this.ceremonyLayer.addChild(closeBtn, againBtn);
@@ -2735,6 +3001,12 @@ export class GachaScene implements Scene {
       resetHint.position.set(-246, footerY);
       panel.addChild(resetHint);
 
+      if (dailyShop.canRefreshByAd) {
+        trackAdEntryShow({
+          scene: 'gacha_daily_shop_refresh',
+          extra: { refresh_count: dailyShop.refreshCount },
+        });
+      }
       const refreshLabel = dailyShop.canRefreshByAd
         ? `看广告换一批 (${dailyShop.refreshCount}/${dailyShop.maxRefreshes})`
         : '今日刷新已用完';
@@ -2900,6 +3172,9 @@ export class GachaScene implements Scene {
       if (res !== 'completed' && res !== 'unavailable') {
         this.showToast(res === 'skipped' ? '看完视频即可换一批碎片货架' : '视频暂不可用，请稍后再试');
         return;
+      }
+      if (res === 'unavailable') {
+        recordDailyAdMilestoneView();
       }
       const next = refreshDailyShardShopByAd();
       if (next.ok) {

@@ -5,6 +5,7 @@ import {
   claimDailyAllClearChest,
   claimDailyQuest,
   claimTodayCheckIn,
+  claimTodayCheckInDouble,
   DAILY_ALL_CLEAR_CHEST_REWARDS,
   getDailyActivitySummary,
   type CheckInDayView,
@@ -14,9 +15,19 @@ import {
   type DailyQuestJumpTarget,
   type DailyQuestView,
 } from '@/game/DailyActivityState';
-import { createCoinIcon } from '@/gameobjects/CoinBar';
+import {
+  claimDailyAdMilestoneTier,
+  getDailyAdMilestoneSummary,
+  recordDailyAdMilestoneView,
+  type DailyAdMilestoneSummary,
+  type DailyAdMilestoneTierView,
+} from '@/game/DailyAdMilestoneState';
+import { CoinBar, createCoinIcon } from '@/gameobjects/CoinBar';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import { createRewardIconNode, preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
+import { showRewardedAd, trackAdEntryShow } from '@/utils/rewardedAd';
+import { createStorybookCtaPill, preloadStorybookModalBoardsV2 } from '@/utils/storybookModalBoards';
 import {
   attachStorybookPressScale,
   createSoftWarmAuraSprite,
@@ -28,12 +39,14 @@ import {
 } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
+void CoinBar;
+
 export interface DailyActivityOverlayCallbacks {
   readonly onRewardClaimed?: (coinsGranted: number, summaryLabel: string) => void;
   readonly onJumpToMode?: (target: DailyQuestJumpTarget) => void;
 }
 
-type DailyActivityTab = 'checkin' | 'quests';
+type DailyActivityTab = 'checkin' | 'quests' | 'adMilestone';
 
 const FONT_FAMILY = STORYBOOK_FONT_FAMILY;
 
@@ -70,6 +83,7 @@ export function preloadDailyActivityV2Assets(): Promise<void> {
       await Promise.all([
         loadGachaAssetsSubpackage(),
         preloadStorybookUiKit(),
+        preloadStorybookModalBoardsV2(),
         preloadGachaRewardIconTextures(),
       ]);
       await Promise.all(
@@ -111,6 +125,8 @@ export class DailyActivityOverlay extends PIXI.Container {
   private pulseClock = 0;
   private pulseTargets: PIXI.Container[] = [];
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private adBusy = false;
+  private readonly trackedAdEntryKeys = new Set<string>();
 
   constructor(screenW: number, screenH: number, callbacks: DailyActivityOverlayCallbacks = {}) {
     super();
@@ -146,8 +162,17 @@ export class DailyActivityOverlay extends PIXI.Container {
       this.activeTab = initialTab;
     } else {
       const hasQuestClaimable = summary.quests.some((q) => q.claimable) || summary.allClearChestClaimable;
-      this.activeTab = !summary.canCheckInToday && hasQuestClaimable ? 'quests' : 'checkin';
+      if (summary.canCheckInToday) {
+        this.activeTab = 'checkin';
+      } else if (summary.adMilestoneClaimableCount > 0) {
+        this.activeTab = 'adMilestone';
+      } else if (hasQuestClaimable) {
+        this.activeTab = 'quests';
+      } else {
+        this.activeTab = 'checkin';
+      }
     }
+    this.trackedAdEntryKeys.clear();
     this.visible = true;
     this.renderModal();
     this.playPopIn();
@@ -162,6 +187,7 @@ export class DailyActivityOverlay extends PIXI.Container {
     this.stopPopIn();
     this.stopPulse();
     this.clearToast();
+    this.trackedAdEntryKeys.clear();
     this.visible = false;
   }
 
@@ -241,29 +267,34 @@ export class DailyActivityOverlay extends PIXI.Container {
 
     const label = new PIXI.Text(text, {
       fontFamily: FONT_FAMILY,
-      fontSize: 22,
-      fill: 0xfff8df,
+      fontSize: 25,
+      fill: 0xffe872,
       fontWeight: '900',
-      stroke: 0x522d18,
-      strokeThickness: 5,
+      stroke: 0x4d220a,
+      strokeThickness: 7,
       lineJoin: 'round',
+      dropShadow: true,
+      dropShadowColor: 0x2a1004,
+      dropShadowAlpha: 0.48,
+      dropShadowDistance: 3,
+      dropShadowBlur: 4,
     });
     label.anchor.set(0.5);
     label.resolution = 2;
+    const maxW = this.screenW - 56;
+    if (label.width > maxW) label.scale.set(maxW / label.width);
 
-    const w = Math.max(280, Math.ceil(label.width + 54));
-    const h = 52;
-    const bg = new PIXI.Graphics();
-    bg.beginFill(0x522d18, 0.94);
-    bg.lineStyle(3.5, 0xffe296, 1);
-    bg.drawRoundedRect(-w / 2, -h / 2, w, h, 26);
-    bg.endFill();
-
-    wrap.addChild(bg, label);
+    wrap.addChild(label);
     this.toastLayer.addChild(wrap);
     this.toastTimer = setTimeout(() => {
       this.clearToast();
     }, 1800);
+  }
+
+  private trackAdEntryOnce(dedupKey: string, scene: string, extra?: Record<string, string | number | boolean>): void {
+    if (this.trackedAdEntryKeys.has(dedupKey)) return;
+    this.trackedAdEntryKeys.add(dedupKey);
+    trackAdEntryShow({ scene, extra });
   }
 
   private clearToast(): void {
@@ -346,26 +377,29 @@ export class DailyActivityOverlay extends PIXI.Container {
     closeBtn.position.set(270, -334);
     stageWrap.addChild(closeBtn);
 
-    // 4. 顶部手绘双书签页签（七日签到 / 每日目标）
+    // 4. 顶部手绘三书签页签（七日签到 / 每日目标 / 观影豪礼）
     const hasQuestClaimable = summary.quests.some((q) => q.claimable) || summary.allClearChestClaimable;
-    const tabsRow = this.createTopTabs(summary.canCheckInToday, hasQuestClaimable);
+    const adSummary = getDailyAdMilestoneSummary();
+    const tabsRow = this.createTopTabs(summary.canCheckInToday, hasQuestClaimable, adSummary.claimableCount > 0);
     tabsRow.position.set(0, -258);
     stageWrap.addChild(tabsRow);
 
-    // 5. 页签内容区（彻底消除两套系统硬塞一屏的拥挤与碎框！）
+    // 5. 页签内容区
     if (this.activeTab === 'checkin') {
-      this.buildCheckInTabContent(stageWrap, summary, hasQuestClaimable);
-    } else {
+      this.buildCheckInTabContent(stageWrap, summary, hasQuestClaimable, adSummary.claimableCount > 0);
+    } else if (this.activeTab === 'quests') {
       this.buildQuestsTabContent(stageWrap, summary);
+    } else {
+      this.buildAdMilestoneTabContent(stageWrap, adSummary);
     }
 
     this.startPulse();
   }
 
-  private createTopTabs(checkinDot: boolean, questDot: boolean): PIXI.Container {
+  private createTopTabs(checkinDot: boolean, questDot: boolean, adDot: boolean): PIXI.Container {
     const row = new PIXI.Container();
-    const tabW = 214;
-    const tabH = 56;
+    const tabW = 152;
+    const tabH = 54;
     const buildTab = (id: DailyActivityTab, label: string, x: number, showDot: boolean): PIXI.Container => {
       const isAct = this.activeTab === id;
       const wrap = new PIXI.Container();
@@ -387,11 +421,11 @@ export class DailyActivityOverlay extends PIXI.Container {
 
       const txt = new PIXI.Text(label, {
         fontFamily: FONT_FAMILY,
-        fontSize: isAct ? 25 : 23,
+        fontSize: isAct ? 22 : 20,
         fill: isAct ? 0xfffef8 : 0x7c4a22,
         fontWeight: '900',
         stroke: 0x6b2f0b,
-        strokeThickness: isAct ? 5 : 0,
+        strokeThickness: isAct ? 4.5 : 0,
         lineJoin: 'round',
       });
       txt.anchor.set(0.5);
@@ -403,7 +437,7 @@ export class DailyActivityOverlay extends PIXI.Container {
         const dot = new PIXI.Graphics();
         dot.beginFill(0xff3b2f, 1);
         dot.lineStyle(2.5, 0xfffdf6, 1);
-        dot.drawCircle(tabW / 2 - 14, -tabH / 2 + 8, 9);
+        dot.drawCircle(tabW / 2 - 12, -tabH / 2 + 8, 8.5);
         dot.endFill();
         wrap.addChild(dot);
       }
@@ -422,25 +456,27 @@ export class DailyActivityOverlay extends PIXI.Container {
     };
 
     row.addChild(
-      buildTab('checkin', '七日签到', -116, checkinDot),
-      buildTab('quests', '每日目标', 116, questDot),
+      buildTab('checkin', '七日签到', -160, checkinDot),
+      buildTab('quests', '每日目标', 0, questDot),
+      buildTab('adMilestone', '观影豪礼', 160, adDot),
     );
     return row;
   }
 
   /**
-   * 页签 1：七日签到 —— 3×2 手绘陶瓷大卡 + 第 7 天鎏金绸带大奖 + 底部超大主行动绿钮（全程纯图标+粗数字，零冗余废字）
+   * 页签 1：七日签到 —— 3×2 手绘陶瓷大卡 + 第 7 天鎏金绸带大奖 + 主焦「双倍领取」& 体面「普通领取」
    */
   private buildCheckInTabContent(
     parent: PIXI.Container,
     summary: DailyActivitySummary,
     hasQuestClaimable: boolean,
+    hasAdMilestoneClaimable: boolean,
   ): void {
     const cellW = 152;
-    const cellH = 156;
+    const cellH = 148;
     const gapX = 12;
-    const gapY = 12;
-    const gridTopY = -212;
+    const gapY = 10;
+    const gridTopY = -216;
 
     for (let i = 0; i < 6; i += 1) {
       const dayView = summary.checkInDays[i]!;
@@ -453,34 +489,102 @@ export class DailyActivityOverlay extends PIXI.Container {
       parent.addChild(card);
     }
 
-    // 第 7 天鎏金大奖绸带横幅（4 大奖励图标直接排布，零说明长句！）
+    // 第 7 天鎏金大奖绸带横幅
     const day7View = summary.checkInDays[6]!;
-    const day7 = this.createDay7GrandRibbon(day7View, 488, 112);
-    day7.position.set(0, 182);
+    const day7 = this.createDay7GrandRibbon(day7View, 488, 108);
+    day7.position.set(0, 158);
     parent.addChild(day7);
 
-    // 底部单一强焦点大行动钮（今日可签 → 超大苹果绿「立即签到」；已签 → 轻量状态或直达目标奖励）
-    const ctaY = 290;
+    // 底部主动决策转化区：主焦全宽金色「双倍领取」 + 下方体面克制「普通领取」
+    const ctaY = 262;
     if (summary.canCheckInToday) {
       const isDay7 = summary.currentCycleDay === 7;
-      const bigCta = this.createBigGreenCta(isDay7 ? '领取第7天大奖' : '立即签到', 316, 86, () => {
+      this.trackAdEntryOnce(`checkin_direct_${summary.currentCycleDay}`, 'daily_checkin_double', {
+        day: summary.currentCycleDay,
+        mode: 'direct',
+      });
+      const doubleCta = createStorybookCtaPill(
+        isDay7 ? '双倍领第7天大奖' : '双倍领取今日好礼',
+        344,
+        74,
+        'orange',
+        () => {
+          void this.handleClaimCheckInDouble();
+        },
+        { fontSize: 25, leftIcon: createStorybookVideoIcon(0.9) },
+      );
+      doubleCta.position.set(0, ctaY);
+      parent.addChild(doubleCta);
+      this.pulseTargets.push(doubleCta);
+
+      const normalLink = this.createSubtleTextLink('普通领取 ›', () => {
         this.handleClaimCheckIn();
       });
-      bigCta.position.set(0, ctaY);
-      parent.addChild(bigCta);
-      this.pulseTargets.push(bigCta);
+      normalLink.position.set(0, ctaY + 58);
+      parent.addChild(normalLink);
+    } else if (summary.canDoubleTodayCheckIn) {
+      this.trackAdEntryOnce(`checkin_catchup_${summary.currentCycleDay}`, 'daily_checkin_double', {
+        day: summary.currentCycleDay,
+        mode: 'catchup',
+      });
+      const catchupCta = createStorybookCtaPill(
+        '看视频补领双倍好礼',
+        344,
+        74,
+        'orange',
+        () => {
+          void this.handleClaimCheckInDouble();
+        },
+        { fontSize: 24, leftIcon: createStorybookVideoIcon(0.9) },
+      );
+      catchupCta.position.set(0, ctaY);
+      parent.addChild(catchupCta);
+      this.pulseTargets.push(catchupCta);
+
+      if (hasAdMilestoneClaimable || hasQuestClaimable) {
+        const nextLink = this.createSubtleTextLink(
+          hasAdMilestoneClaimable ? '去领观影豪礼宝箱 ›' : '去领今日目标奖励 ›',
+          () => {
+            AudioManager.playButtonSound();
+            this.activeTab = hasAdMilestoneClaimable ? 'adMilestone' : 'quests';
+            this.renderModal();
+          },
+        );
+        nextLink.position.set(0, ctaY + 58);
+        parent.addChild(nextLink);
+      } else {
+        const doneHint = new PIXI.Text('今日已签 · 明日继续', {
+          fontFamily: FONT_FAMILY,
+          fontSize: 18,
+          fill: 0x996840,
+          fontWeight: '800',
+        });
+        doneHint.anchor.set(0.5);
+        doneHint.resolution = 2;
+        doneHint.position.set(0, ctaY + 56);
+        parent.addChild(doneHint);
+      }
+    } else if (hasAdMilestoneClaimable) {
+      const goAdCta = this.createBigGreenCta('去领观影豪礼', 316, 80, () => {
+        AudioManager.playButtonSound();
+        this.activeTab = 'adMilestone';
+        this.renderModal();
+      });
+      goAdCta.position.set(0, ctaY + 20);
+      parent.addChild(goAdCta);
+      this.pulseTargets.push(goAdCta);
     } else if (hasQuestClaimable) {
-      const goQuestCta = this.createBigGreenCta('领今日目标奖励', 316, 84, () => {
+      const goQuestCta = this.createBigGreenCta('领今日目标奖励', 316, 80, () => {
         AudioManager.playButtonSound();
         this.activeTab = 'quests';
         this.renderModal();
       });
-      goQuestCta.position.set(0, ctaY);
+      goQuestCta.position.set(0, ctaY + 20);
       parent.addChild(goQuestCta);
       this.pulseTargets.push(goQuestCta);
     } else {
       const donePill = new PIXI.Container();
-      donePill.position.set(0, ctaY);
+      donePill.position.set(0, ctaY + 20);
       const tex = getDailyV2Tex('tabInactive');
       if (tex) {
         const sp = new PIXI.Sprite(tex);
@@ -489,9 +593,9 @@ export class DailyActivityOverlay extends PIXI.Container {
         sp.height = 64;
         donePill.addChild(sp);
       }
-      const txt = new PIXI.Text('今日已签 · 明日继续', {
+      const txt = new PIXI.Text('今日已双倍签 · 明日继续', {
         fontFamily: FONT_FAMILY,
-        fontSize: 22,
+        fontSize: 21,
         fill: 0x7c4b24,
         fontWeight: '900',
       });
@@ -1006,6 +1110,308 @@ export class DailyActivityOverlay extends PIXI.Container {
     t.anchor.set(0.5);
     t.resolution = 2;
     return t;
+  }
+
+  /**
+   * 页签 3：观影豪礼 —— 全游任意看视频均累计的 1 / 3 / 6 / 10 四档每日宝箱
+   */
+  private buildAdMilestoneTabContent(parent: PIXI.Container, summary: DailyAdMilestoneSummary): void {
+    if (summary.viewsToday < summary.maxViews) {
+      this.trackAdEntryOnce('welfare_ad_milestone_watch', 'welfare_ad_milestone_watch', {
+        views_today: summary.viewsToday,
+      });
+    }
+
+    // 1. 顶部观影总览横幅
+    const banner = new PIXI.Container();
+    banner.position.set(0, -158);
+    const bw = 488;
+    const bh = 104;
+    const bTex = getDailyV2Tex('day7Banner');
+    if (bTex) {
+      const sp = new PIXI.Sprite(bTex);
+      sp.anchor.set(0.5);
+      sp.width = bw;
+      sp.height = bh;
+      banner.addChild(sp);
+    }
+
+    const chestTex = getStorybookTexture('dailyChestIcon');
+    if (chestTex) {
+      const chest = new PIXI.Sprite(chestTex);
+      chest.anchor.set(0.5);
+      chest.scale.set(64 / Math.max(chestTex.width, chestTex.height));
+      chest.position.set(-bw / 2 + 100, -2);
+      banner.addChild(chest);
+    }
+
+    const bTitle = new PIXI.Text(`今日观影  ${summary.viewsToday}/${summary.maxViews}`, {
+      fontFamily: FONT_FAMILY,
+      fontSize: 22,
+      fill: 0x632d0e,
+      fontWeight: '900',
+      stroke: 0xfff8e0,
+      strokeThickness: 3.5,
+      lineJoin: 'round',
+    });
+    bTitle.anchor.set(0, 0.5);
+    bTitle.resolution = 2;
+    bTitle.position.set(-bw / 2 + 144, -16);
+    banner.addChild(bTitle);
+
+    const bSub = new PIXI.Text('全游看视频均自动计入', {
+      fontFamily: FONT_FAMILY,
+      fontSize: 15,
+      fill: 0x8d4c1c,
+      fontWeight: '800',
+    });
+    bSub.anchor.set(0, 0.5);
+    bSub.resolution = 2;
+    bSub.position.set(-bw / 2 + 144, 15);
+    banner.addChild(bSub);
+
+    if (summary.viewsToday < summary.maxViews) {
+      const watchBtn = createStorybookCtaPill(
+        '看视频 +1',
+        136,
+        50,
+        'orange',
+        () => {
+          void this.handleWatchAdForMilestone();
+        },
+        { fontSize: 18, leftIcon: createStorybookVideoIcon(0.68) },
+      );
+      watchBtn.position.set(bw / 2 - 86, 0);
+      banner.addChild(watchBtn);
+    } else {
+      const seal = this.createCheckSeal(60);
+      seal.position.set(bw / 2 - 64, 0);
+      seal.rotation = -0.14;
+      banner.addChild(seal);
+    }
+    parent.addChild(banner);
+
+    // 2. 四档手绘暖奶横带（1 / 3 / 6 / 10 次）
+    const rowW = 482;
+    const rowH = 86;
+    const rowGap = 10;
+    const firstRowY = -44;
+    summary.tiers.forEach((tier, idx) => {
+      const row = this.createAdMilestoneStrip(tier, summary.viewsToday, rowW, rowH);
+      row.position.set(0, firstRowY + idx * (rowH + rowGap));
+      parent.addChild(row);
+    });
+
+    const foot = new PIXI.Text('每日 00:00 重置观影宝箱', {
+      fontFamily: FONT_FAMILY,
+      fontSize: 15,
+      fill: 0xa3784e,
+      fontWeight: '800',
+    });
+    foot.anchor.set(0.5);
+    foot.resolution = 2;
+    foot.position.set(0, 326);
+    parent.addChild(foot);
+  }
+
+  private createAdMilestoneStrip(
+    tier: DailyAdMilestoneTierView,
+    viewsToday: number,
+    w: number,
+    h: number,
+  ): PIXI.Container {
+    const root = new PIXI.Container();
+    const stripTex = getDailyV2Tex('questStrip');
+    if (stripTex) {
+      const sp = new PIXI.Sprite(stripTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      if (tier.status === 'claimable') sp.tint = 0xfff0b8;
+      else if (tier.status === 'claimed') sp.alpha = 0.72;
+      root.addChild(sp);
+    }
+
+    // 左侧：档位与进度条
+    const leftX = -w / 2 + 22;
+    const label = new PIXI.Text(`看满 ${tier.requiredViews} 次`, {
+      fontFamily: FONT_FAMILY,
+      fontSize: 20,
+      fill: 0x522a12,
+      fontWeight: '900',
+    });
+    label.anchor.set(0, 0.5);
+    label.resolution = 2;
+    label.position.set(leftX, -15);
+    root.addChild(label);
+
+    const cur = Math.min(tier.requiredViews, viewsToday);
+    const barW = 94;
+    const barH = 13;
+    const barY = 15;
+    const barG = new PIXI.Graphics();
+    barG.beginFill(0xe9d4b0, 1);
+    barG.drawRoundedRect(leftX, barY - barH / 2, barW, barH, barH / 2);
+    barG.endFill();
+    if (cur > 0) {
+      const fw = Math.max(barH, (barW - 2) * (cur / tier.requiredViews));
+      barG.beginFill(tier.status === 'locked' ? 0xff9b24 : 0x52c23e, 1);
+      barG.drawRoundedRect(leftX + 1, barY - barH / 2 + 1, fw, barH - 2, (barH - 2) / 2);
+      barG.endFill();
+    }
+    root.addChild(barG);
+
+    const progTxt = new PIXI.Text(`${cur}/${tier.requiredViews}`, {
+      fontFamily: FONT_FAMILY,
+      fontSize: 15,
+      fill: 0x7a4822,
+      fontWeight: '900',
+    });
+    progTxt.anchor.set(0, 0.5);
+    progTxt.resolution = 2;
+    progTxt.position.set(leftX + barW + 6, barY);
+    root.addChild(progTxt);
+
+    // 中间：纯图形奖励大图标 + 粗体 ×N
+    const items: DailyActivityRewardItem[] = [];
+    if (tier.coins > 0) items.push({ kind: 'coins', count: tier.coins });
+    if (tier.starTokens > 0) items.push({ kind: 'starTokens', count: tier.starTokens });
+    if (tier.tickets > 0) items.push({ kind: 'universalTicket', count: tier.tickets });
+    const startX = items.length >= 3 ? -22 : -2;
+    const stepX = items.length >= 3 ? 52 : 64;
+    items.forEach((item, idx) => {
+      const rx = startX + idx * stepX;
+      const sz = items.length >= 3 ? 38 : 46;
+      const ic = this.createRewardIcon(item, sz);
+      ic.position.set(rx, -10);
+      ic.alpha = tier.status === 'claimed' ? 0.55 : 1;
+      const qty = this.createQtyLabel(`×${item.count}`, items.length >= 3 ? 16 : 19, item.kind === 'coins');
+      qty.position.set(rx, 24);
+      qty.alpha = tier.status === 'claimed' ? 0.6 : 1;
+      root.addChild(ic, qty);
+    });
+
+    // 右侧：行动钮 / 已领章
+    const btnX = w / 2 - 64;
+    if (tier.status === 'claimable') {
+      const btn = createStorybookButton('领宝箱', 106, 48, 'orange', 20);
+      btn.position.set(btnX, 0);
+      btn.on('pointertap', () => this.handleClaimAdMilestone(tier.id));
+      root.addChild(btn);
+      this.pulseTargets.push(btn);
+    } else if (tier.status === 'claimed') {
+      const seal = this.createCheckSeal(54);
+      seal.position.set(btnX, 0);
+      seal.rotation = -0.14;
+      root.addChild(seal);
+    } else {
+      const goBtn = createStorybookCtaPill(
+        '去观看',
+        106,
+        46,
+        'green',
+        () => {
+          void this.handleWatchAdForMilestone();
+        },
+        { fontSize: 17, leftIcon: createStorybookVideoIcon(0.62) },
+      );
+      goBtn.position.set(btnX, 0);
+      root.addChild(goBtn);
+    }
+
+    return root;
+  }
+
+  private createSubtleTextLink(label: string, onTap: () => void): PIXI.Container {
+    const wrap = new PIXI.Container();
+    const txt = new PIXI.Text(label, {
+      fontFamily: FONT_FAMILY,
+      fontSize: 20,
+      fill: 0x7c4b24,
+      fontWeight: '900',
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    const ul = new PIXI.Graphics();
+    ul.lineStyle(2, 0x9c6533, 0.55);
+    ul.moveTo(-txt.width * 0.48, 13);
+    ul.lineTo(txt.width * 0.48, 13);
+    wrap.addChild(txt, ul);
+    wrap.eventMode = 'static';
+    wrap.cursor = 'pointer';
+    wrap.hitArea = new PIXI.Rectangle(-120, -22, 240, 44);
+    attachStorybookPressScale(wrap, 1);
+    wrap.on('pointertap', onTap);
+    return wrap;
+  }
+
+  private async handleClaimCheckInDouble(): Promise<void> {
+    if (this.adBusy) return;
+    this.adBusy = true;
+    try {
+      const summary = getDailyActivitySummary();
+      const res = await showRewardedAd({
+        scene: 'daily_checkin_double',
+        extra: { day: summary.currentCycleDay },
+      });
+      if (res !== 'completed' && res !== 'unavailable') {
+        this.showToast(res === 'skipped' ? '看完视频即可领双倍好礼' : '视频暂不可用，可先普通领取');
+        return;
+      }
+      if (res === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
+      AudioManager.playBadgeUnlockSound();
+      const grant = claimTodayCheckInDouble();
+      if (!grant.ok) {
+        this.showToast('今日双倍好礼已领取');
+        return;
+      }
+      this.showToast(grant.summaryLabel);
+      this.callbacks.onRewardClaimed?.(grant.coinsGranted, grant.summaryLabel);
+      this.renderModal();
+    } finally {
+      this.adBusy = false;
+    }
+  }
+
+  private async handleWatchAdForMilestone(): Promise<void> {
+    if (this.adBusy) return;
+    this.adBusy = true;
+    try {
+      const before = getDailyAdMilestoneSummary();
+      const res = await showRewardedAd({
+        scene: 'welfare_ad_milestone_watch',
+        extra: { views_today: before.viewsToday },
+      });
+      if (res !== 'completed' && res !== 'unavailable') {
+        this.showToast(res === 'skipped' ? '看完视频才计入观影进度哦' : '视频暂不可用，请稍后再试');
+        return;
+      }
+      if (res === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
+      const after = getDailyAdMilestoneSummary();
+      AudioManager.playBadgeUnlockSound();
+      this.showToast(
+        after.claimableCount > 0
+          ? `观影 +1！${after.firstClaimableTier?.title ?? '新宝箱'}已可开启`
+          : `观影进度 ${after.viewsToday}/${after.maxViews}`,
+      );
+      this.callbacks.onRewardClaimed?.(0, '');
+      this.renderModal();
+    } finally {
+      this.adBusy = false;
+    }
+  }
+
+  private handleClaimAdMilestone(tierId: string): void {
+    AudioManager.playBadgeUnlockSound();
+    const res = claimDailyAdMilestoneTier(tierId);
+    if (!res.ok) return;
+    this.showToast(res.summaryLabel);
+    this.callbacks.onRewardClaimed?.(res.coinsGranted, res.summaryLabel);
+    this.renderModal();
   }
 
   private handleClaimCheckIn(): void {

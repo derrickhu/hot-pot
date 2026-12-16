@@ -16,13 +16,38 @@ import {
   type CosmeticGrantResult,
 } from '@/game/CosmeticCollectionState';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
-import { spendCoins } from '@/game/Wallet';
+import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
+
+export const GACHA_DAILY_FREE_AD_PULL_CAP = 2;
+export const GACHA_DAILY_AD_COIN_GRANT_CAP = 3;
+export const GACHA_AD_COIN_GRANT_AMOUNT = 60;
 
 export interface GachaState {
   totalPulls: number;
   pullsSinceRare: number;
   lastRewardId: string;
   lastRewardAt: number;
+  dailyAdDate?: string;
+  dailyFreeAdPullsUsed?: number;
+  dailyAdCoinGrantsUsed?: number;
+}
+
+export interface GachaDailyAdStatus {
+  readonly dateKey: string;
+  readonly freePullsUsed: number;
+  readonly freePullsRemaining: number;
+  readonly freePullCap: number;
+  readonly coinGrantsUsed: number;
+  readonly coinGrantsRemaining: number;
+  readonly coinGrantCap: number;
+  readonly coinGrantAmount: number;
+}
+
+export interface GachaAdCoinGrantResult {
+  readonly ok: boolean;
+  readonly coinsGranted: number;
+  readonly balance: number;
+  readonly remaining: number;
 }
 
 export interface GachaResolvedDrop {
@@ -48,7 +73,7 @@ export interface GachaResolvedDrop {
 
 export interface GachaPullResult {
   ok: boolean;
-  reason?: 'notEnoughCoins';
+  reason?: 'notEnoughCoins' | 'dailyFreeAdLimitReached';
   reward?: GachaReward;
   drop?: GachaResolvedDrop;
   pityTriggered?: boolean;
@@ -76,7 +101,104 @@ const DEFAULT_STATE: GachaState = {
   pullsSinceRare: 0,
   lastRewardId: '',
   lastRewardAt: 0,
+  dailyAdDate: '',
+  dailyFreeAdPullsUsed: 0,
+  dailyAdCoinGrantsUsed: 0,
 };
+
+function formatGachaDateKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getGachaDailyAdStatus(now: Date = new Date()): GachaDailyAdStatus {
+  const today = formatGachaDateKey(now);
+  const state = readGachaState();
+  const sameDay = state.dailyAdDate === today;
+  const freePullsUsed = sameDay ? Math.min(GACHA_DAILY_FREE_AD_PULL_CAP, normalizeCount(state.dailyFreeAdPullsUsed)) : 0;
+  const coinGrantsUsed = sameDay
+    ? Math.min(GACHA_DAILY_AD_COIN_GRANT_CAP, normalizeCount(state.dailyAdCoinGrantsUsed))
+    : 0;
+  return {
+    dateKey: today,
+    freePullsUsed,
+    freePullsRemaining: Math.max(0, GACHA_DAILY_FREE_AD_PULL_CAP - freePullsUsed),
+    freePullCap: GACHA_DAILY_FREE_AD_PULL_CAP,
+    coinGrantsUsed,
+    coinGrantsRemaining: Math.max(0, GACHA_DAILY_AD_COIN_GRANT_CAP - coinGrantsUsed),
+    coinGrantCap: GACHA_DAILY_AD_COIN_GRANT_CAP,
+    coinGrantAmount: GACHA_AD_COIN_GRANT_AMOUNT,
+  };
+}
+
+/** 看广告每日免费单抽（每日限 2 次，与付费抽共享 10 抽 SSR 硬保底！） */
+export function pullGachaOnceByAd(now: Date = new Date()): GachaPullResult {
+  const status = getGachaDailyAdStatus(now);
+  const current = readGachaState();
+  if (status.freePullsRemaining <= 0) {
+    return {
+      ok: false,
+      reason: 'dailyFreeAdLimitReached',
+      pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - current.pullsSinceRare),
+      balance: getCoinBalance(),
+      totalPulls: current.totalPulls,
+    };
+  }
+  const forceSSR = current.pullsSinceRare + 1 >= GACHA_PITY_THRESHOLD;
+  const { reward, drop } = executeSingleRoll(forceSSR, current.totalPulls + 1);
+  const hitSSR = drop.rarity === 'SSR';
+  const nextPullsSinceRare = hitSSR ? 0 : current.pullsSinceRare + 1;
+  const next: GachaState = {
+    ...current,
+    totalPulls: current.totalPulls + 1,
+    pullsSinceRare: nextPullsSinceRare,
+    lastRewardId: drop.rewardId,
+    lastRewardAt: Date.now(),
+    dailyAdDate: status.dateKey,
+    dailyFreeAdPullsUsed: status.freePullsUsed + 1,
+    dailyAdCoinGrantsUsed: status.coinGrantsUsed,
+  };
+  writeGachaState(next);
+  return {
+    ok: true,
+    reward,
+    drop,
+    pityTriggered: drop.pityTriggered,
+    pullsUntilRare: Math.max(1, GACHA_PITY_THRESHOLD - nextPullsSinceRare),
+    balance: getCoinBalance(),
+    totalPulls: next.totalPulls,
+  };
+}
+
+/** 金币不足一键看广告补给 60 金币（恰好够单抽 1 次，每日限 3 次） */
+export function claimGachaAdCoinGrant(now: Date = new Date()): GachaAdCoinGrantResult {
+  const status = getGachaDailyAdStatus(now);
+  if (status.coinGrantsRemaining <= 0) {
+    return {
+      ok: false,
+      coinsGranted: 0,
+      balance: getCoinBalance(),
+      remaining: 0,
+    };
+  }
+  const current = readGachaState();
+  const nextUsed = status.coinGrantsUsed + 1;
+  writeGachaState({
+    ...current,
+    dailyAdDate: status.dateKey,
+    dailyFreeAdPullsUsed: status.freePullsUsed,
+    dailyAdCoinGrantsUsed: nextUsed,
+  });
+  const wallet = addCoins(GACHA_AD_COIN_GRANT_AMOUNT);
+  return {
+    ok: true,
+    coinsGranted: GACHA_AD_COIN_GRANT_AMOUNT,
+    balance: wallet.coins,
+    remaining: Math.max(0, GACHA_DAILY_AD_COIN_GRANT_CAP - nextUsed),
+  };
+}
 
 export function getGachaPullsUntilRare(): number {
   const state = readGachaState();
@@ -100,6 +222,7 @@ export function pullGachaOnce(): GachaPullResult {
   const hitSSR = drop.rarity === 'SSR';
   const nextPullsSinceRare = hitSSR ? 0 : current.pullsSinceRare + 1;
   const next: GachaState = {
+    ...current,
     totalPulls: current.totalPulls + 1,
     pullsSinceRare: nextPullsSinceRare,
     lastRewardId: drop.rewardId,
@@ -184,6 +307,7 @@ export function pullGachaTen(): GachaBatchPullResult {
   }
 
   const next: GachaState = {
+    ...current,
     totalPulls,
     pullsSinceRare,
     lastRewardId: drops[drops.length - 1]?.rewardId ?? current.lastRewardId,
@@ -377,6 +501,9 @@ function normalizeState(input: Partial<GachaState>): GachaState {
     pullsSinceRare: Math.min(GACHA_PITY_THRESHOLD - 1, normalizeCount(input.pullsSinceRare)),
     lastRewardId: typeof input.lastRewardId === 'string' ? input.lastRewardId : '',
     lastRewardAt: normalizeCount(input.lastRewardAt),
+    dailyAdDate: typeof input.dailyAdDate === 'string' ? input.dailyAdDate : '',
+    dailyFreeAdPullsUsed: normalizeCount(input.dailyFreeAdPullsUsed),
+    dailyAdCoinGrantsUsed: normalizeCount(input.dailyAdCoinGrantsUsed),
   };
 }
 

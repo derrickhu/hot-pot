@@ -8,7 +8,6 @@ import { BOWL_LEVEL_COUNT } from '@/config/bowlLevels';
 import { getMasterChallengeDef, getMasterTourStage, isMasterTourUnlocked } from '@/config/masterChallenge';
 import { MILK_TEA_DEMO_ENTRY_ENABLED } from '@/config/featureFlags';
 import { getDailyLimitedLevelForDate } from '@/config/dailyLimitedLevels';
-import type { LevelMilestoneGiftDef } from '@/config/levelMilestoneGifts';
 import {
   getBowlClearStreak,
   getBowlLevelIndex,
@@ -29,12 +28,13 @@ import {
 } from '@/game/DailyActivityState';
 import { PersistService } from '@/core/PersistService';
 import {
-  claimLevelMilestoneGift,
-  getActiveHomeLevelMilestoneGift,
-  getLevelMilestoneGiftAdProgress,
-  getLevelMilestoneGiftStatus,
-  recordLevelMilestoneGiftAdView,
-} from '@/game/LevelMilestoneGiftState';
+  claimDailyAdMilestoneTier,
+  getDailyAdMilestoneSummary,
+  hasClaimableDailyAdMilestone,
+  recordDailyAdMilestoneView,
+  toMilestoneGiftOverlayDef,
+  type DailyAdMilestoneTierView,
+} from '@/game/DailyAdMilestoneState';
 import { getFruitSliceBestScore } from '@/game/FruitSliceProgress';
 import { readMilkTeaShopProgress } from '@/game/MilkTeaShopProgress';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH } from '@/gameobjects/CoinBar';
@@ -42,7 +42,7 @@ import { HomeHeroStage } from '@/gameobjects/HomeHeroStage';
 import { HomeMilestoneGiftPanel } from '@/gameobjects/HomeMilestoneGiftPanel';
 import { MilestoneGiftRewardOverlay } from '@/gameobjects/MilestoneGiftRewardOverlay';
 import { HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID } from '@/config/homeMilestoneGiftAssets';
-import { showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
+import { showRewardedAd, subscribeRewardedAdComplete, trackAdEntryShow, warmupRewardedAd } from '@/utils/rewardedAd';
 import { runGameplayTransition } from '@/gameobjects/GameplayTransitionOverlay';
 import { preloadGachaRewardIconTextures } from '@/utils/gachaRewardIcons';
 import { AccountDiagnosticOverlay } from '@/gameobjects/AccountDiagnosticOverlay';
@@ -198,14 +198,14 @@ export class HomeScene implements Scene {
   private readonly starPillRoot = new PIXI.Container();
   private readonly gmEntryRoot = new PIXI.Container();
 
-  /** 左右对称双翼挂件：免费礼包（左） & 签到任务（右） */
+  /** 左右对称双翼挂件：观影豪礼（左） & 签到任务（右） */
   private readonly levelMilestoneGiftRoot = new PIXI.Container();
   private readonly levelMilestoneGiftPulseRoot = new PIXI.Container();
   private readonly levelMilestoneGiftGlow = new PIXI.Container();
   private levelMilestoneGiftSprite: PIXI.Sprite | null = null;
   private levelMilestoneGiftHint!: PIXI.Text;
   private levelMilestoneGiftExclaim!: PIXI.Container;
-  private activeLevelMilestoneGift: LevelMilestoneGiftDef | null = null;
+  private unsubscribeAdComplete: (() => void) | null = null;
 
   private readonly dailyActivityRoot = new PIXI.Container();
   private readonly dailyActivityGlow = new PIXI.Container();
@@ -328,6 +328,7 @@ export class HomeScene implements Scene {
           this.homeCoinBar.bump();
         }
         this.refreshDailyActivityEntry();
+        this.refreshLevelMilestoneGiftEntry();
         this.refreshTopStatusPills();
       },
       onJumpToMode: (target) => {
@@ -376,7 +377,6 @@ export class HomeScene implements Scene {
   }
 
   private async loadHomeAssets(): Promise<void> {
-    const hasMilestoneGift = getActiveHomeLevelMilestoneGift() !== null;
     await loadGachaAssetsSubpackage();
     await Promise.all([
       TextureCache.load('__home_bg', HOME_BACKDROP_TEXTURE),
@@ -398,7 +398,7 @@ export class HomeScene implements Scene {
       HomeHeroStage.preloadLightweightAssets(),
       GameClubWelfareOverlay.preloadTextures(),
       HomeMilestoneGiftPanel.preload(),
-      ...(hasMilestoneGift ? [preloadGachaRewardIconTextures()] : []),
+      preloadGachaRewardIconTextures(),
     ]);
     this.applyAllArtAndLayout();
   }
@@ -440,6 +440,14 @@ export class HomeScene implements Scene {
         this.openDailyActivityModal();
       }
     }, 260);
+    if (!this.unsubscribeAdComplete) {
+      this.unsubscribeAdComplete = subscribeRewardedAdComplete(() => {
+        if (!this.container.parent || this.container.destroyed) return;
+        this.refreshLevelMilestoneGiftEntry();
+        this.refreshDailyActivityEntry();
+        this.homeMilestoneGiftPanel.refresh();
+      });
+    }
     warmupFriendRankContext();
     warmupRewardedAd(HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID);
   }
@@ -448,6 +456,10 @@ export class HomeScene implements Scene {
     if (this.unsubManageState) {
       this.unsubManageState();
       this.unsubManageState = null;
+    }
+    if (this.unsubscribeAdComplete) {
+      this.unsubscribeAdComplete();
+      this.unsubscribeAdComplete = null;
     }
     this.gameClubWelfareOverlay.close();
     this.diagnosticOverlay.close();
@@ -1323,7 +1335,7 @@ export class HomeScene implements Scene {
     this.levelMilestoneGiftExclaim.position.set(32, -32);
     this.levelMilestoneGiftPulseRoot.addChild(this.levelMilestoneGiftExclaim);
 
-    this.levelMilestoneGiftHint = new PIXI.Text('免费礼包', {
+    this.levelMilestoneGiftHint = new PIXI.Text('观影豪礼', {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 17,
       fill: 0xfff8df,
@@ -1359,21 +1371,20 @@ export class HomeScene implements Scene {
   }
 
   private refreshLevelMilestoneGiftEntry(): void {
-    const gift = getActiveHomeLevelMilestoneGift();
-    this.activeLevelMilestoneGift = gift;
-    if (!gift) {
-      this.levelMilestoneGiftRoot.visible = false;
-      this.giftPulseActive = false;
-      this.layoutCrossPromoEntry();
-      return;
-    }
+    const summary = getDailyAdMilestoneSummary();
     this.levelMilestoneGiftRoot.visible = true;
-    const claimable = getLevelMilestoneGiftStatus(gift) === 'claimable';
+    // 红点严格单一口径：仅在存在「已达档可立即开箱」宝箱时点亮红点与脉冲，绝不骚扰未看视频玩家
+    const claimable = hasClaimableDailyAdMilestone();
     this.levelMilestoneGiftExclaim.visible = claimable;
     this.giftPulseActive = claimable;
+    this.levelMilestoneGiftHint.text = claimable
+      ? '领宝箱!'
+      : summary.allClaimed
+        ? '已全领'
+        : '观影豪礼';
     destroyContainerChildren(this.levelMilestoneGiftGlow);
     this.levelMilestoneGiftGlow.addChild(
-      createSoftWarmAuraSprite(claimable ? 148 : 126, 0xffe478, claimable ? 0.78 : 0.48),
+      createSoftWarmAuraSprite(claimable ? 148 : 122, 0xffe478, claimable ? 0.8 : 0.42),
     );
     this.layoutCrossPromoEntry();
   }
@@ -1769,88 +1780,100 @@ export class HomeScene implements Scene {
   }
 
   private onLevelMilestoneGiftTap(): void {
-    const gift = this.activeLevelMilestoneGift ?? getActiveHomeLevelMilestoneGift();
-    if (!gift) return;
     AudioManager.playButtonSound();
-    this.openHomeMilestoneGiftPanel(gift);
+    this.openHomeMilestoneGiftPanel();
   }
 
-  private openHomeMilestoneGiftPanel(gift: LevelMilestoneGiftDef): void {
+  private openHomeMilestoneGiftPanel(): void {
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
-    const { current, max } = getLevelMilestoneGiftAdProgress(gift);
+    const summary = getDailyAdMilestoneSummary();
     analytics.track('home_milestone_gift_open', {
-      gift_id: gift.id,
-      ad_views: current,
-      required_ads: max,
-      status: getLevelMilestoneGiftStatus(gift),
+      gift_id: 'daily_ad_milestone',
+      ad_views: summary.viewsToday,
+      required_ads: summary.nextLockedTier?.requiredViews ?? summary.maxViews,
+      status: summary.claimableCount > 0 ? 'claimable' : summary.allClaimed ? 'claimed' : 'pending_ads',
     });
-    this.homeMilestoneGiftPanel.show(gift, current, {
-      onWatchAd: () => this.watchHomeMilestoneGiftAd(gift),
-      onClaim: () => this.claimHomeMilestoneGift(gift),
-      onClose: () => this.refreshLevelMilestoneGiftEntry(),
+    if (summary.nextLockedTier) {
+      trackAdEntryShow(
+        {
+          scene: 'home_ad_milestone_watch',
+          extra: { views_today: summary.viewsToday, next_tier: summary.nextLockedTier.requiredViews },
+        },
+        HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID,
+      );
+    }
+    this.homeMilestoneGiftPanel.show({
+      onWatchAd: () => this.watchHomeMilestoneGiftAd(),
+      onClaimTier: (tier) => this.claimHomeMilestoneTier(tier),
+      onClose: () => {
+        this.refreshLevelMilestoneGiftEntry();
+        this.refreshDailyActivityEntry();
+      },
     });
-    this.homeMilestoneGiftPanel.refreshActionButton(current, max);
   }
 
-  private refreshHomeMilestoneGiftPanelIfOpen(gift: LevelMilestoneGiftDef): void {
-    if (!this.homeMilestoneGiftPanel.root.visible) return;
-    const { current, max } = getLevelMilestoneGiftAdProgress(gift);
-    this.homeMilestoneGiftPanel.refreshActionButton(current, max);
-  }
-
-  private async watchHomeMilestoneGiftAd(gift: LevelMilestoneGiftDef): Promise<void> {
+  private async watchHomeMilestoneGiftAd(): Promise<void> {
     if (this.giftAdBusy) return;
-    const { current, max } = getLevelMilestoneGiftAdProgress(gift);
-    if (current >= max) {
-      this.refreshHomeMilestoneGiftPanelIfOpen(gift);
+    const before = getDailyAdMilestoneSummary();
+    if (!before.nextLockedTier) {
+      this.homeMilestoneGiftPanel.refresh();
       return;
     }
     this.giftAdBusy = true;
     const result = await showRewardedAd(
-      { scene: 'home_milestone_gift_ad', extra: { gift_id: gift.id, ad_index: current + 1 } },
+      {
+        scene: 'home_ad_milestone_watch',
+        extra: { views_today: before.viewsToday, next_tier: before.nextLockedTier.requiredViews },
+      },
       HOME_MILESTONE_GIFT_REWARDED_AD_UNIT_ID,
     );
     this.giftAdBusy = false;
     if (result === 'completed' || result === 'unavailable') {
-      recordLevelMilestoneGiftAdView(gift.id, gift);
+      // 真机 completed 已由 rewardedAd.ts 全局钩子自动 +1；仅模拟器 unavailable 降级时补 +1，杜绝重复累加
+      if (result === 'unavailable') {
+        recordDailyAdMilestoneView();
+      }
+      const after = getDailyAdMilestoneSummary();
       analytics.track('home_milestone_gift_ad_complete', {
-        gift_id: gift.id,
-        ad_views: getLevelMilestoneGiftAdProgress(gift).current,
-        required_ads: gift.requiredAdViews,
+        gift_id: 'daily_ad_milestone',
+        ad_views: after.viewsToday,
+        required_ads: after.nextLockedTier?.requiredViews ?? after.maxViews,
         ad_result: result,
       });
-      this.refreshHomeMilestoneGiftPanelIfOpen(gift);
+      this.homeMilestoneGiftPanel.refresh();
       this.refreshLevelMilestoneGiftEntry();
+      this.refreshDailyActivityEntry();
+      if (after.claimableCount > 0 && after.firstClaimableTier) {
+        AudioManager.playBadgeUnlockSound();
+        this.showHomeToast(`已解锁「${after.firstClaimableTier.title}」，点击立即开箱！`);
+      }
       return;
     }
     if (result === 'skipped') {
-      this.showHomeToast('看完广告才能计入进度');
+      this.showHomeToast('看完视频即可累计观影进度');
       return;
     }
     this.showHomeToast('广告加载失败，请稍后再试');
   }
 
-  private claimHomeMilestoneGift(gift: LevelMilestoneGiftDef): void {
-    if (getLevelMilestoneGiftStatus(gift) !== 'claimable') {
-      this.showHomeToast(`请先看完 ${gift.requiredAdViews} 次广告`);
-      this.refreshHomeMilestoneGiftPanelIfOpen(gift);
+  private claimHomeMilestoneTier(tier: DailyAdMilestoneTierView): void {
+    const res = claimDailyAdMilestoneTier(tier.id);
+    if (!res.ok || !res.tier) {
+      this.showHomeToast(`再看 ${Math.max(1, tier.requiredViews - getDailyAdMilestoneSummary().viewsToday)} 次视频即可开启`);
+      this.homeMilestoneGiftPanel.refresh();
       return;
     }
-    const claimed = claimLevelMilestoneGift(gift);
-    if (!claimed) {
-      this.showHomeToast('暂时无法领取');
-      this.refreshHomeMilestoneGiftPanelIfOpen(gift);
-      return;
-    }
-    analytics.track('level_milestone_gift_claim', {
-      gift_id: gift.id,
-      required_ads: gift.requiredAdViews,
-      coins: gift.coins,
-    });
-    this.homeMilestoneGiftPanel.hide();
+    AudioManager.playBadgeUnlockSound();
+    this.homeMilestoneGiftPanel.refresh();
     this.refreshLevelMilestoneGiftEntry();
-    this.milestoneGiftRewardOverlay.show(gift);
+    this.refreshDailyActivityEntry();
+    this.homeCoinBar.refresh();
+    if (res.coinsGranted > 0) {
+      this.homeCoinBar.bump();
+    }
+    this.refreshTopStatusPills();
+    this.milestoneGiftRewardOverlay.show(toMilestoneGiftOverlayDef(res.tier));
   }
 
   private async enterBowlWithLoading(): Promise<void> {

@@ -52,6 +52,11 @@ import {
   resetBowlClearStreak,
   setBowlLevelIndex,
 } from '@/game/BowlProgress';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
+import {
+  formatDailyAdMilestoneMicroHint,
+  recordDailyAdMilestoneView,
+} from '@/game/DailyAdMilestoneState';
 import { addCoins } from '@/game/Wallet';
 import {
   recordDailyBowlOrders,
@@ -87,11 +92,14 @@ import {
 } from '@/utils/loadBowlSubpackage';
 import { TextureCache } from '@/utils/TextureCache';
 import {
+  createCompactStorybookBoardShell,
   createFullBleedDim,
+  createStorybookCtaPill,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
 import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import { PublishHub } from '@/core/PublishHub';
 import { createBadgeShareCard } from '@/utils/badgeShareCard';
 import {
@@ -100,7 +108,12 @@ import {
   PAUSE_ENTRY_BTN_TEXTURE_KEY,
 } from '@/utils/settingsButtonSprite';
 import { shareGame, shareGameForReward } from '@/utils/wechatShare';
-import { showGameplayRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
+import {
+  showGameplayRewardedAd,
+  trackAdEntryShow,
+  warmupRewardedAd,
+} from '@/utils/rewardedAd';
 import { FruitItem } from '@/gameobjects/FruitItem';
 import { BowlVfxLayer, type BowlTapFeedbackKind } from '@/gameobjects/bowl/BowlVfxLayer';
 import {
@@ -770,6 +783,7 @@ export class BowlScene implements Scene {
 
   /** 底栏三钮说明弹层（剪贴板式面板雪碧图） */
   private readonly toolHelpOverlay = new PIXI.Container();
+  private unlockPlateConfirmOverlay: PIXI.Container | null = null;
   private readonly toolHelpPanelRoot = new PIXI.Container();
   private readonly toolHelpSprite = new PIXI.Sprite();
   private readonly toolHelpCloseBtn = new PIXI.Container();
@@ -850,7 +864,8 @@ export class BowlScene implements Scene {
       this.reviveOverlay.visible ||
       this.levelClearOverlay.visible ||
       this.settingsOverlay.visible ||
-      this.mechanicIntroOverlay.visible
+      this.mechanicIntroOverlay.visible ||
+      Boolean(this.unlockPlateConfirmOverlay)
     );
   }
 
@@ -886,7 +901,9 @@ export class BowlScene implements Scene {
   /** 安全返回主城：若由纯新号冷启直进第 1 关，先确保主城纹理准备完毕再切场 */
   private navigateToHome(): void {
     if (this.returningHome) return;
+    this.hideUnlockPlateConfirmOverlay();
     this.returningHome = true;
+    const leavingLevel = this.levelDef?.levelNumber ?? 1;
     void SceneManager.prepare('home')
       .catch((err) => {
         console.warn('[BowlScene] prepare home before switch failed', err);
@@ -894,6 +911,10 @@ export class BowlScene implements Scene {
       .finally(() => {
         this.returningHome = false;
         SceneManager.switchTo('home');
+        void tryShowGentleInterstitial({
+          scene: 'bowl_back_home',
+          extra: { level_id: leavingLevel },
+        });
       });
   }
 
@@ -2604,6 +2625,11 @@ export class BowlScene implements Scene {
       this.toolHelpInventoryBtn.visible = true;
       this.toolHelpFreeBtn.visible = false;
     } else if (freeTex) {
+      trackAdEntryShow({
+        scene: 'tool_help_free',
+        levelId: this.levelDef?.levelNumber,
+        extra: { tool_kind: toolKind },
+      });
       this.toolHelpFreeBtn.texture = freeTex;
       const maxBw = Game.logicWidth * 0.72;
       const targetH = Game.logicHeight * 0.11;
@@ -2630,6 +2656,162 @@ export class BowlScene implements Scene {
     }
     this.pendingToolIndex = null;
     this.toolHelpOverlay.visible = false;
+    if (!this.isBowlInteractionBlocked()) {
+      this.fruitLayer.eventMode = 'static';
+    }
+  }
+
+  /**
+   * 锁定订单盘手绘轻量确认弹层（消除误触直拉广告导致的 33% 低完播折损）：
+   * 0.5 秒看清「+1 订单盘」收益 + 主焦金色解锁钮 + 体面「暂不需要」次级退路。
+   */
+  private showUnlockPlateConfirmOverlay(): void {
+    if (this.unlockPlateConfirmOverlay || this.isBowlInteractionBlocked()) {
+      return;
+    }
+    this.hideToolHelpPanel();
+    const levelId = this.activeMasterChallenge
+      ? BOWL_LEVEL_COUNT + this.activeMasterChallenge.masterStage
+      : this.levelDef?.levelNumber;
+    trackAdEntryShow({
+      scene: 'unlock_next_order_plate',
+      levelId,
+    });
+
+    const { root, stage } = createCompactStorybookBoardShell(
+      '解锁订单盘',
+      () => {
+        AudioManager.playButtonSound();
+        this.hideUnlockPlateConfirmOverlay();
+      },
+      true,
+      true,
+    );
+
+    const aura = createSoftWarmAuraSprite(200, 0xffd75e, 0.54);
+    aura.position.set(0, -86);
+    stage.addChild(aura);
+
+    // 真实手绘白瓷盘图标 + 醒目 +1 徽标
+    const plateSheet = TextureCache.get('bowl_plates');
+    if (plateSheet && plateSheet.width > 2) {
+      const halfW = Math.floor(plateSheet.width / 2);
+      const plateTex = new PIXI.Texture(plateSheet.baseTexture, new PIXI.Rectangle(0, 0, halfW, plateSheet.height));
+      const plateSp = new PIXI.Sprite(plateTex);
+      plateSp.anchor.set(0.5);
+      plateSp.scale.set(116 / Math.max(plateTex.width, plateTex.height));
+      plateSp.position.set(0, -88);
+      stage.addChild(plateSp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0xfffaf2, 1);
+      g.lineStyle(5, 0x7a4e2a, 1);
+      g.drawCircle(0, -88, 52);
+      g.endFill();
+      stage.addChild(g);
+    }
+
+    const plusBadge = new PIXI.Text('+1', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 34,
+      fill: 0xffe454,
+      fontWeight: '900',
+      stroke: 0x6b2806,
+      strokeThickness: 6.5,
+      lineJoin: 'round',
+    });
+    plusBadge.anchor.set(0.5);
+    plusBadge.resolution = 2;
+    plusBadge.position.set(42, -52);
+    stage.addChild(plusBadge);
+
+    const headline = new PIXI.Text('多开 1 路并行订单盘', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 28,
+      fill: 0x5c2b10,
+      fontWeight: '900',
+    });
+    headline.anchor.set(0.5);
+    headline.resolution = 2;
+    headline.position.set(0, 12);
+    stage.addChild(headline);
+
+    const sub = new PIXI.Text('同时接单更快清场，轻松破局！', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: 0x8a5226,
+      fontWeight: '800',
+    });
+    sub.anchor.set(0.5);
+    sub.resolution = 2;
+    sub.position.set(0, 48);
+    stage.addChild(sub);
+
+    const unlockBtn = createStorybookCtaPill(
+      '免费解锁 +1 订单盘',
+      364,
+      82,
+      'green',
+      () => {
+        AudioManager.playButtonSound();
+        this.hideUnlockPlateConfirmOverlay();
+        void this.runRewardedGameplayAction('unlock_next_order_plate', () => {
+          this.unlockNextOrderPlateReward();
+        });
+      },
+      { fontSize: 25, leftIcon: createStorybookVideoIcon(0.92) },
+    );
+    unlockBtn.position.set(0, 122);
+    stage.addChild(unlockBtn);
+
+    const mHint = formatDailyAdMilestoneMicroHint();
+    if (mHint) {
+      const mTxt = new PIXI.Text(`✦ ${mHint}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 14.5,
+        fill: 0x9c5a20,
+        fontWeight: '900',
+      });
+      mTxt.anchor.set(0.5);
+      mTxt.resolution = 2;
+      if (mTxt.width > 420) mTxt.scale.set(420 / mTxt.width);
+      mTxt.position.set(0, 174);
+      stage.addChild(mTxt);
+    }
+
+    const dismiss = new PIXI.Text('暂不需要', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 18,
+      fill: 0x855532,
+      fontWeight: '900',
+    });
+    dismiss.anchor.set(0.5);
+    dismiss.resolution = 2;
+    dismiss.position.set(0, mHint ? 204 : 190);
+    dismiss.eventMode = 'static';
+    dismiss.cursor = 'pointer';
+    dismiss.hitArea = new PIXI.Rectangle(-100, -20, 200, 40);
+    dismiss.on('pointertap', () => {
+      AudioManager.playButtonSound();
+      this.hideUnlockPlateConfirmOverlay();
+    });
+    stage.addChild(dismiss);
+
+    this.unlockPlateConfirmOverlay = root;
+    this.fruitLayer.eventMode = 'none';
+    this.container.addChild(root);
+  }
+
+  private hideUnlockPlateConfirmOverlay(): void {
+    if (!this.unlockPlateConfirmOverlay) {
+      return;
+    }
+    const overlay = this.unlockPlateConfirmOverlay;
+    this.unlockPlateConfirmOverlay = null;
+    overlay.parent?.removeChild(overlay);
+    if (!overlay.destroyed) {
+      overlay.destroy({ children: true });
+    }
     if (!this.isBowlInteractionBlocked()) {
       this.fruitLayer.eventMode = 'static';
     }
@@ -2960,6 +3142,9 @@ export class BowlScene implements Scene {
         levelId: this.levelDef?.levelNumber,
       });
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         this.hideToolHelpPanel();
         action();
       } else if (result === 'skipped') {
@@ -3298,6 +3483,7 @@ export class BowlScene implements Scene {
 
   private startRound(): void {
     this.hideToolHelpPanel();
+    this.hideUnlockPlateConfirmOverlay();
     this.hideLevelPassRateHint();
     this.failSettlementOverlay.hide();
     this.badgeUnlockOverlay.hide();
@@ -4739,6 +4925,7 @@ export class BowlScene implements Scene {
     }
     this.hasShownClearForRound = true;
     this.hideToolHelpPanel();
+    this.hideUnlockPlateConfirmOverlay();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
     const idx = getBowlLevelIndex();
@@ -4771,6 +4958,14 @@ export class BowlScene implements Scene {
       this.coinBar.refresh();
       this.coinBar.bump();
 
+      const masterLevelId = BOWL_LEVEL_COUNT + masterRound.masterStage;
+      const masterBonusTokens = 6;
+      const masterExtraCoins = coinReward.totalCoins * 2;
+      trackAdEntryShow({
+        scene: 'bowl_level_clear_triple',
+        levelId: masterLevelId,
+        extra: { is_master: true, base_coins: coinReward.totalCoins },
+      });
       this.levelClearOverlay.show({
         newFruitIds: [],
         newSkinUnlocks: [],
@@ -4785,6 +4980,13 @@ export class BowlScene implements Scene {
           nextAffixName: nextMasterDef.affixName,
           nextAffixDesc: nextMasterDef.affixDesc,
         },
+        tripleRewardOffer: {
+          totalCoinsDisplay: coinReward.totalCoins * 3,
+          bonusStarTokens: masterBonusTokens,
+          onWatchTriple: () =>
+            this.watchClearTripleRewardAd(masterLevelId, masterExtraCoins, masterBonusTokens, true),
+        },
+        adMilestoneHint: formatDailyAdMilestoneMicroHint(),
         isLastLevel: false,
         isAllClear: false,
         onHome: () => {
@@ -4793,6 +4995,10 @@ export class BowlScene implements Scene {
         },
         onNextLevel: () => {
           this.levelClearOverlay.hide();
+          void tryShowGentleInterstitial({
+            scene: 'bowl_level_clear_next',
+            extra: { level_id: masterLevelId, is_master: true },
+          });
           void this.ensureTexturesForLevel(getBowlLevelIndex())
             .then(() => {
               this.startRound();
@@ -4831,14 +5037,35 @@ export class BowlScene implements Scene {
     this.coinBar.refresh();
     this.coinBar.bump();
 
+    const clearedLevelNum = this.levelDef.levelNumber;
+    const allowTripleClearAd = clearedLevelNum >= 2 && coinReward.totalCoins > 0 && !isLast;
+    const clearBonusTokens = 6;
+    const clearExtraCoins = coinReward.totalCoins * 2;
+
     const showLevelClear = (): void => {
+      if (allowTripleClearAd) {
+        trackAdEntryShow({
+          scene: 'bowl_level_clear_triple',
+          levelId: clearedLevelNum,
+          extra: { is_master: false, base_coins: coinReward.totalCoins },
+        });
+      }
       this.levelClearOverlay.show({
         newFruitIds: introduced,
         newSkinUnlocks: skinUnlocks,
         coinReward,
         passRate: null,
-        clearedLevelNumber: this.levelDef.levelNumber,
+        clearedLevelNumber: clearedLevelNum,
         clearStreak: streak,
+        tripleRewardOffer: allowTripleClearAd
+          ? {
+              totalCoinsDisplay: coinReward.totalCoins * 3,
+              bonusStarTokens: clearBonusTokens,
+              onWatchTriple: () =>
+                this.watchClearTripleRewardAd(clearedLevelNum, clearExtraCoins, clearBonusTokens, false),
+            }
+          : null,
+        adMilestoneHint: allowTripleClearAd ? formatDailyAdMilestoneMicroHint() : null,
         isLastLevel: isLast,
         isAllClear: isLast,
         onHome: () => {
@@ -4850,6 +5077,10 @@ export class BowlScene implements Scene {
           if (!isLast) {
             setBowlLevelIndex(idx + 1);
           }
+          void tryShowGentleInterstitial({
+            scene: 'bowl_level_clear_next',
+            extra: { level_id: clearedLevelNum },
+          });
           void this.ensureTexturesForLevel(getBowlLevelIndex())
             .then(() => {
               this.startRound();
@@ -4917,10 +5148,70 @@ export class BowlScene implements Scene {
     });
   }
 
+  private async watchClearTripleRewardAd(
+    levelId: number,
+    extraCoins: number,
+    bonusStarTokens: number,
+    isMaster: boolean,
+  ): Promise<boolean> {
+    if (this.rewardedAdBusy) {
+      this.toast('广告加载中');
+      return false;
+    }
+    this.rewardedAdBusy = true;
+    try {
+      const result = await showGameplayRewardedAd({
+        scene: 'bowl_level_clear_triple',
+        levelId,
+        extra: { is_master: isMaster, extra_coins: extraCoins, star_tokens: bonusStarTokens },
+      });
+      if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
+        addCoins(extraCoins);
+        if (bonusStarTokens > 0) addStarTokens(bonusStarTokens);
+        AudioManager.playCoinSparkleSound();
+        this.coinBar.refresh();
+        this.coinBar.bump();
+        this.coinBar.showGainPopup(extraCoins);
+        this.toast(`3倍赏金到账！额外 +${extraCoins}币 +${bonusStarTokens}果徽`);
+        return true;
+      }
+      if (result === 'skipped') {
+        this.toast('看完视频即可领 3 倍赏金');
+      } else {
+        this.toast('广告暂不可用，请稍后再试');
+      }
+      return false;
+    } finally {
+      this.rewardedAdBusy = false;
+    }
+  }
+
   private showLoseOverlay(): void {
     this.hideToolHelpPanel();
+    this.hideUnlockPlateConfirmOverlay();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
+    const failLevelId = this.activeMasterChallenge
+      ? BOWL_LEVEL_COUNT + this.activeMasterChallenge.masterStage
+      : this.levelDef.levelNumber;
+    // 补齐真实失败漏斗埋点：暂存碟爆满触发复活弹层即记一次 buffer_full 失败，彻底消除经分 total_fails=0 盲区
+    analytics.track(EVENT_NAMES.LEVEL_FAIL, {
+      level_id: failLevelId,
+      level_name: this.levelDef.displayName,
+      orders_remaining: this.ordersRemaining,
+      total_orders: this.totalOrdersForProgress,
+      duration_ms: this.roundStartTs > 0 ? Date.now() - this.roundStartTs : 0,
+      reason: 'buffer_full',
+      is_master: Boolean(this.activeMasterChallenge),
+    });
+    trackAdEntryShow({
+      scene: 'level_fail_revive',
+      levelId: failLevelId,
+      extra: { orders_remaining: this.ordersRemaining },
+    });
     this.reviveOverlay.show({
       totalOrders: this.totalOrdersForProgress,
       ordersRemaining: this.ordersRemaining,
@@ -5517,9 +5808,7 @@ export class BowlScene implements Scene {
           return;
         }
         AudioManager.playButtonSound();
-        void this.runRewardedGameplayAction('unlock_next_order_plate', () => {
-          this.unlockNextOrderPlateReward();
-        });
+        this.showUnlockPlateConfirmOverlay();
       });
     }
     const iconLayer = new PIXI.Container();

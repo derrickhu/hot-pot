@@ -8,6 +8,7 @@ import {
   getShopkeeperMascotDef,
 } from '@/config/cosmetics';
 import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
+import { formatDailyAdMilestoneMicroHint } from '@/game/DailyAdMilestoneState';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
@@ -413,6 +414,22 @@ export class BowlReviveOverlay extends PIXI.Container {
     this.reviveTagBadge = tagBadge;
     this.reviveHeroWrap = revWrap;
     this.contentLayer.addChild(revWrap);
+
+    // 6.5 观影豪礼极简无框联动徽标（仅在有下一档宝箱时呈现，绝不写长句推销）
+    const milestoneHint = formatDailyAdMilestoneMicroHint();
+    if (milestoneHint) {
+      const mTxt = new PIXI.Text(`✦ ${milestoneHint}`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: isCompact ? 14 : 15,
+        fill: 0x8c5018,
+        fontWeight: '900',
+      });
+      mTxt.anchor.set(0.5);
+      mTxt.resolution = 2;
+      if (mTxt.width > innerW - 16) mTxt.scale.set((innerW - 16) / mTxt.width);
+      mTxt.position.set(0, Math.round(panelH * 0.244));
+      this.contentLayer.addChild(mTxt);
+    }
 
     // 7. 底部弱对比冷灰次要按钮并排（「重玩本关」|「返回首页」——绝不喧宾夺主）
     const secY = Math.round(panelH * 0.318);

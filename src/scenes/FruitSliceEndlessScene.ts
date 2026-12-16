@@ -104,7 +104,15 @@ import {
 import { preloadStorybookModalBoardsV2 } from '@/utils/storybookModalBoards';
 import { TextureCache } from '@/utils/TextureCache';
 import { createFullBleedDim, getStorybookModalV2Tex } from '@/utils/storybookModalBoards';
-import { FRUIT_SLICE_REWARDED_AD_UNIT_ID, showRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
+import { addStarTokens } from '@/game/CosmeticCollectionState';
+import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
+import {
+  FRUIT_SLICE_REWARDED_AD_UNIT_ID,
+  showRewardedAd,
+  trackAdEntryShow,
+  warmupRewardedAd,
+} from '@/utils/rewardedAd';
 import { isFruitSliceTutorialDone, markFruitSliceTutorialDone } from '@/utils/tutorialState';
 import { shareGame } from '@/utils/wechatShare';
 import { sampleEdgeAt, sampleTextureTopEdge, type TextureTopEdge } from '@/utils/textureTopEdge';
@@ -771,6 +779,7 @@ export class FruitSliceEndlessScene implements Scene {
       }
       AudioManager.playButtonSound();
       SceneManager.switchTo('home');
+      void tryShowGentleInterstitial({ scene: 'fruit_slice_back_home', extra: { score: this.score } });
     });
     this.hudLayer.addChild(this.backButtonSprite);
 
@@ -1381,6 +1390,9 @@ export class FruitSliceEndlessScene implements Scene {
         extra: { score: this.score },
       }, FRUIT_SLICE_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         if (this.isFruitSliceToolLimitReached(kind) || !this.canApplyFruitSliceTool(kind)) return;
         this.hideToolHelpPanel();
         this.applyFruitSliceTool(kind);
@@ -1444,6 +1456,9 @@ export class FruitSliceEndlessScene implements Scene {
         extra: { score: this.score },
       }, FRUIT_SLICE_REWARDED_AD_UNIT_ID);
       if (result === 'completed' || result === 'unavailable') {
+        if (result === 'unavailable') {
+          recordDailyAdMilestoneView();
+        }
         this.pipeBlockRemoved = true;
         this.plankRoot.visible = false;
         this.spawnShockwave(this.layout.canyonCenterX, this.layout.plankCenterY, 0xffd76a, 24, 136, 0.45);
@@ -1667,6 +1682,13 @@ export class FruitSliceEndlessScene implements Scene {
       return;
     }
     this.hideEndOverlay();
+    trackAdEntryShow(
+      {
+        scene: 'fruit_slice_checkpoint_start',
+        extra: { checkpoint, best_score: getFruitSliceBestScore(), source },
+      },
+      FRUIT_SLICE_REWARDED_AD_UNIT_ID,
+    );
     const modal = buildStartChoiceModal({
       bestScore: getFruitSliceBestScore(),
       checkpoint,
@@ -2881,6 +2903,10 @@ export class FruitSliceEndlessScene implements Scene {
   private showReviveChoiceOverlay(): void {
     this.hideEndOverlay();
     const netScore = Math.max(0, this.score - this.roundInitialScore);
+    trackAdEntryShow(
+      { scene: 'fruit_slice_revive', extra: { score: this.score } },
+      FRUIT_SLICE_REWARDED_AD_UNIT_ID,
+    );
     const modal = buildReviveModal({
       score: this.score,
       coinProgressHint: this.getFruitSliceCoinProgressHint(netScore),
@@ -2899,13 +2925,61 @@ export class FruitSliceEndlessScene implements Scene {
 
   private showEndOverlay(isNewBest: boolean): void {
     this.hideEndOverlay();
+    const baseCoins = this.lastCoinReward?.totalCoins ?? 0;
+    const bonusStarTokens = 5;
+    if (baseCoins > 0) {
+      trackAdEntryShow(
+        { scene: 'fruit_slice_clear_double', extra: { score: this.score, base_coins: baseCoins } },
+        FRUIT_SLICE_REWARDED_AD_UNIT_ID,
+      );
+    }
     const modal = buildSettlementModal({
       isNewBest,
       score: this.score,
       bestScore: this.bestScore,
       maxCombo: this.maxComboThisRound,
       matchCount: this.matchCountThisRound,
-      coinsEarned: this.lastCoinReward?.totalCoins ?? 0,
+      coinsEarned: baseCoins,
+      doubleCoinsOffer: baseCoins > 0
+        ? {
+            baseCoins,
+            extraCoins: baseCoins,
+            bonusStarTokens,
+            onWatchDouble: async () => {
+              if (this.reviveAdBusy) return false;
+              this.reviveAdBusy = true;
+              try {
+                const res = await showRewardedAd(
+                  {
+                    scene: 'fruit_slice_clear_double',
+                    extra: { score: this.score, extra_coins: baseCoins },
+                  },
+                  FRUIT_SLICE_REWARDED_AD_UNIT_ID,
+                );
+                if (res === 'completed' || res === 'unavailable') {
+                  if (res === 'unavailable') {
+                    recordDailyAdMilestoneView();
+                  }
+                  addCoins(baseCoins);
+                  addStarTokens(bonusStarTokens);
+                  AudioManager.playCoinSparkleSound();
+                  this.bumpTopCoin();
+                  this.showTopCoinGainPopup(baseCoins);
+                  this.spawnCenterBanner(`双倍赏金！额外 +${baseCoins}币 +${bonusStarTokens}果徽`);
+                  return true;
+                }
+                if (res === 'skipped') {
+                  this.spawnCenterBanner('看完视频即可领双倍赏金');
+                } else {
+                  this.spawnCenterBanner('视频暂不可用，请稍后再试');
+                }
+                return false;
+              } finally {
+                this.reviveAdBusy = false;
+              }
+            },
+          }
+        : null,
       onRetry: () => {
         AudioManager.playButtonSound();
         this.showStartChoiceOrStartRound('retry');
@@ -2913,6 +2987,7 @@ export class FruitSliceEndlessScene implements Scene {
       onHome: () => {
         AudioManager.playButtonSound();
         SceneManager.switchTo('home');
+        void tryShowGentleInterstitial({ scene: 'fruit_slice_back_home', extra: { score: this.score } });
       },
       onLeaderboard: () => {
         AudioManager.playButtonSound();
@@ -3086,6 +3161,9 @@ export class FruitSliceEndlessScene implements Scene {
       if (result !== 'completed' && result !== 'unavailable') {
         this.spawnCenterBanner(result === 'skipped' ? '看完视频后才能复活' : '视频暂不可用');
         return;
+      }
+      if (result === 'unavailable') {
+        recordDailyAdMilestoneView();
       }
       analytics.track('fruit_slice_revive', { mode: 'fruit_slice', score: this.score, result });
       this.reviveUsed = true;

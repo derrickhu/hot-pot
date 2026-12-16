@@ -5,6 +5,7 @@ import { spawnFlyingCoinsToTarget } from '@/utils/JuicyVfxKit';
 import { PersistService } from '@/core/PersistService';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
 import { getCatalogSlots, type CatalogSlot } from '@/config/fruitCatalog';
 import { DAILY_LIMITED_LEVELS } from '@/config/dailyLimitedLevels';
 import { BOWL_BADGES, type BowlBadgeDef } from '@/config/bowlBadges';
@@ -359,6 +360,7 @@ export class CatalogScene implements Scene {
     btn.on('pointertap', () => {
       AudioManager.playButtonSound();
       SceneManager.switchTo('home');
+      void tryShowGentleInterstitial({ scene: 'catalog_back_home' });
     });
     this.headerHit.addChild(btn);
   }

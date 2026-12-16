@@ -12,6 +12,7 @@ import type { BowlSkinUnlock } from '@/config/bowlSkins';
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
 import { createCoinIcon } from '@/gameobjects/CoinBar';
+import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
@@ -39,6 +40,15 @@ export interface BowlLevelClearPassRate {
   clear_users: number;
 }
 
+export interface BowlClearTripleRewardOffer {
+  /** 3 倍后的总展示金币数（基础 1× + 额外 2×） */
+  readonly totalCoinsDisplay: number;
+  /** 看广告额外赠送的星光果徽数 */
+  readonly bonusStarTokens: number;
+  /** 观看广告并发放额外 2× 金币 + 果徽；成功返回 true */
+  readonly onWatchTriple: () => Promise<boolean>;
+}
+
 export interface BowlLevelClearOverlayOptions {
   newFruitIds: FruitId[];
   newSkinUnlocks?: BowlSkinUnlock[];
@@ -53,6 +63,10 @@ export interface BowlLevelClearOverlayOptions {
   isLastLevel: boolean;
   /** 全部关卡已通关：显示全清庆典横幅，同时支持直接开启大师巡回赛 */
   isAllClear?: boolean;
+  /** 看广告 3 倍赏金 + 星光果徽主焦方案（L2+ 与大师赛展示，L1 新手零打扰） */
+  tripleRewardOffer?: BowlClearTripleRewardOffer | null;
+  /** 观影豪礼轻量无框联动提示（≤ 18 字） */
+  adMilestoneHint?: string | null;
   onHome: () => void;
   onNextLevel: () => void;
   onShare: () => void;
@@ -147,6 +161,9 @@ export class BowlLevelClearOverlay extends PIXI.Container {
   private tickerAttached = false;
   private mascotBaseY = 0;
   private activeOptions: BowlLevelClearOverlayOptions | null = null;
+  private tripleClaimed = false;
+  private tripleBusy = false;
+  private tripleHeroWrap: PIXI.Container | null = null;
 
   private onHome: () => void = () => {};
   private onNextLevel: () => void = () => {};
@@ -187,6 +204,9 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     this.onHome = options.onHome;
     this.onNextLevel = options.onNextLevel;
     this.onShare = options.onShare;
+    this.tripleClaimed = false;
+    this.tripleBusy = false;
+    this.tripleHeroWrap = null;
 
     this.visible = true;
     this.elapsed = 0;
@@ -271,6 +291,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     this.starNodes = [];
     this.coinValueText = null;
     this.coinTargetAmount = 0;
+    this.tripleHeroWrap = null;
 
     const W = this.screenW;
     const H = this.screenH;
@@ -282,6 +303,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     const unlockCount = newFruits.length + newSkins.length;
     const coinReward = (options.coinReward?.totalCoins ?? 0) > 0 ? options.coinReward! : null;
     const streak = options.clearStreak ?? 0;
+    const hasTripleOffer = Boolean(options.tripleRewardOffer && !isAllClear);
 
     // 1. 面板尺寸计算：根据内容精巧自适应，杜绝空洞大白板
     const boardW = Math.min(620, Math.round(W * 0.88));
@@ -290,20 +312,28 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       contentH = 228;
     } else if (unlockCount > 0) {
       const rows = unlockCount <= 3 ? 1 : 2;
-      const rowH = unlockCount === 1 ? 186 : unlockCount <= 3 ? 168 : 154;
-      contentH = 44 + rows * rowH + (rows > 1 ? 14 : 0);
+      const rowH = unlockCount === 1
+        ? (hasTripleOffer ? 156 : 186)
+        : unlockCount <= 3
+          ? (hasTripleOffer ? 142 : 168)
+          : (hasTripleOffer ? 124 : 154);
+      contentH = 38 + rows * rowH + (rows > 1 ? 8 : 0);
     } else if (masterInfo) {
-      contentH = 166;
+      contentH = hasTripleOffer ? 146 : 166;
     } else {
-      contentH = 104;
+      contentH = hasTripleOffer ? 82 : 104;
     }
 
-    const coinBandH = coinReward ? 74 : 0;
-    const streakBandH = streak >= 2 && !isAllClear ? 34 : 0;
-    const topBandH = 104;
-    const footerBandH = isAllClear ? 164 : 112;
+    const coinBandH = coinReward ? 72 : 0;
+    const streakBandH = streak >= 2 && !isAllClear ? 32 : 0;
+    const topBandH = 100;
+    const footerBandH = isAllClear
+      ? 164
+      : hasTripleOffer
+        ? (this.tripleClaimed ? 168 : (options.adMilestoneHint ? 214 : 196))
+        : 112;
     const boardH = Math.min(
-      Math.round(H * (isCompact ? 0.74 : 0.70)),
+      Math.round(H * (isCompact ? 0.82 : 0.77)),
       Math.max(460, topBandH + streakBandH + coinBandH + contentH + footerBandH),
     );
     const centerX = Math.round(W / 2);
@@ -450,13 +480,15 @@ export class BowlLevelClearOverlay extends PIXI.Container {
         rewardWrap.addChild(bg);
       }
 
-      const tagStr = masterInfo
-        ? '大师赏金'
-        : coinReward.isFirstClear
-          ? '首通赏金'
-          : coinReward.streakBonusCoins > 0
-            ? '连胜赏金'
-            : '通关赏金';
+      const tagStr = this.tripleClaimed
+        ? '3倍赏金'
+        : masterInfo
+          ? '大师赏金'
+          : coinReward.isFirstClear
+            ? '首通赏金'
+            : coinReward.streakBonusCoins > 0
+              ? '连胜赏金'
+              : '通关赏金';
 
       const tagTxt = new PIXI.Text(tagStr, {
         fontFamily: STORYBOOK_FONT_FAMILY,
@@ -467,9 +499,13 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       tagTxt.anchor.set(0, 0.5);
       tagTxt.resolution = 2;
 
+      const displayCoinTarget =
+        this.tripleClaimed && options.tripleRewardOffer
+          ? options.tripleRewardOffer.totalCoinsDisplay
+          : coinReward.totalCoins;
       const coinIc = createCoinIcon(20);
-      this.coinTargetAmount = coinReward.totalCoins;
-      const valTxt = new PIXI.Text(`+${skipResetAnim ? coinReward.totalCoins : 0}`, {
+      this.coinTargetAmount = displayCoinTarget;
+      const valTxt = new PIXI.Text(`+${skipResetAnim ? displayCoinTarget : 0}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
         fontSize: 32,
         fill: 0xd96008,
@@ -499,8 +535,8 @@ export class BowlLevelClearOverlay extends PIXI.Container {
         bonusTxt.resolution = 2;
       }
 
-      // 用目标终值宽度居中排布，避免数字滚动时左右抖动
-      const probeW = Math.max(70, `+${coinReward.totalCoins}`.length * 20);
+      // 用目标终值宽度居中排布（含 3 倍后 3 位数），避免数字滚动或 3 倍放大后重叠
+      const probeW = Math.max(70, valTxt.width, `+${displayCoinTarget}`.length * 21);
       const totalRowW = tagTxt.width + 18 + 38 + 6 + probeW + (bonusTxt ? 10 + bonusTxt.width : 0);
       let rx = -totalRowW / 2;
       tagTxt.position.set(rx, 0);
@@ -655,9 +691,13 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     const availTop = secY + 22;
     const availH = Math.max(120, bottomY - availTop - 8);
     const isSingleHero = items.length === 1;
-    const medalD = isSingleHero ? 124 : rows.length === 1 ? 108 : 98;
+    const rawMedalD = isSingleHero ? 124 : rows.length === 1 ? 108 : 98;
+    const medalD =
+      rows.length === 2
+        ? Math.max(76, Math.min(rawMedalD, Math.floor((availH - 10) / 2) - 38))
+        : Math.max(84, Math.min(rawMedalD, availH - 38));
     const colGap = isSingleHero ? 0 : rows[0]!.length === 2 ? 42 : 24;
-    const rowH = medalD + 40;
+    const rowH = medalD + 38;
     const totalGridH = rows.length * rowH + (rows.length - 1) * 10;
     const gridStartY = availTop + Math.max(4, Math.round((availH - totalGridH) / 2));
     const newBadgeTex = getStorybookModalV2Tex('badgeNew');
@@ -887,6 +927,103 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     const nextW = Math.round(innerSpan * 0.56);
     const gap = innerSpan - homeW - nextW;
 
+    const offer = options.tripleRewardOffer ?? null;
+    if (offer) {
+      const secRowY = Math.round(boardH / 2 - 88);
+      if (!this.tripleClaimed) {
+        const tripleW = Math.min(boardW - 128, 444);
+        const tripleH = 64;
+        const tripleY = secRowY - (options.adMilestoneHint ? 84 : 70);
+        const tripleLabel =
+          offer.bonusStarTokens > 0
+            ? `3倍领取 +${offer.totalCoinsDisplay}币 +${offer.bonusStarTokens}果徽`
+            : `3倍领取 +${offer.totalCoinsDisplay}金币`;
+        const tripleBtn = createStorybookCtaPill(
+          tripleLabel,
+          tripleW,
+          tripleH,
+          'orange',
+          () => {
+            if (this.tripleBusy || this.tripleClaimed) return;
+            this.tripleBusy = true;
+            AudioManager.playButtonSound();
+            void offer
+              .onWatchTriple()
+              .then((ok) => {
+                this.tripleBusy = false;
+                if (ok && this.visible && this.activeOptions === options && !this.destroyed) {
+                  this.tripleClaimed = true;
+                  this.rebuildVisuals(options, true);
+                  this.spawnCelebrationConfetti();
+                }
+              })
+              .catch(() => {
+                this.tripleBusy = false;
+              });
+          },
+          { fontSize: 21, leftIcon: createStorybookVideoIcon(0.82) },
+        );
+        tripleBtn.position.set(0, tripleY);
+        this.tripleHeroWrap = tripleBtn;
+        this.footerLayer.addChild(tripleBtn);
+
+        if (options.adMilestoneHint) {
+          const mHint = new PIXI.Text(`✦ ${options.adMilestoneHint}`, {
+            fontFamily: STORYBOOK_FONT_FAMILY,
+            fontSize: 14.5,
+            fill: 0x9c5a20,
+            fontWeight: '900',
+          });
+          mHint.anchor.set(0.5);
+          mHint.resolution = 2;
+          if (mHint.width > tripleW) mHint.scale.set(tripleW / mHint.width);
+          mHint.position.set(0, tripleY + 43);
+          this.footerLayer.addChild(mHint);
+        }
+      } else {
+        const claimedTxt = new PIXI.Text(
+          `✦ 已领取 3 倍赏金（+${offer.totalCoinsDisplay}币${offer.bonusStarTokens > 0 ? ` · +${offer.bonusStarTokens}果徽` : ''}） ✦`,
+          {
+            fontFamily: STORYBOOK_FONT_FAMILY,
+            fontSize: 17,
+            fill: 0x3b8c2a,
+            fontWeight: '900',
+          },
+        );
+        claimedTxt.anchor.set(0.5);
+        claimedTxt.resolution = 2;
+        if (claimedTxt.width > innerSpan) claimedTxt.scale.set(innerSpan / claimedTxt.width);
+        claimedTxt.position.set(0, secRowY - 54);
+        this.footerLayer.addChild(claimedTxt);
+      }
+
+      const secSpan = Math.min(boardW - 128, 444);
+      const secHomeW = Math.round(secSpan * 0.40);
+      const secNextW = Math.round(secSpan * 0.56);
+      const secGap = secSpan - secHomeW - secNextW;
+      const homeBtn = this.createSecondaryHomePill(secHomeW, 54);
+      homeBtn.position.set(Math.round(-secSpan / 2 + secHomeW / 2), secRowY);
+      const nextText = masterInfo
+        ? `大师第${masterInfo.nextStage}战 ▸`
+        : options.isLastLevel
+          ? '再来一次 ▸'
+          : '下一关 ▸';
+      const nextBtn = createStorybookCtaPill(
+        nextText,
+        secNextW,
+        56,
+        'green',
+        () => {
+          AudioManager.playButtonSound();
+          this.onNextLevel();
+        },
+        { fontSize: masterInfo ? 20 : 24 },
+      );
+      nextBtn.position.set(Math.round(-secSpan / 2 + secHomeW + secGap + secNextW / 2), secRowY);
+      this.footerLayer.addChild(homeBtn, nextBtn);
+      return;
+    }
+
     const homeBtn = this.createSecondaryHomePill(homeW, 64);
     homeBtn.position.set(Math.round(-innerSpan / 2 + homeW / 2), bottomBtnY);
 
@@ -1034,6 +1171,12 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       if (this.coinValueText.text !== nextStr) {
         this.coinValueText.text = nextStr;
       }
+    }
+
+    // 4.5 3倍赏金主焦呼吸微脉动（温和不刺眼）
+    if (this.tripleHeroWrap && !this.tripleHeroWrap.destroyed && panelProgress >= 1) {
+      const pulse = 1 + Math.sin(this.elapsed * 3.8) * 0.024;
+      this.tripleHeroWrap.scale.set(pulse);
     }
 
     // 5. 漫天庆祝彩带物理飘落
