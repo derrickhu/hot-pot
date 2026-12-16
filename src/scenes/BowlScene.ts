@@ -5033,7 +5033,8 @@ export class BowlScene implements Scene {
         },
         onShare: () => {
           if (shareGame({
-            title: `大师巡回第${tourRes.clearedStage}战「${masterRound.affixName}」突破！`,
+            title: `夜师傅都惊呆！我刚拿下大师巡回第${tourRes.clearedStage}战「${masterRound.affixName}」，敢来超我吗`,
+            imageUrl: 'assets/images/share_rand_yellow_frame.jpg',
             query: 'from=share&entry=bowl_master_tour',
           })) {
             this.toast('转发成功');
@@ -5116,7 +5117,8 @@ export class BowlScene implements Scene {
         },
         onShare: () => {
           if (shareGame({
-            title: '40关全清！我把这碗水果捞满分通关了',
+            title: '40关全清！卡皮巴拉亲授捞果王冠，来挑战我的手速',
+            imageUrl: 'assets/images/share_card.jpg',
             query: 'from=share&entry=bowl_all_clear',
           })) {
             this.toast('转发成功');
@@ -5146,7 +5148,7 @@ export class BowlScene implements Scene {
         onShare: async () => {
           const cardImageUrl = await createBadgeShareCard({ badge });
           const shareResult = await shareGameForReward({
-            title: `我刚解锁「${badge.title}」徽章！来挑战一下`,
+            title: `欧气拉满！刚解锁「${badge.title}」勋章，卡皮巴拉邀你来炫一碗`,
             imageUrl: cardImageUrl ?? undefined,
           });
           if (shareResult === 'unavailable') {

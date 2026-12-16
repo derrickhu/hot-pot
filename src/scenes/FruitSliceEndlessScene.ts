@@ -3062,7 +3062,7 @@ export class FruitSliceEndlessScene implements Scene {
         ? () => {
             AudioManager.playButtonSound();
             if (!shareGame({
-              title: `我在果切无尽切出 ${this.score} 分新纪录，来比比眼力!`,
+              title: `夜师傅化身切果大厨！我刚一刀连切 ${this.score} 分，谁敢来破纪录？`,
               imageUrl: 'subpackages/fruit_slice/assets/images/fruit_slice/fruit_slice_share_card.jpg',
               query: 'from=share&entry=fruit_slice_record',
             })) {

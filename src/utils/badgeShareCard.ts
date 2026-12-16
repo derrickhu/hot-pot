@@ -93,10 +93,10 @@ function drawImageContain(
 }
 
 function drawHeader(ctx: CanvasRenderingContext2D): void {
-  drawText(ctx, '我解锁了新徽章！', CARD_W / 2, 110, {
-    fontSize: 58,
-    fill: '#fff3b8',
-    stroke: '#7a3517',
+  drawText(ctx, '✦ 新勋章到手！ ✦', CARD_W / 2, 114, {
+    fontSize: 54,
+    fill: '#fff6cc',
+    stroke: '#6e3416',
     strokeWidth: 10,
   });
 }
@@ -123,20 +123,21 @@ function drawBadgeGlow(ctx: CanvasRenderingContext2D, cx: number, cy: number): v
 }
 
 function drawBadgeTitle(ctx: CanvasRenderingContext2D, title: string): void {
-  drawText(ctx, title, CARD_W / 2, 542, {
-    fontSize: 46,
+  drawText(ctx, title, CARD_W / 2, 536, {
+    fontSize: 48,
     fill: '#ffffff',
     stroke: '#6b3b1f',
-    strokeWidth: 8,
+    strokeWidth: 9,
   });
 }
 
 function drawFooter(ctx: CanvasRenderingContext2D): void {
-  drawText(ctx, '来挑战一碗清凉水果捞', CARD_W / 2, 655, {
+  // 精准落在左下卡皮巴拉与右下六角恐龙之间的干净居中留白区，避免遮挡动物
+  drawText(ctx, '不服来捞一碗！', CARD_W / 2, 650, {
     fontSize: 38,
-    fill: '#fff5dc',
-    stroke: '#57301c',
-    strokeWidth: 7,
+    fill: '#fff4d2',
+    stroke: '#5e3119',
+    strokeWidth: 8,
   });
 }
 

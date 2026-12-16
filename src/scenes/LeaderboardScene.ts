@@ -27,6 +27,7 @@ import {
   type FriendRankTab,
 } from '@/utils/friendRanking';
 import { loadCatalogAssetsSubpackage } from '@/utils/loadBowlSubpackage';
+import { shareGame } from '@/utils/wechatShare';
 import {
   createFullBleedDim,
   createStorybookCtaPill,
@@ -1975,18 +1976,29 @@ export class LeaderboardScene implements Scene {
 
   /** 调用微信原生分享，邀请好友前来挑战 */
   private shareToWechat(): void {
-    const api = typeof wx !== 'undefined' ? wx : null;
-    if (!api?.shareAppMessage) {
-      api?.showToast?.({ title: '当前环境不支持分享', icon: 'none' });
-      return;
-    }
-    try {
-      api.shareAppMessage({
-        title: '别捞水果｜来挑战榜单看看谁更强',
+    const challengePairs: ReadonlyArray<{ title: string; imageUrl: string }> = [
+      {
+        title: '卡皮巴拉都坐不住了！来榜单看看谁才是全群捞果卷王',
         imageUrl: 'assets/images/share_card.jpg',
-      });
-    } catch (error) {
-      console.warn('[LeaderboardScene] share failed', error);
+      },
+      {
+        title: '方脸藏狐已搬好瓜：榜单前排等你来卷，不服来一碗！',
+        imageUrl: 'assets/images/share_rand_mint_frame.jpg',
+      },
+      {
+        title: '大嘴鹈鹕张嘴等炫！敢不敢来排行榜比比眼力手速？',
+        imageUrl: 'assets/images/share_rand_combo.jpg',
+      },
+    ];
+    const picked = challengePairs[Math.floor(Math.random() * challengePairs.length)] ?? challengePairs[0]!;
+    const ok = shareGame({
+      title: picked.title,
+      imageUrl: picked.imageUrl,
+      query: 'from=share&entry=leaderboard_challenge',
+    });
+    if (!ok) {
+      const api = typeof wx !== 'undefined' ? wx : null;
+      api?.showToast?.({ title: '当前环境不支持分享', icon: 'none' });
     }
   }
 

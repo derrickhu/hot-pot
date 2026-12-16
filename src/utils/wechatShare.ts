@@ -3,66 +3,109 @@ import { analytics, EVENT_NAMES } from '@/analytics';
 const SHARE_QUERY = 'from=share';
 const SHARE_REWARD_QUERY = 'from=share&entry=badge_reward';
 
-/** 转发标题池：每次分享随机一条（与配图独立抽取，组合更多样）。 */
-const SHARE_TITLES = [
-  '清凉水果捞，来挑战你的眼力！',
-  '越捞越上头，不信你来一局？',
-  '眼疾手快，这碗你能捞明白吗？',
-  '三果一连，解压又过瘾～',
-  '帮我看一眼，这关到底怎么过！',
-  '摸鱼五分钟，捞完精神一整天',
-  '图鉴党狂喜：今天又能解锁谁？',
-  '冰爽水果碗，点开就停不下来',
-  '鲜果三连，手残也能逆袭？',
-  '今日手气测试：捞一把就知道',
-  '好友都在捞，就差你一个了',
-  '脑力+眼力小考，敢接招吗？',
-] as const;
+export interface ShareCardBundle {
+  readonly imageUrl: string;
+  readonly titles: readonly string[];
+}
 
-/** 微信转发分享图池（5:4，与 conform 输出一致）；每次分享随机一张。 */
-const SHARE_IMAGE_URLS = [
-  'assets/images/share_rand_mint_frame.jpg',
-  'assets/images/share_rand_yellow_frame.jpg',
-  'assets/images/share_rand_table_warm.jpg',
-  'assets/images/share_rand_combo.jpg',
-  'assets/images/share_rand_collection.jpg',
-  'assets/images/share_card.jpg',
-] as const;
+/**
+ * 微信转发「图文配对梗包」（5:4 随包手绘水彩丑萌动物图 + 专属玩梗高 CTR 文案）：
+ * - 每次默认分享优先抽取整组（连续不重图），保证文案与画面里的丑萌店长动作强呼应；
+ * - 若调用方只传自定义 title，仍会按轮换抽一张配图；只传 imageUrl 时则自动匹配对应梗包文案。
+ */
+export const SHARE_CARD_BUNDLES: readonly ShareCardBundle[] = [
+  {
+    // 禅定卡皮巴拉顶橘子捞果
+    imageUrl: 'assets/images/share_card.jpg',
+    titles: [
+      '卡皮巴拉都破防了！这碗水果捞到底怎么停下来？',
+      '情绪稳定？先陪卡皮巴拉带薪捞完这碗再说🍊',
+      '表面风平浪静，背地里已经狂捞 10 碗上头了',
+    ],
+  },
+  {
+    // 班味方脸藏狐偷偷捞西瓜
+    imageUrl: 'assets/images/share_rand_mint_frame.jpg',
+    titles: [
+      '老板以为我在做PPT，其实方脸藏狐在教我捞西瓜🍉',
+      '带薪摸鱼 3 分钟，这碗冰镇水果捞专治班味重！',
+      '藏狐店长斜眼警告：不许卷了，进来捞两勺再走',
+    ],
+  },
+  {
+    // 缩脖夜师傅死盯冰冻草莓
+    imageUrl: 'assets/images/share_rand_yellow_frame.jpg',
+    titles: [
+      '夜师傅死盯 5 分钟：这颗冻住的草莓到底怎么捞？！',
+      '缩起脖子就能躲过卡关？夜师傅：我不信，你来试',
+      '99% 的人第 2 步就手忙脚乱，夜师傅在线蹲大佬',
+    ],
+  },
+  {
+    // 大嘴鹈鹕张嘴接彩虹果雨
+    imageUrl: 'assets/images/share_rand_combo.jpg',
+    titles: [
+      '大嘴鹈鹕张嘴等炫！三果连消爆爽一碗根本不够',
+      '这手速连鹈鹕都接不住！一口闷一碗太解压了吧',
+      '解压天花板！看谁能喂饱我家这只干饭大嘴鹈鹕',
+    ],
+  },
+  {
+    // 大眼呆蛙 4/5 满盘呐喊宕机
+    imageUrl: 'assets/images/share_rand_table_warm.jpg',
+    titles: [
+      '救命！盘子只剩最后一个空位，呆蛙大脑已宕机😭',
+      '大眼呆蛙看傻了：这残局先捞哪个才不会满盘？',
+      '卡在这步 5 分钟了！求聪明好友帮我瞅一眼破局',
+    ],
+  },
+  {
+    // 丑萌店长天团扭蛋开金蛋
+    imageUrl: 'assets/images/share_rand_collection.jpg',
+    titles: [
+      '哈哈谁家果铺招的显眼包店长！刚扭出隐藏动物',
+      '抽到只翻白眼的羊驼当老板，快来围观我的果铺！',
+      '全网最抽象的丑萌动物果铺开张，点进来领店长',
+    ],
+  },
+];
 
 /** 分享抽取序号：避免仅依赖 Math.random() 时出现连续相同；与 Date 混合打散。 */
 let sharePickSeq = 0;
-/** 上一次分享图下标，连续两次尽量不重复（池子大于 1 时）。 */
-let lastShareImageIndex = -1;
+/** 上一次分享梗包下标，连续两次不重复。 */
+let lastShareBundleIndex = -1;
 
 function pickIndexMixed(len: number): number {
   sharePickSeq = (sharePickSeq + 1) | 0;
   const t = typeof Date !== 'undefined' ? Date.now() : 0;
   // 与序号相乘再取模，连续调用也会有不同偏移
-  let i = ((sharePickSeq * 1103515245 + t) >>> 0) % len;
-  return i;
+  return ((sharePickSeq * 1103515245 + t) >>> 0) % len;
 }
 
-function pickRandomShareTitle(): string {
-  const arr = SHARE_TITLES;
-  return arr[pickIndexMixed(arr.length)]!;
-}
-
-function pickRandomShareImageUrl(): string {
-  const arr = SHARE_IMAGE_URLS;
-  const n = arr.length;
-  if (n <= 0) {
-    return '';
-  }
+function pickRandomShareBundle(): ShareCardBundle {
+  const n = SHARE_CARD_BUNDLES.length;
   let idx = pickIndexMixed(n);
   if (n > 1) {
     let guard = 0;
-    while (idx === lastShareImageIndex && guard < n + 2) {
+    while (idx === lastShareBundleIndex && guard < n + 2) {
       idx = (idx + 1) % n;
       guard += 1;
     }
   }
-  lastShareImageIndex = idx;
-  return arr[idx]!;
+  lastShareBundleIndex = idx;
+  return SHARE_CARD_BUNDLES[idx]!;
+}
+
+function pickTitleForBundle(bundle: ShareCardBundle): string {
+  const arr = bundle.titles;
+  return arr[pickIndexMixed(arr.length)]!;
+}
+
+function findBundleByImageUrl(imageUrl?: string): ShareCardBundle | undefined {
+  if (!imageUrl) {
+    return undefined;
+  }
+  return SHARE_CARD_BUNDLES.find((b) => b.imageUrl === imageUrl);
 }
 
 interface WechatSharePayload {
@@ -77,10 +120,12 @@ interface SharePayloadOptions {
   imageUrl?: string;
 }
 
-function buildSharePayload(options: SharePayloadOptions = {}): WechatSharePayload {
+export function buildSharePayload(options: SharePayloadOptions = {}): WechatSharePayload {
+  const matchedBundle = findBundleByImageUrl(options.imageUrl);
+  const bundle = matchedBundle ?? pickRandomShareBundle();
   return {
-    title: options.title ?? pickRandomShareTitle(),
-    imageUrl: options.imageUrl ?? pickRandomShareImageUrl(),
+    title: options.title ?? pickTitleForBundle(bundle),
+    imageUrl: options.imageUrl ?? bundle.imageUrl,
     query: options.query ?? SHARE_QUERY,
   };
 }
@@ -145,7 +190,7 @@ export function shareGameForReward(options: SharePayloadOptions = {}): Promise<S
 
   const query = options.query ?? SHARE_REWARD_QUERY;
   const payload = buildSharePayload({
-    title: options.title ?? '我刚解锁新徽章，送你一碗水果捞！',
+    title: options.title ?? '欧气拉满！刚解锁新勋章，卡皮巴拉请你吃水果捞🍊',
     imageUrl: options.imageUrl,
     query,
   });
