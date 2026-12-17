@@ -2,6 +2,7 @@ import type { BowlPaceTag } from '@/config/economy';
 import type { FruitId } from '@/config/fruits';
 import type { BowlRimKey, BowlSoupKey } from '@/config/bowlSkins';
 import type { BowlThemeKey } from '@/config/bowlThemes';
+import type { BowlContainerShape } from '@/game/BowlContainerGeometry';
 
 export interface BowlLevelDef {
   /** 关卡序号（从 1 起，与 UI「第 N 关」一致） */
@@ -37,6 +38,8 @@ export interface BowlLevelDef {
   bowlKey?: BowlRimKey;
   /** 玩法页主题；未配置时按关卡区间自动切换 */
   themeKey?: BowlThemeKey;
+  /** 器皿几何形态（默认经典圆碗，主线 L41+ 与吃遍世界可配置方盒/鸳鸯/八角/四宫格） */
+  containerShape?: BowlContainerShape;
 }
 
 const allTools = { allowAddDish: true, allowRemove: true, allowShuffle: true } as const;

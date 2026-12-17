@@ -1,4 +1,5 @@
 import type { FruitId } from '@/config/fruits';
+import { keepPointInsideContainer, type BowlContainerShape } from '@/game/BowlContainerGeometry';
 
 export interface BowlPhysicsBody {
   x: number;
@@ -31,6 +32,8 @@ export interface BowlPhysicsConfig {
   dtSec: number;
   isShuffling: boolean;
   shuffleProgress: number;
+  /** 器皿几何形态（默认经典圆碗，支持方形/鸳鸯/八角/四宫格真实物理边界） */
+  containerShape?: BowlContainerShape;
 }
 
 const ELONGATED_FRUIT_IDS = new Set<FruitId>([
@@ -201,34 +204,33 @@ export function stepBowlFluidRigidPhysics(
       }
     }
 
-    // 3. 碗沿椭圆柔和约束（留出饱满贴边，绝不穿出碗沿）
+    // 3. 器皿几何边缘柔和约束（圆碗 / 方盒 / 鸳鸯 / 八角 / 四宫格统一防穿帮）
+    const shape = cfg.containerShape ?? 'circle';
     for (let i = 0; i < n; i += 1) {
       const b = bodies[i]!;
-      const inset = b.radius * 0.76 + cfg.rimClearance;
-      const effHx = Math.max(48, hx - inset);
-      const effHy = Math.max(44, hy - inset);
-      const dx = b.x - cx;
-      const dy = b.y - cy;
-      const ex = dx / effHx;
-      const ey = dy / effHy;
-      const e2 = ex * ex + ey * ey;
-      if (e2 <= 1) {
+      const inset = b.radius * 0.76;
+      const res = keepPointInsideContainer({
+        x: b.x,
+        y: b.y,
+        halfW: inset,
+        halfH: inset,
+        shape,
+        cx,
+        cy,
+        hx,
+        hy,
+        rimClearance: cfg.rimClearance,
+      });
+      if (!res.clamped) {
         continue;
       }
-      const e = Math.sqrt(e2);
-      const scaleBack = 0.995 / e;
-      b.x = cx + dx * scaleBack;
-      b.y = cy + dy * scaleBack;
-
-      const gx = dx / (effHx * effHx);
-      const gy = dy / (effHy * effHy);
-      const gl = Math.hypot(gx, gy) || 1;
-      const ux = gx / gl;
-      const uy = gy / gl;
-      const dot = b.velocityX * ux + b.velocityY * uy;
-      if (dot > 0) {
-        b.velocityX -= 1.05 * dot * ux;
-        b.velocityY -= 1.05 * dot * uy;
+      b.x = res.x;
+      b.y = res.y;
+      // hitNormal 指向器皿内部，若速度朝向外部（dot < 0）则反射阻尼
+      const dotIn = b.velocityX * res.hitNormalX + b.velocityY * res.hitNormalY;
+      if (dotIn < 0) {
+        b.velocityX -= 1.05 * dotIn * res.hitNormalX;
+        b.velocityY -= 1.05 * dotIn * res.hitNormalY;
       }
     }
   }

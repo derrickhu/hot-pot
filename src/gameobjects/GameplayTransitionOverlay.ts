@@ -3,7 +3,7 @@ import { Game } from '@/core/Game';
 import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
-export type GameplayTransitionTheme = 'bowl' | 'fruitSlice' | 'dailyLimited' | 'milkTea' | 'gacha';
+export type GameplayTransitionTheme = 'bowl' | 'fruitSlice' | 'dailyLimited' | 'milkTea' | 'gacha' | 'worldFood';
 
 interface ThemeVisualSpec {
   backdropColor: number;
@@ -60,6 +60,15 @@ const THEME_SPECS: Record<GameplayTransitionTheme, ThemeVisualSpec> = {
     defaultTitle: '扭蛋机预热中',
     subtitle: '满满彩蛋翻滚就位',
     emblemKeys: ['home_gacha_icon', 'home_hero_fruit_lemon', 'home_hero_fruit_orange'],
+  },
+  worldFood: {
+    backdropColor: 0xf7ecd6,
+    accentColor: 0xd96b27,
+    titleFill: 0xfffaf0,
+    titleStroke: 0x5c2b10,
+    defaultTitle: '起飞吃遍世界',
+    subtitle: '小飞机正在展开美食地图',
+    emblemKeys: ['home_v2_world_food_btn', 'home_hero_fruit_peach', 'home_hero_fruit_orange'],
   },
 };
 

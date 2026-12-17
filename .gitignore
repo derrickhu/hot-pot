@@ -3,3 +3,5 @@ node_modules/
 .cursor/
 .tmp_asset_work/
 tmp/
+scripts/.cdn_secret
+scripts/.cdn_manifest.json

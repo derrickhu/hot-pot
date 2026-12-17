@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import { RemoteAssetLoader } from '@/core/RemoteAssetLoader';
 import { ensureSubpackageForAssetPath } from '@/utils/loadBowlSubpackage';
 
 /** 失败重试冷却窗口（ms）：防高频空转的同时，杜绝单次瞬时失败/分包未就绪永久拉黑整局贴图 */
@@ -93,7 +94,10 @@ class TextureCacheClass {
         return null;
       }
 
-      const texture = await this.loadTextureFromSrc(src);
+      const resolvedSrc = RemoteAssetLoader.isCdnPath(src)
+        ? await RemoteAssetLoader.resolveOrDownload(src)
+        : src;
+      const texture = await this.loadTextureFromSrc(resolvedSrc);
       if (!texture) {
         this.failedUntil.set(key, Date.now() + LOAD_FAIL_COOLDOWN_MS);
         return null;
@@ -115,21 +119,32 @@ class TextureCacheClass {
   private loadTextureFromSrc(src: string): Promise<PIXI.Texture | null> {
     const fromImage = (image: HTMLImageElement) =>
       new Promise<PIXI.Texture | null>((resolve) => {
+        let settled = false;
+        const finish = (tex: PIXI.Texture | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(tex);
+        };
+        const timer = setTimeout(() => {
+          console.warn('[TextureCache] image load timeout:', src);
+          finish(null);
+        }, 15000);
         image.onload = () => {
           try {
             const baseTexture = PIXI.BaseTexture.from(image as PIXI.ImageSource);
-            resolve(new PIXI.Texture(baseTexture));
+            finish(new PIXI.Texture(baseTexture));
           } catch (error) {
             console.warn('[TextureCache] create texture failed', src, error);
-            resolve(null);
+            finish(null);
           }
         };
-        image.onerror = () => resolve(null);
+        image.onerror = () => finish(null);
         try {
           image.src = src;
         } catch (error) {
           console.warn('[TextureCache] load failed', src, error);
-          resolve(null);
+          finish(null);
         }
       });
 

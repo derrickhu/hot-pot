@@ -37,6 +37,16 @@ import {
 } from '@/game/DailyAdMilestoneState';
 import { getFruitSliceBestScore } from '@/game/FruitSliceProgress';
 import { readMilkTeaShopProgress } from '@/game/MilkTeaShopProgress';
+import {
+  UNLOCK_LEVEL_WORLD_FOOD_TOUR,
+  WORLD_FOOD_HOME_ICON_KEY,
+  WORLD_FOOD_HOME_ICON_PATH,
+} from '@/config/worldFoodTour';
+import {
+  getTotalWorldClears,
+  getWorldHomeStatusHint,
+  hasClaimableWorldMilestone,
+} from '@/game/WorldFoodTourState';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH } from '@/gameobjects/CoinBar';
 import { HomeHeroStage } from '@/gameobjects/HomeHeroStage';
 import { HomeMilestoneGiftPanel } from '@/gameobjects/HomeMilestoneGiftPanel';
@@ -212,6 +222,16 @@ export class HomeScene implements Scene {
   private readonly dailyActivityIconRoot = new PIXI.Container();
   private readonly dailyActivityBadgeDot = new PIXI.Container();
 
+  /** 独立手绘「吃遍世界」地球仪+小火锅浮标（右侧橡木吧台鲜果碗旁，绝不挤占底排 3 张副玩法卡） */
+  private readonly worldFoodEntryRoot = new PIXI.Container();
+  private readonly worldFoodEntryPulseRoot = new PIXI.Container();
+  private readonly worldFoodEntryGlow = new PIXI.Container();
+  private worldFoodEntrySprite: PIXI.Sprite | null = null;
+  private worldFoodEntryHint!: PIXI.Text;
+  private worldFoodEntrySub!: PIXI.Text;
+  private worldFoodEntryBadgeDot!: PIXI.Container;
+  private worldFoodPulseActive = false;
+
   /** 工作室远端热更互推浮窗入口（仅当 GameOS 返回生效规则且满足关卡门槛时展示） */
   private readonly crossPromoEntryRoot = new PIXI.Container();
   private readonly crossPromoEntryContent = new PIXI.Container();
@@ -282,6 +302,7 @@ export class HomeScene implements Scene {
   private enteringFruitSlice = false;
   private enteringGacha = false;
   private enteringMilkTeaDemo = false;
+  private enteringWorldFood = false;
 
   constructor() {
     this.diagnosticOverlay = new AccountDiagnosticOverlay(Game.logicWidth, Game.logicHeight);
@@ -393,6 +414,7 @@ export class HomeScene implements Scene {
       TextureCache.load(HOME_V2_CARD_TEA_KEY, HOME_V2_CARD_TEA_PATH),
       TextureCache.load(HOME_V2_GIFT_ICON_KEY, HOME_V2_GIFT_ICON_PATH),
       TextureCache.load(HOME_V2_TICKET_ICON_KEY, HOME_V2_TICKET_ICON_PATH),
+      TextureCache.load(WORLD_FOOD_HOME_ICON_KEY, WORLD_FOOD_HOME_ICON_PATH),
       preloadStorybookUiKit(),
       preloadStorybookModalBoardsV2(),
       HomeHeroStage.preloadLightweightAssets(),
@@ -524,7 +546,7 @@ export class HomeScene implements Scene {
       this.playCtaSheen.visible = false;
     }
 
-    // 4. 免费礼包可领态轻盈跳动
+    // 4. 免费礼包可领态轻盈跳动 + 吃遍世界浮标轻盈微浮
     if (this.giftPulseActive && this.levelMilestoneGiftRoot.visible) {
       this.giftPulsePhase += safeDt;
       const p = 1 + Math.sin(this.giftPulsePhase * 5.0) * 0.065;
@@ -533,6 +555,17 @@ export class HomeScene implements Scene {
     } else {
       this.levelMilestoneGiftPulseRoot.scale.set(1);
       this.levelMilestoneGiftPulseRoot.rotation = 0;
+    }
+
+    if (this.worldFoodEntryRoot.visible) {
+      const wfBob = Math.sin(this.clock * 2.4 + 0.9) * 3.2;
+      this.worldFoodEntryPulseRoot.y = wfBob;
+      if (this.worldFoodPulseActive) {
+        const s = 1 + Math.sin(this.clock * 4.6) * 0.055;
+        this.worldFoodEntryPulseRoot.scale.set(s);
+      } else {
+        this.worldFoodEntryPulseRoot.scale.set(1);
+      }
     }
   }
 
@@ -565,6 +598,7 @@ export class HomeScene implements Scene {
     this.levelMilestoneGiftRoot.zIndex = 8;
     this.dailyActivityRoot.zIndex = 8;
     this.crossPromoEntryRoot.zIndex = 8;
+    this.worldFoodEntryRoot.zIndex = 9;
 
     this.dailyCard.root.zIndex = 10;
     this.sliceCard.root.zIndex = 10;
@@ -614,10 +648,11 @@ export class HomeScene implements Scene {
       void this.enterGachaWithLoading();
     });
 
-    // 左右双翼：免费礼包 & 签到任务 & 远端互推浮窗
+    // 左右双翼：免费礼包 & 签到任务 & 远端互推浮窗 & 吃遍世界独立浮标
     this.buildLevelMilestoneGiftEntry();
     this.buildDailyActivityEntry();
     this.buildCrossPromoEntry();
+    this.buildWorldFoodEntry();
 
     // L1 黄金拇指区超大翡翠绿主行动 CTA
     this.buildHeroPlayCta();
@@ -636,6 +671,7 @@ export class HomeScene implements Scene {
       this.levelMilestoneGiftRoot,
       this.dailyActivityRoot,
       this.crossPromoEntryRoot,
+      this.worldFoodEntryRoot,
       this.dailyCard.root,
       this.sliceCard.root,
       this.teaCard.root,
@@ -707,6 +743,7 @@ export class HomeScene implements Scene {
     this.applySideModeCardsArt();
     this.applyLevelMilestoneGiftArt();
     this.applyDailyActivityIconArt();
+    this.applyWorldFoodEntryArt();
     this.refreshGeneratedFooterIcons();
     this.homeCoinBar.refreshIcon();
     this.settingsOverlay.refreshStorybookArt();
@@ -829,6 +866,7 @@ export class HomeScene implements Scene {
     this.currentWingY = wingY;
     this.levelMilestoneGiftRoot.position.set(88, wingY);
     this.dailyActivityRoot.position.set(W - 88, wingY);
+    this.worldFoodEntryRoot.position.set(W - 86, Math.round(bowlY - (isCompact ? 4 : 8)));
     this.layoutCrossPromoEntry();
 
     // 5. 底部 5 格手绘导航底栏（先定底锚，再由底向上精密排布主 CTA 与 3 副玩法卡！）
@@ -1208,6 +1246,7 @@ export class HomeScene implements Scene {
     this.refreshTopStatusPills();
     this.refreshLevelMilestoneGiftEntry();
     this.refreshDailyActivityEntry();
+    this.refreshWorldFoodEntry();
     this.refreshCatalogRedDot();
     this.refreshCrossPromoEntry();
     this.heroStage.refreshVisuals();
@@ -1314,6 +1353,10 @@ export class HomeScene implements Scene {
   private isMilkTeaModeUnlocked(): boolean {
     const progress = readMilkTeaShopProgress();
     return this.highestReachedBowlLevel() >= UNLOCK_LEVEL_MILK_TEA_SHOP || progress.totalClears > 0;
+  }
+
+  private isWorldFoodModeUnlocked(): boolean {
+    return this.highestReachedBowlLevel() >= UNLOCK_LEVEL_WORLD_FOOD_TOUR || getTotalWorldClears() > 0;
   }
 
   private bouncePlayHeroCta(): void {
@@ -1438,6 +1481,90 @@ export class HomeScene implements Scene {
     destroyContainerChildren(this.dailyActivityGlow);
     this.dailyActivityGlow.addChild(
       createSoftWarmAuraSprite(claimable ? 142 : 120, 0xffe478, claimable ? 0.72 : 0.42),
+    );
+  }
+
+  // ==================== 独立手绘「吃遍世界」浮标 ====================
+
+  private buildWorldFoodEntry(): void {
+    this.worldFoodEntryRoot.eventMode = 'static';
+    this.worldFoodEntryRoot.cursor = 'pointer';
+    this.worldFoodEntryRoot.hitArea = new PIXI.Rectangle(-58, -58, 116, 136);
+    this.worldFoodEntryRoot.addChild(this.worldFoodEntryPulseRoot);
+
+    this.worldFoodEntryGlow.addChild(createSoftWarmAuraSprite(142, 0xffe28a, 0.62));
+    this.worldFoodEntryPulseRoot.addChild(this.worldFoodEntryGlow);
+
+    this.worldFoodEntryBadgeDot = this.createWingRedDot();
+    this.worldFoodEntryBadgeDot.position.set(36, -36);
+    this.worldFoodEntryBadgeDot.visible = false;
+    this.worldFoodEntryPulseRoot.addChild(this.worldFoodEntryBadgeDot);
+
+    this.worldFoodEntryHint = new PIXI.Text('吃遍世界', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 17.5,
+      fill: 0xfff8df,
+      fontWeight: '900',
+      stroke: 0x5c2912,
+      strokeThickness: 5,
+      lineJoin: 'round',
+    });
+    this.worldFoodEntryHint.anchor.set(0.5, 0);
+    this.worldFoodEntryHint.position.set(0, 44);
+    this.worldFoodEntryHint.resolution = 2;
+    this.worldFoodEntryRoot.addChild(this.worldFoodEntryHint);
+
+    this.worldFoodEntrySub = new PIXI.Text('', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 13.5,
+      fill: 0xffe57f,
+      fontWeight: '900',
+      stroke: 0x5c2912,
+      strokeThickness: 4,
+      lineJoin: 'round',
+    });
+    this.worldFoodEntrySub.anchor.set(0.5, 0);
+    this.worldFoodEntrySub.position.set(0, 66);
+    this.worldFoodEntrySub.resolution = 2;
+    this.worldFoodEntryRoot.addChild(this.worldFoodEntrySub);
+
+    attachStorybookPressScale(this.worldFoodEntryRoot, 1);
+    this.worldFoodEntryRoot.on('pointertap', (event) => {
+      event.stopPropagation();
+      AudioManager.playButtonSound();
+      void this.enterWorldFoodMapWithLoading();
+    });
+  }
+
+  private applyWorldFoodEntryArt(): void {
+    const tex = TextureCache.get(WORLD_FOOD_HOME_ICON_KEY);
+    if (!tex || tex === PIXI.Texture.EMPTY || tex.width <= 4) return;
+    if (!this.worldFoodEntrySprite) {
+      this.worldFoodEntrySprite = new PIXI.Sprite();
+      this.worldFoodEntrySprite.anchor.set(0.5);
+      this.worldFoodEntryPulseRoot.addChildAt(this.worldFoodEntrySprite, 1);
+    }
+    this.worldFoodEntrySprite.texture = tex;
+    const targetSize = 96;
+    this.worldFoodEntrySprite.scale.set(targetSize / Math.max(tex.width, tex.height));
+  }
+
+  private refreshWorldFoodEntry(): void {
+    const unlocked = this.isWorldFoodModeUnlocked();
+    const claimable = unlocked && hasClaimableWorldMilestone();
+    this.worldFoodEntryRoot.visible = true;
+    this.worldFoodEntryRoot.alpha = unlocked ? 1 : 0.86;
+    if (this.worldFoodEntrySprite) {
+      this.worldFoodEntrySprite.tint = unlocked ? 0xffffff : 0xdccbb4;
+    }
+    this.worldFoodEntryBadgeDot.visible = claimable;
+    this.worldFoodPulseActive = claimable;
+    this.worldFoodEntryHint.text = '吃遍世界';
+    this.worldFoodEntrySub.text = unlocked ? getWorldHomeStatusHint() : `${UNLOCK_LEVEL_WORLD_FOOD_TOUR}关解锁`;
+    (this.worldFoodEntrySub.style as PIXI.TextStyle).fill = unlocked ? 0xffe57f : 0xf2dfc8;
+    destroyContainerChildren(this.worldFoodEntryGlow);
+    this.worldFoodEntryGlow.addChild(
+      createSoftWarmAuraSprite(claimable ? 152 : 128, 0xffe28a, claimable ? 0.82 : (unlocked ? 0.56 : 0.28)),
     );
   }
 
@@ -2029,6 +2156,40 @@ export class HomeScene implements Scene {
       this.showHomeToast('加载失败，请重试');
     } finally {
       this.enteringGacha = false;
+    }
+  }
+
+  private async enterWorldFoodMapWithLoading(): Promise<void> {
+    if (!this.isWorldFoodModeUnlocked()) {
+      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_WORLD_FOOD_TOUR}关即可起飞吃遍世界！`);
+      this.bouncePlayHeroCta();
+      return;
+    }
+    if (this.enteringWorldFood) return;
+    this.enteringWorldFood = true;
+    this.gameClubWelfareOverlay.close();
+    this.crossPromoOverlay.close();
+    try {
+      await runGameplayTransition(
+        'worldFood',
+        async () => {
+          await SceneManager.prepare('world_food_map');
+        },
+        () => {
+          analytics.track('gameplay_mode_enter', {
+            mode: 'world_food_tour',
+            source: 'home_globe_entry',
+            total_clears: getTotalWorldClears(),
+          });
+          SceneManager.switchTo('world_food_map');
+        },
+        '起飞 · 吃遍世界',
+      );
+    } catch (error) {
+      console.error('[HomeScene] enter world food map failed', error);
+      this.showHomeToast('地图加载失败，请稍后重试');
+    } finally {
+      this.enteringWorldFood = false;
     }
   }
 

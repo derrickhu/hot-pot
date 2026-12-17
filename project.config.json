@@ -92,6 +92,10 @@
       },
       {
         "type": "folder",
+        "value": "cdn_assets"
+      },
+      {
+        "type": "folder",
         "value": ".git"
       },
       {

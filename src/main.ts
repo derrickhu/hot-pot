@@ -5,6 +5,7 @@ import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { Platform } from '@/core/PlatformService';
 import { PublishHub } from '@/core/PublishHub';
+import { RemoteAssetLoader } from '@/core/RemoteAssetLoader';
 import { SceneManager } from '@/core/SceneManager';
 import { LoadingOverlay } from '@/gameobjects/LoadingOverlay';
 import {
@@ -23,6 +24,7 @@ import { GachaScene } from '@/scenes/GachaScene';
 import { HomeScene } from '@/scenes/HomeScene';
 import { LeaderboardScene } from '@/scenes/LeaderboardScene';
 import { MilkTeaTrayDemoScene } from '@/scenes/MilkTeaTrayDemoScene';
+import { WorldFoodMapScene } from '@/scenes/WorldFoodMapScene';
 import { isFirstLevelTutorialDone } from '@/utils/tutorialState';
 import { setupWechatShare } from '@/utils/wechatShare';
 
@@ -77,6 +79,8 @@ async function main(): Promise<void> {
 
     const homeScene = new HomeScene();
     const bowlScene = new BowlScene();
+    const worldPotScene = new BowlScene('world_pot');
+    const worldFoodMapScene = new WorldFoodMapScene();
     const dailyLimitedScene = new DailyLimitedScene();
     const fruitSliceScene = new FruitSliceEndlessScene();
     const gachaScene = new GachaScene();
@@ -85,12 +89,16 @@ async function main(): Promise<void> {
     const milkTeaTrayDemoScene = new MilkTeaTrayDemoScene();
     SceneManager.register(homeScene);
     SceneManager.register(bowlScene);
+    SceneManager.register(worldPotScene);
+    SceneManager.register(worldFoodMapScene);
     SceneManager.register(dailyLimitedScene);
     SceneManager.register(fruitSliceScene);
     SceneManager.register(gachaScene);
     SceneManager.register(catalogScene);
     SceneManager.register(leaderboardScene);
     SceneManager.register(milkTeaTrayDemoScene);
+    // 后台非阻塞预热 CDN 清单（不影响主包首帧，进入「吃遍世界」时零等待解析哈希）
+    void RemoteAssetLoader.fetchManifest().catch(() => {});
     // 纯新号首次进入：跳过首页直接进入第 1 关并触发局内双洞新手指引，同时后台预热主城
     const isFirstTimeDirectBowl =
       !hasBowlProgressRecord()
