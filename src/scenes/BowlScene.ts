@@ -6361,7 +6361,8 @@ export class BowlScene implements Scene {
 
   private randomBowlFruitScale(fruitId: FruitId): number {
     if (this.activeWorldCtx) {
-      return this.randomInRange(BOWL_FRUIT_SCALE_MIN, BOWL_FRUIT_SCALE_MAX) * 1.14;
+      const worldMult = this.activeWorldCtx.dishSizeMultiplierMap.get(fruitId) ?? 1.06;
+      return this.randomInRange(BOWL_FRUIT_SCALE_MIN, BOWL_FRUIT_SCALE_MAX) * worldMult;
     }
     const multiplier = BOWL_FRUIT_SIZE_MULTIPLIER[fruitId] ?? 1;
     return this.randomInRange(BOWL_FRUIT_SCALE_MIN, BOWL_FRUIT_SCALE_MAX) * multiplier;

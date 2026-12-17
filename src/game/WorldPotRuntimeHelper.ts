@@ -37,6 +37,7 @@ export interface WorldPotRoundContext {
   readonly stage: WorldCountryStageDef;
   readonly levelDef: BowlLevelDef;
   readonly dishConfigMap: Map<string, FruitConfig>;
+  readonly dishSizeMultiplierMap: Map<string, number>;
 }
 
 /**
@@ -50,6 +51,7 @@ export function buildWorldPotRoundContext(
   const stage = country.stages[stageNumber - 1]!;
   const chosenDishes = country.dishes.slice(0, Math.min(stage.dishCount, country.dishes.length));
   const dishConfigMap = new Map<string, FruitConfig>();
+  const dishSizeMultiplierMap = new Map<string, number>();
 
   for (const d of country.dishes) {
     dishConfigMap.set(d.id, {
@@ -59,6 +61,7 @@ export function buildWorldPotRoundContext(
       asset: d.asset,
       bowlAsset2: d.asset,
     });
+    dishSizeMultiplierMap.set(d.id, d.sizeMultiplier);
   }
 
   const levelDef: BowlLevelDef = {
@@ -80,7 +83,7 @@ export function buildWorldPotRoundContext(
     containerShape: country.containerShape,
   };
 
-  return { country, stage, levelDef, dishConfigMap };
+  return { country, stage, levelDef, dishConfigMap, dishSizeMultiplierMap };
 }
 
 interface ActiveCoverLid {

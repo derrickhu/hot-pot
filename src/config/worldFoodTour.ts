@@ -15,6 +15,8 @@ export interface WorldDishDef {
   readonly label: string;
   readonly color: number;
   readonly asset: string;
+  /** 锅内真实物理尺寸梯度倍率（0.78~1.42，对齐主线水果 4 档大小层次，告别清一色等大） */
+  readonly sizeMultiplier: number;
 }
 
 export interface WorldCountryStageDef {
@@ -104,11 +106,18 @@ export const WORLD_FOOD_HOME_ICON_PATH =
   'subpackages/gacha_assets/assets/images/home_v2/home_world_food_btn_v1.png';
 export const WORLD_FOOD_HOME_ICON_KEY = 'home_v2_world_food_btn';
 
-const dish = (country: WorldCountryId, id: string, label: string, color: number): WorldDishDef => ({
+const dish = (
+  country: WorldCountryId,
+  id: string,
+  label: string,
+  color: number,
+  sizeMultiplier: number,
+): WorldDishDef => ({
   id: `wf_${country}_${id}`,
   label,
   color,
   asset: `${WORLD_FOOD_CDN_ROOT}/dishes/${country}/${id}.png`,
+  sizeMultiplier,
 });
 
 export const WORLD_FOOD_COUNTRIES: readonly WorldCountryDef[] = [
@@ -134,18 +143,18 @@ export const WORLD_FOOD_COUNTRIES: readonly WorldCountryDef[] = [
     bgAsset: `${WORLD_FOOD_CDN_ROOT}/bg/bg_sichuan.jpg`,
     pinAsset: `${WORLD_FOOD_CDN_ROOT}/props/pin_sichuan.png`,
     dishes: [
-      dish('sichuan', 'maodu', '脆毛肚', 0x6b4b38),
-      dish('sichuan', 'beef_roll', '肥牛卷', 0xd85552),
-      dish('sichuan', 'shrimp_paste', '鲜虾滑', 0xf27d63),
-      dish('sichuan', 'lotus_slice', '脆藕片', 0xead8be),
-      dish('sichuan', 'duck_intestine', '鲜鸭肠', 0xe88b87),
-      dish('sichuan', 'crispy_pork', '小酥肉', 0xd99034),
-      dish('sichuan', 'quail_egg', '鹌鹑蛋', 0xf7c53b),
-      dish('sichuan', 'broad_noodle', '红薯宽粉', 0xe6e0d4),
-      dish('sichuan', 'tripe_comb', '千层肚', 0xe2d0b4),
-      dish('sichuan', 'gongcai', '脆贡菜', 0x62ab48),
-      dish('sichuan', 'tofu_skin', '千张结', 0xe8c070),
-      dish('sichuan', 'ice_jelly', '红糖冰粉', 0xb85e24),
+      dish('sichuan', 'maodu', '脆毛肚', 0x6b4b38, 1.38),
+      dish('sichuan', 'beef_roll', '肥牛卷', 0xd85552, 1.30),
+      dish('sichuan', 'shrimp_paste', '鲜虾滑', 0xf27d63, 1.00),
+      dish('sichuan', 'lotus_slice', '脆藕片', 0xead8be, 1.34),
+      dish('sichuan', 'duck_intestine', '鲜鸭肠', 0xe88b87, 1.18),
+      dish('sichuan', 'crispy_pork', '小酥肉', 0xd99034, 1.06),
+      dish('sichuan', 'quail_egg', '鹌鹑蛋', 0xf7c53b, 0.78),
+      dish('sichuan', 'broad_noodle', '红薯宽粉', 0xe6e0d4, 1.20),
+      dish('sichuan', 'tripe_comb', '千层肚', 0xe2d0b4, 1.16),
+      dish('sichuan', 'gongcai', '脆贡菜', 0x62ab48, 1.04),
+      dish('sichuan', 'tofu_skin', '千张结', 0xe8c070, 0.96),
+      dish('sichuan', 'ice_jelly', '红糖冰粉', 0xb85e24, 0.84),
     ],
     stages: [
       {
@@ -226,18 +235,18 @@ export const WORLD_FOOD_COUNTRIES: readonly WorldCountryDef[] = [
     bgAsset: `${WORLD_FOOD_CDN_ROOT}/bg/bg_tokyo.jpg`,
     pinAsset: `${WORLD_FOOD_CDN_ROOT}/props/pin_tokyo.png`,
     dishes: [
-      dish('tokyo', 'daikon', '白萝卜', 0xebd39c),
-      dish('tokyo', 'chikuwa', '竹轮卷', 0xc28445),
-      dish('tokyo', 'narutomaki', '鸣门卷', 0xf28ca4),
-      dish('tokyo', 'ajitsuke_egg', '溏心蛋', 0xf5a22b),
-      dish('tokyo', 'konjac', '三角魔芋', 0x8f8a84),
-      dish('tokyo', 'mochi_pouch', '福袋豆腐', 0xe5b864),
-      dish('tokyo', 'tamagoyaki', '厚玉子烧', 0xf7cf4a),
-      dish('tokyo', 'takoyaki', '章鱼烧', 0x9e5628),
-      dish('tokyo', 'tempura_shrimp', '天妇罗虾', 0xf09c42),
-      dish('tokyo', 'crab_stick', '鲜蟹柳', 0xe25344),
-      dish('tokyo', 'beef_skewer', '牛筋串', 0x8a4e2b),
-      dish('tokyo', 'hanpen', '白鱼饼', 0xf4f0e8),
+      dish('tokyo', 'daikon', '白萝卜', 0xebd39c, 1.34),
+      dish('tokyo', 'chikuwa', '竹轮卷', 0xc28445, 1.14),
+      dish('tokyo', 'narutomaki', '鸣门卷', 0xf28ca4, 0.80),
+      dish('tokyo', 'ajitsuke_egg', '溏心蛋', 0xf5a22b, 0.86),
+      dish('tokyo', 'konjac', '三角魔芋', 0x8f8a84, 1.04),
+      dish('tokyo', 'mochi_pouch', '福袋豆腐', 0xe5b864, 1.28),
+      dish('tokyo', 'tamagoyaki', '厚玉子烧', 0xf7cf4a, 1.06),
+      dish('tokyo', 'takoyaki', '章鱼烧', 0x9e5628, 0.94),
+      dish('tokyo', 'tempura_shrimp', '天妇罗虾', 0xf09c42, 1.40),
+      dish('tokyo', 'crab_stick', '鲜蟹柳', 0xe25344, 1.18),
+      dish('tokyo', 'beef_skewer', '牛筋串', 0x8a4e2b, 1.24),
+      dish('tokyo', 'hanpen', '白鱼饼', 0xf4f0e8, 0.98),
     ],
     stages: [
       {
@@ -318,18 +327,18 @@ export const WORLD_FOOD_COUNTRIES: readonly WorldCountryDef[] = [
     bgAsset: `${WORLD_FOOD_CDN_ROOT}/bg/bg_bangkok.jpg`,
     pinAsset: `${WORLD_FOOD_CDN_ROOT}/props/pin_bangkok.png`,
     dishes: [
-      dish('bangkok', 'river_prawn', '罗氏大虾', 0xe85a38),
-      dish('bangkok', 'green_mussel', '青口贝', 0x3b7a57),
-      dish('bangkok', 'squid_flower', '鱿鱼花', 0xf2e4cc),
-      dish('bangkok', 'straw_mushroom', '鲜草菇', 0xa68968),
-      dish('bangkok', 'lime_wedge', '青柠角', 0x6ec244),
-      dish('bangkok', 'lemongrass', '香茅结', 0x98bd58),
-      dish('bangkok', 'thai_fishball', '泰式鱼丸', 0xf0cf8d),
-      dish('bangkok', 'pineapple_chunk', '金菠萝', 0xf7c934),
-      dish('bangkok', 'spring_roll', '脆春卷', 0xd6963e),
-      dish('bangkok', 'mango_sticky', '芒果糯米', 0xf5b82e),
-      dish('bangkok', 'coconut_jelly', '斑斓椰冻', 0xeef5ec),
-      dish('bangkok', 'cherry_tomato', '红小番茄', 0xd93829),
+      dish('bangkok', 'river_prawn', '罗氏大虾', 0xe85a38, 1.42),
+      dish('bangkok', 'green_mussel', '青口贝', 0x3b7a57, 1.30),
+      dish('bangkok', 'squid_flower', '鱿鱼花', 0xf2e4cc, 1.06),
+      dish('bangkok', 'straw_mushroom', '鲜草菇', 0xa68968, 0.94),
+      dish('bangkok', 'lime_wedge', '青柠角', 0x6ec244, 1.02),
+      dish('bangkok', 'lemongrass', '香茅结', 0x98bd58, 1.18),
+      dish('bangkok', 'thai_fishball', '泰式鱼丸', 0xf0cf8d, 0.82),
+      dish('bangkok', 'pineapple_chunk', '金菠萝', 0xf7c934, 1.14),
+      dish('bangkok', 'spring_roll', '脆春卷', 0xd6963e, 1.24),
+      dish('bangkok', 'mango_sticky', '芒果糯米', 0xf5b82e, 1.34),
+      dish('bangkok', 'coconut_jelly', '斑斓椰冻', 0xeef5ec, 0.86),
+      dish('bangkok', 'cherry_tomato', '红小番茄', 0xd93829, 0.78),
     ],
     stages: [
       {
@@ -410,18 +419,18 @@ export const WORLD_FOOD_COUNTRIES: readonly WorldCountryDef[] = [
     bgAsset: `${WORLD_FOOD_CDN_ROOT}/bg/bg_seoul.jpg`,
     pinAsset: `${WORLD_FOOD_CDN_ROOT}/props/pin_seoul.png`,
     dishes: [
-      dish('seoul', 'ramen_brick', '辛拉面饼', 0xf2be42),
-      dish('seoul', 'spam_slice', '午餐肉片', 0xd9746f),
-      dish('seoul', 'rice_cake', '糯年糕条', 0xf7efe0),
-      dish('seoul', 'cheese_slice', '切达芝士', 0xf9c835),
-      dish('seoul', 'octopus_sausage', '章鱼香肠', 0xd95638),
-      dish('seoul', 'kimchi_leaf', '辣白菜', 0xe04828),
-      dish('seoul', 'fishcake_skewer', '鱼糕串', 0xe0b26c),
-      dish('seoul', 'tofu_block', '嫩豆腐', 0xf5f2e6),
-      dish('seoul', 'kimbap_roll', '紫菜包饭', 0x3b4039),
-      dish('seoul', 'korean_chicken', '甜辣炸鸡', 0xc23822),
-      dish('seoul', 'hotteok', '蜂蜜糖饼', 0xd9963e),
-      dish('seoul', 'bean_sprout', '黄豆芽', 0xe8d57a),
+      dish('seoul', 'ramen_brick', '辛拉面饼', 0xf2be42, 1.40),
+      dish('seoul', 'spam_slice', '午餐肉片', 0xd9746f, 1.28),
+      dish('seoul', 'rice_cake', '糯年糕条', 0xf7efe0, 0.80),
+      dish('seoul', 'cheese_slice', '切达芝士', 0xf9c835, 1.04),
+      dish('seoul', 'octopus_sausage', '章鱼香肠', 0xd95638, 0.86),
+      dish('seoul', 'kimchi_leaf', '辣白菜', 0xe04828, 1.34),
+      dish('seoul', 'fishcake_skewer', '鱼糕串', 0xe0b26c, 1.22),
+      dish('seoul', 'tofu_block', '嫩豆腐', 0xf5f2e6, 0.94),
+      dish('seoul', 'kimbap_roll', '紫菜包饭', 0x3b4039, 1.04),
+      dish('seoul', 'korean_chicken', '甜辣炸鸡', 0xc23822, 1.20),
+      dish('seoul', 'hotteok', '蜂蜜糖饼', 0xd9963e, 1.16),
+      dish('seoul', 'bean_sprout', '黄豆芽', 0xe8d57a, 1.00),
     ],
     stages: [
       {
@@ -502,18 +511,18 @@ export const WORLD_FOOD_COUNTRIES: readonly WorldCountryDef[] = [
     bgAsset: `${WORLD_FOOD_CDN_ROOT}/bg/bg_italy.jpg`,
     pinAsset: `${WORLD_FOOD_CDN_ROOT}/props/pin_italy.png`,
     dishes: [
-      dish('italy', 'farfalle', '蝴蝶意面', 0xf2c95a),
-      dish('italy', 'meatball', '番茄肉丸', 0xb53c24),
-      dish('italy', 'scallop', '海湾扇贝', 0xf0cfb0),
-      dish('italy', 'pizza_slice', '迷你披萨', 0xe87b35),
-      dish('italy', 'mozzarella', '奶酪球', 0xf7f5ed),
-      dish('italy', 'clams', '意式花蛤', 0xd6b08c),
-      dish('italy', 'parma_ham', '帕尔马火腿', 0xe07870),
-      dish('italy', 'ravioli', '意式饺子', 0xf0ca6e),
-      dish('italy', 'tiramisu', '提拉米苏', 0x7c4e32),
-      dish('italy', 'black_olive', '黑橄榄', 0x45374a),
-      dish('italy', 'basil_leaf', '鲜罗勒叶', 0x4d9942),
-      dish('italy', 'garlic_crouton', '蒜香法棍', 0xdca04c),
+      dish('italy', 'farfalle', '蝴蝶意面', 0xf2c95a, 0.96),
+      dish('italy', 'meatball', '番茄肉丸', 0xb53c24, 1.04),
+      dish('italy', 'scallop', '海湾扇贝', 0xf0cfb0, 1.34),
+      dish('italy', 'pizza_slice', '迷你披萨', 0xe87b35, 1.40),
+      dish('italy', 'mozzarella', '奶酪球', 0xf7f5ed, 0.92),
+      dish('italy', 'clams', '意式花蛤', 0xd6b08c, 1.14),
+      dish('italy', 'parma_ham', '帕尔马火腿', 0xe07870, 1.18),
+      dish('italy', 'ravioli', '意式饺子', 0xf0ca6e, 1.06),
+      dish('italy', 'tiramisu', '提拉米苏', 0x7c4e32, 1.24),
+      dish('italy', 'black_olive', '黑橄榄', 0x45374a, 0.78),
+      dish('italy', 'basil_leaf', '鲜罗勒叶', 0x4d9942, 0.84),
+      dish('italy', 'garlic_crouton', '蒜香法棍', 0xdca04c, 1.30),
     ],
     stages: [
       {
