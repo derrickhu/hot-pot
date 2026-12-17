@@ -1949,25 +1949,34 @@ export class BowlScene implements Scene {
       // 按各锅具真实像素纵横有效占比放大至尽量铺满屏幕（双耳锅允许耳柄轻触屏边，令真实锅体霸气占满主舞台！）
       const bodyFillH =
         country.id === 'tokyo'
-          ? 0.958
+          ? 0.957
           : country.id === 'bangkok'
             ? 0.825
             : country.id === 'sichuan'
               ? 0.799
               : country.id === 'italy'
-                ? 0.792
+                ? 0.790
                 : 0.781;
-      const targetPotSize =
-        country.id === 'tokyo'
-          ? Math.min(Game.logicWidth * 1.03, this.bowlAvailHeight * 0.985)
-          : Math.min(Game.logicWidth * 1.22, (this.bowlAvailHeight * 0.965) / bodyFillH);
       this.rimSprite.visible = false;
       if (potTex && potTex.width > 16) {
         this.soupSprite.texture = potTex;
-        const scale = targetPotSize / Math.max(potTex.width, potTex.height);
-        this.soupSprite.scale.set(scale);
+        if (country.id === 'tokyo') {
+          const targetW = Game.logicWidth * 1.07;
+          const targetH = Math.min(targetW * 1.04, (this.bowlAvailHeight * 0.935) / bodyFillH);
+          const scaleX = targetW / potTex.width;
+          const scaleY = targetH / potTex.height;
+          this.soupSprite.scale.set(scaleX, scaleY);
+          this.mountSoupFlowFrames(potTex, Math.max(scaleX, scaleY));
+        } else {
+          const targetPotSize = Math.min(
+            Game.logicWidth * 1.32,
+            (this.bowlAvailHeight * 0.99) / bodyFillH,
+          );
+          const scale = targetPotSize / Math.max(potTex.width, potTex.height);
+          this.soupSprite.scale.set(scale);
+          this.mountSoupFlowFrames(potTex, scale);
+        }
         this.soupSprite.visible = true;
-        this.mountSoupFlowFrames(potTex, scale);
         this.bowlStack.visible = true;
         this.soupProcedural.visible = false;
         this.bowlOuterLayer.visible = false;
@@ -1992,27 +2001,42 @@ export class BowlScene implements Scene {
         isSquare ? 'bowl_container_square_hinoki' : 'bowl_container_dual_split',
       );
       if (customTex && customTex.width > 16) {
-        const targetSize = isSquare
-          ? Math.min(Game.logicWidth * 0.96, this.bowlAvailHeight * 0.96)
-          : Math.min(Game.logicWidth * 0.98, this.bowlAvailHeight * 0.97);
-        const scale = targetSize / Math.max(customTex.width, customTex.height);
         this.rimSprite.visible = false;
         this.soupSprite.texture = customTex;
-        this.soupSprite.scale.set(scale);
+        if (isSquare) {
+          // 桧木方盒：外框紧贴屏宽全铺（四角铜包角完整可见），长屏自动纵向舒展吃满净空，同时严守顶部 0/30 进度字不遮挡！
+          const bodyFill = 0.981;
+          const maxH = (this.bowlAvailHeight * 0.938) / bodyFill;
+          const targetW = Game.logicWidth * 1.00;
+          const targetH = Math.min(targetW * 1.09, maxH);
+          const scaleX = targetW / customTex.width;
+          const scaleY = targetH / customTex.height;
+          this.soupSprite.scale.set(scaleX, scaleY);
+          this.mountSoupFlowFrames(customTex, Math.max(scaleX, scaleY));
+        } else {
+          // 抹茶×草莓鸳鸯碗：与经典大圆碗同级压场比例（长屏 116% 屏宽，圆碗外沿自然微溢屏边，双池超大不拥挤！）
+          const bodyFill = 0.950;
+          const targetSize = Math.min(
+            Game.logicWidth * 1.16,
+            (this.bowlAvailHeight * 1.01) / bodyFill,
+          );
+          const scale = targetSize / Math.max(customTex.width, customTex.height);
+          this.soupSprite.scale.set(scale);
+          this.mountSoupFlowFrames(customTex, scale);
+        }
         this.soupSprite.visible = true;
-        this.mountSoupFlowFrames(customTex, scale);
         this.bowlStack.visible = true;
         this.soupProcedural.visible = false;
         this.bowlOuterLayer.visible = false;
         const { hx, hy } = this.getSoupVisualHalfExtents();
-        this.redrawBowlGroundingShadow(hx * (isSquare ? 1.24 : 1.14), hy * (isSquare ? 1.24 : 1.14));
+        this.redrawBowlGroundingShadow(hx * (isSquare ? 1.16 : 1.14), hy * (isSquare ? 1.16 : 1.14));
         this.redrawSoupInnerRimShadow(hx, hy);
         this.bowlStarAura.position.set(this.bowlCenter.x, this.bowlCenter.y);
         this.bowlStarAura.configure({
           mode: 'bowl',
           star: getBowlCosmeticStar(rimKey, soupKey),
-          width: hx * 2.24,
-          height: hy * 2.24,
+          width: hx * 2.18,
+          height: hy * 2.18,
           centerY: 0,
         });
         this.redrawSoupOverlay();
@@ -2274,7 +2298,7 @@ export class BowlScene implements Scene {
     const worldRatios = this.activeWorldCtx ? this.getWorldPotBrothRatios() : null;
     const customMainUvRect: [number, number, number, number] =
       this.activeContainerShape === 'rounded_square'
-        ? [0.155, 0.155, 0.69, 0.69]
+        ? [0.078, 0.078, 0.844, 0.844]
         : [0.085, 0.085, 0.83, 0.83];
     this.liquidFlow.configure(
       this.bowlCenter.x,
@@ -7297,10 +7321,15 @@ export class BowlScene implements Scene {
    */
   private getFruitSoupHalfExtents(): { hx: number; hy: number } {
     const visual = this.getSoupVisualHalfExtents();
-    const rimBandX = Math.max(10, visual.hx * 0.055 + 4);
-    const rimBandY = Math.max(9, visual.hy * 0.055 + 4);
+    const isTightWall = this.isMainCustomContainer() || Boolean(this.activeWorldCtx);
+    const rimBandX = isTightWall
+      ? Math.max(8, visual.hx * 0.032 + 3)
+      : Math.max(10, visual.hx * 0.055 + 4);
+    const rimBandY = isTightWall
+      ? Math.max(8, visual.hy * 0.032 + 3)
+      : Math.max(9, visual.hy * 0.055 + 4);
     // 大碗左右锅沿贴屏微溢以对齐目标压场比例，但水果活动半宽严格收在屏内，确保每颗水果完整可点
-    const screenSafeHx = Game.logicWidth * 0.5 - 46;
+    const screenSafeHx = Game.logicWidth * 0.5 - (isTightWall ? 38 : 46);
     return {
       hx: Math.max(48, Math.min(visual.hx - rimBandX, screenSafeHx)),
       hy: Math.max(44, visual.hy - rimBandY),
@@ -7336,7 +7365,7 @@ export class BowlScene implements Scene {
         };
       }
       if (this.isMainCustomContainer()) {
-        const ratio = this.activeContainerShape === 'rounded_square' ? 0.345 : 0.415;
+        const ratio = this.activeContainerShape === 'rounded_square' ? 0.422 : 0.415;
         return {
           hx: this.soupSprite.width * ratio,
           hy: this.soupSprite.height * ratio,
