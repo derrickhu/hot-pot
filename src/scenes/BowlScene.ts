@@ -1347,8 +1347,8 @@ export class BowlScene implements Scene {
     });
     this.container.addChild(this.settingsBtnRoot);
 
-    this.coinBar.scale.set(0.84);
-    this.coinBar.position.set(114, Game.safeTop + 42);
+    this.coinBar.scale.set(0.86);
+    this.coinBar.position.set(120, Game.safeTop + 42);
     this.container.addChild(this.coinBar);
 
     this.syncGmButtonVisibility();
@@ -2033,7 +2033,7 @@ export class BowlScene implements Scene {
   }
 
   private mountGameplaySettingsButton(): void {
-    mountPauseEntryButtonSprite(this.settingsBtnRoot, TextureCache.get(PAUSE_ENTRY_BTN_TEXTURE_KEY), 72);
+    mountPauseEntryButtonSprite(this.settingsBtnRoot, TextureCache.get(PAUSE_ENTRY_BTN_TEXTURE_KEY), 68);
   }
 
   private applyBowlArtTextures(): void {
@@ -2985,7 +2985,7 @@ export class BowlScene implements Scene {
     this.showWinOverlay();
   }
 
-  /** 雪碧条三列（暖木瓷碟手绘方形钮）：左加菜碟、中移除、右打乱；底唇叠渲染锐利中文名 + 右上角单一智能角标 */
+  /** 雪碧条三列（全游戏统一高辨识亮天蓝 3D 果冻方形钮，对标每日限定/果茶店）：左加菜碟、中移除、右打乱；深海蓝描边白字贴紧底沿 + 右上角单一智能角标 */
   private mountToolButtons(): void {
     const sheet = TextureCache.get('bowl_tool_sheet');
     const target = toolButtonDisplayTarget();
@@ -2994,6 +2994,14 @@ export class BowlScene implements Scene {
       slot.removeChildren();
       if (sheet) {
         slot.visible = true;
+        // 暖木桌面接地柔和投影，与每日限定/果茶店保持一致的立体落地层次
+        const shadow = new PIXI.Graphics();
+        shadow.beginFill(0x241004, 0.3);
+        shadow.drawRoundedRect(-target * 0.43, target * 0.24, target * 0.86, target * 0.25, 18);
+        shadow.endFill();
+        shadow.eventMode = 'none';
+        slot.addChild(shadow);
+
         const colW = Math.floor(sheet.width / 3);
         const x0 = i * colW;
         const w = i === 2 ? sheet.width - colW * 2 : colW;
@@ -3004,22 +3012,23 @@ export class BowlScene implements Scene {
         sp.anchor.set(0.5);
         const sc = target / Math.max(w, sheet.height);
         sp.scale.set(sc);
+        sp.position.set(0, -4);
         slot.addChild(sp);
 
-        // 精准落在暖木底部铭牌唇上的清晰手绘文字（无模糊烘焙字！）
+        // 统一每日限定/果茶店高对比深海蓝粗描边白字，贴紧蓝钮底沿、绝不遮挡金色/瓷盘图标主体
         const labelTxt = new PIXI.Text(TOOL_LABELS[i], {
           fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: Math.round(target * 0.155),
-          fill: 0xfff9ea,
+          fontSize: Math.round(target * 0.165),
+          fill: 0xfffef8,
           fontWeight: '900',
-          stroke: 0x4a210a,
-          strokeThickness: 4.5,
+          stroke: 0x164275,
+          strokeThickness: 5.5,
           lineJoin: 'round',
         });
         labelTxt.anchor.set(0.5);
         labelTxt.resolution = 2;
         labelTxt.eventMode = 'none';
-        labelTxt.position.set(0, Math.round(target * 0.272));
+        labelTxt.position.set(0, Math.round(target * 0.34));
         slot.addChild(labelTxt);
 
         const dw = w * sc;
@@ -3032,7 +3041,7 @@ export class BowlScene implements Scene {
         slot.hitArea = new PIXI.Circle(0, 8, r);
       }
       const badge = this.toolInventoryBadges[i]!;
-      badge.position.set(Math.round(target * 0.39), -Math.round(target * 0.39));
+      badge.position.set(Math.round(target * 0.4), -Math.round(target * 0.4));
       slot.addChild(badge);
     }
     this.refreshToolInventoryBadges();

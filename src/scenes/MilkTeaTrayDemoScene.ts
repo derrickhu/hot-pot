@@ -541,6 +541,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       this.pauseOverlay.visible = true;
     });
     this.container.addChild(this.backButtonSprite);
+    this.coinBar.scale.set(0.86);
     this.coinBar.position.set(GAME_TOP_BAR_COIN_X, gameTopBarY(top));
     this.container.addChild(this.coinBar);
     this.shopStatusRoot.position.set(W / 2, gameTopBarY(top));
@@ -767,7 +768,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       this.backButtonSprite.hitArea = new PIXI.Circle(0, 0, 38);
       return;
     }
-    const target = 54;
+    const target = 64;
     const scale = target / Math.max(1, Math.max(tex.width, tex.height));
     this.backButtonSprite.scale.set(scale);
     this.backButtonSprite.position.set(GAME_TOP_BAR_BACK_X, gameTopBarY());

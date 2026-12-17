@@ -54,7 +54,7 @@ import {
   hasClaimableWorldMilestone,
   isWorldFoodTourUnlocked,
 } from '@/game/WorldFoodTourState';
-import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH } from '@/gameobjects/CoinBar';
+import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCenteredDarkHudPill } from '@/gameobjects/CoinBar';
 import { HomeHeroStage } from '@/gameobjects/HomeHeroStage';
 import { HomeMilestoneGiftPanel } from '@/gameobjects/HomeMilestoneGiftPanel';
 import { MilestoneGiftRewardOverlay } from '@/gameobjects/MilestoneGiftRewardOverlay';
@@ -852,7 +852,7 @@ export class HomeScene implements Scene {
     this.homeCoinBar.scale.set(0.86);
     this.homeCoinBar.position.set(homeTopLeftX, topY);
     this.ticketPillRoot.position.set(homeTopLeftX + 206, topY);
-    this.starPillRoot.position.set(homeTopLeftX + 334, topY);
+    this.starPillRoot.position.set(homeTopLeftX + 332, topY);
     this.gmEntryRoot.position.set(homeTopLeftX + 34, topY + 46);
 
     // 2. 品牌招牌 Logo（跨接清爽薄荷遮阳棚下沿与晴空）
@@ -958,8 +958,8 @@ export class HomeScene implements Scene {
       this.ticketPillRoot,
       HOME_V2_TICKET_ICON_KEY,
       `${getUniversalToolTicketCount()}`,
-      110,
-      0x27628f,
+      108,
+      0xffffff,
     );
     const star = getFruitShopStarSummary();
     const starTex = getStorybookModalV2Tex('starLit');
@@ -967,8 +967,8 @@ export class HomeScene implements Scene {
       this.starPillRoot,
       starTex ? '__star_v4_inline' : '',
       `${star.starLevel}星`,
-      104,
-      0xb05310,
+      106,
+      0xffffff,
       starTex,
     );
   }
@@ -982,41 +982,31 @@ export class HomeScene implements Scene {
     explicitTex?: PIXI.Texture | null,
   ): void {
     destroyContainerChildren(root);
-    const h = 42;
-    const capTex = getStorybookTexture('coinCapsule');
-    if (capTex) {
-      const sp = new PIXI.Sprite(capTex);
-      sp.anchor.set(0.5);
-      sp.width = w;
-      sp.height = h;
-      root.addChild(sp);
-    } else {
-      const g = new PIXI.Graphics();
-      g.beginFill(0xfff6e3, 0.96);
-      g.lineStyle(2.5, 0x6b3c1c, 1);
-      g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-      g.endFill();
-      root.addChild(g);
-    }
+    const h = 38;
+    // 与全游戏 CoinBar 统一极简半透明黑色遮罩条 + 左侧微探出图标 + 纯白清晰粗字
+    root.addChild(createCenteredDarkHudPill(w, h));
 
     const tex = explicitTex ?? (iconTexKey ? TextureCache.get(iconTexKey) : null);
     if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 2) {
       const ic = new PIXI.Sprite(tex);
       ic.anchor.set(0.5);
-      ic.scale.set(28 / Math.max(tex.width, tex.height));
-      ic.position.set(-w / 2 + 23, -0.5);
+      ic.scale.set(38 / Math.max(tex.width, tex.height));
+      ic.position.set(-w / 2 + 12, -0.5);
       root.addChild(ic);
     }
 
     const txt = new PIXI.Text(valueStr, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
+      fontSize: 22,
       fill: textColor,
       fontWeight: '900',
+      stroke: 0x120d09,
+      strokeThickness: 2,
+      lineJoin: 'round',
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-    txt.position.set(14, 0);
+    txt.position.set(14, -0.5);
     root.addChild(txt);
     root.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 6, w + 8, h + 12);
   }

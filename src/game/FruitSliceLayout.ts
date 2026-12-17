@@ -73,12 +73,12 @@ export function computeFruitSliceLayout(
   const compact = aspect < 1.9;
   const cx = Math.round(width / 2);
 
-  // 1. 顶部极简左上操控（完全远离右上微信胶囊与「更多游戏」）
-  const backBtnX = 44;
-  const backBtnY = Math.round(safeTop + 28);
-  const coinX = 104;
+  // 1. 顶部统一高辨识蓝钮返回键 + 全游戏通用半透明黑色遮罩金币条（远离右上微信胶囊与「更多游戏」）
+  const backBtnX = 48;
+  const backBtnY = Math.round(safeTop + 32);
+  const coinX = 112;
   const coinY = backBtnY;
-  const stageBadgeX = Math.round(width * 0.43);
+  const stageBadgeX = Math.round(width * 0.48);
   const stageBadgeY = backBtnY;
 
   // 2. 鲜绿斜坡料理台与暖木橱柜：收窄切果槽至紧致贴果宽度（仅留 ~10px 侧缝），彻底告别两侧空荡，校准 3→5 格策略挑战！

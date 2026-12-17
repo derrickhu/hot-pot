@@ -2,11 +2,7 @@ import * as PIXI from 'pixi.js';
 import { Game } from '@/core/Game';
 import { TextureCache } from '@/utils/TextureCache';
 import { getCoinBalance } from '@/game/Wallet';
-import {
-  createStorybookNineSlice,
-  preloadStorybookUiKit,
-  STORYBOOK_FONT_FAMILY,
-} from '@/utils/storybookUiKit';
+import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 
 /**
  * 通用金币显示资源路径，所有场景共用同一张贴图与同一套布局，
@@ -15,15 +11,38 @@ import {
 export const COIN_ICON_TEXTURE_KEY = 'game_coin_icon';
 export const COIN_ICON_TEXTURE_PATH = 'assets/images/coin_icon.png';
 
-/** 标准金币条尺寸：左对齐，与首页/局内手绘粗墨线暖木风格统一。 */
-const COIN_BAR_HEIGHT = 50;
-const COIN_BAR_WIDTH = 164;
-const COIN_ICON_TARGET = 52;
-const COIN_ICON_CENTER_X = 6;
-const COIN_LABEL_OFFSET_X = 42;
+/** 全游戏通用深色半透明圆角遮罩条色值（高对比、极简不抢镜，适配任意明暗底图） */
+export const HUD_DARK_PILL_COLOR = 0x16120e;
+export const HUD_DARK_PILL_ALPHA = 0.56;
 
 /**
- * 通用金币条：日系手绘暖奶白粗墨线胶囊条，带金币图标 + 暖巧克力数字。
+ * 全游戏通用顶部货币/资源半透明黑色圆角遮罩条（左对齐：x 从 startX 向右延伸 width）。
+ */
+export function createDarkHudPill(width: number, height: number, startX = 0): PIXI.Graphics {
+  const g = new PIXI.Graphics();
+  g.beginFill(HUD_DARK_PILL_COLOR, HUD_DARK_PILL_ALPHA);
+  g.drawRoundedRect(startX, -height / 2, width, height, height / 2);
+  g.endFill();
+  return g;
+}
+
+/**
+ * 居中锚点版半透明黑色圆角遮罩条（用于首页万能券/星级、扭蛋券、环球机票等副资源条）。
+ */
+export function createCenteredDarkHudPill(width: number, height: number): PIXI.Graphics {
+  return createDarkHudPill(width, height, -width / 2);
+}
+
+/** 标准金币条尺寸：极简半透明黑色遮罩条 + 左侧微探出的亮金星币 + 居中纯白粗数字 */
+const COIN_BAR_HEIGHT = 42;
+const COIN_BAR_WIDTH = 148;
+const COIN_BAR_START_X = 2;
+const COIN_ICON_TARGET = 54;
+const COIN_ICON_CENTER_X = 6;
+const COIN_LABEL_CENTER_X = 88;
+
+/**
+ * 全游戏通用金币条：半透明黑色长条遮罩 + 亮阳光金星币 + 纯白清晰粗数字。
  * 外部传入「左中点」坐标，需要刷新数字时调用 refresh()。
  */
 export class CoinBar extends PIXI.Container {
@@ -43,25 +62,20 @@ export class CoinBar extends PIXI.Container {
 
     this.label = new PIXI.Text('0', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 25,
-      fill: 0x5c2e12,
+      fontSize: 26,
+      fill: 0xffffff,
       fontWeight: '900',
-      stroke: 0xfffaf0,
-      strokeThickness: 3,
+      stroke: 0x120d09,
+      strokeThickness: 2,
       lineJoin: 'round',
     });
-    this.label.anchor.set(0, 0.5);
-    this.label.position.set(COIN_LABEL_OFFSET_X, -1);
+    this.label.anchor.set(0.5, 0.5);
+    this.label.position.set(COIN_LABEL_CENTER_X, -0.5);
     this.label.resolution = 2;
     this.addChild(this.label);
 
     this.refreshIcon();
     this.refresh();
-    void preloadStorybookUiKit().then(() => {
-      if (!this.destroyed) {
-        this.mountCapsuleBg();
-      }
-    });
   }
 
   private mountCapsuleBg(): void {
@@ -71,19 +85,18 @@ export class CoinBar extends PIXI.Container {
         c.destroy({ children: true });
       }
     }
-    const capsule = createStorybookNineSlice(
-      'coinCapsule',
-      COIN_BAR_WIDTH,
-      COIN_BAR_HEIGHT,
-      { left: 36, top: 18, right: 36, bottom: 18 },
-      { fill: 0xfff6e2, stroke: 0x522d18, radius: COIN_BAR_HEIGHT / 2, strokeWidth: 4 },
-    );
-    capsule.position.set(COIN_BAR_WIDTH / 2 - 6, 0);
-    this.bgRoot.addChild(capsule);
+    this.bgRoot.addChild(createDarkHudPill(COIN_BAR_WIDTH, COIN_BAR_HEIGHT, COIN_BAR_START_X));
   }
 
   refresh(): void {
-    this.label.text = String(getCoinBalance());
+    const text = String(getCoinBalance());
+    this.label.text = text;
+    // 超长数值自适应轻缩，始终居中不触碰左侧星币与右圆角
+    this.label.scale.set(1);
+    const maxTextW = COIN_BAR_WIDTH - 46;
+    if (this.label.width > maxTextW) {
+      this.label.scale.set(maxTextW / this.label.width);
+    }
   }
 
   /** 贴图加载完成后调用一次以替换绘制兜底。 */
@@ -120,7 +133,7 @@ export class CoinBar extends PIXI.Container {
     });
     txt.anchor.set(0.5);
     txt.resolution = 2;
-    const baseX = COIN_LABEL_OFFSET_X + 34;
+    const baseX = COIN_LABEL_CENTER_X;
     const startY = 38;
     txt.position.set(baseX, startY);
     txt.scale.set(0.5);

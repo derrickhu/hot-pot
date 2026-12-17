@@ -571,7 +571,7 @@ export class DailyLimitedScene implements Scene {
     );
     this.layoutBackButton();
     this.coinBar.scale.set(0.86);
-    this.coinBar.position.set(102, this.layout.hudY);
+    this.coinBar.position.set(116, this.layout.hudY);
     this.calendarBtn.position.set(Game.logicWidth - 148, this.layout.progressY);
     this.ruleHelpBtn.position.set(Game.logicWidth - 56, this.layout.progressY);
   }
@@ -760,9 +760,9 @@ export class DailyLimitedScene implements Scene {
     });
     this.hudLayer.addChild(this.backButtonRoot);
 
-    // 通用暖木手绘金币条
+    // 全游戏通用半透明黑色遮罩金币条
     this.coinBar.scale.set(0.86);
-    this.coinBar.position.set(102, this.layout.hudY);
+    this.coinBar.position.set(116, this.layout.hudY);
     this.hudLayer.addChild(this.coinBar);
     this.coinBar.refresh();
 
@@ -945,7 +945,7 @@ export class DailyLimitedScene implements Scene {
     if (!tex || tex === PIXI.Texture.EMPTY) {
       return;
     }
-    const target = 56;
+    const target = 64;
     const scale = target / Math.max(1, Math.max(tex.width, tex.height));
     this.backButtonSprite.scale.set(scale);
   }

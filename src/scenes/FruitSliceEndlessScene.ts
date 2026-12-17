@@ -68,6 +68,7 @@ import {
   COIN_ICON_TEXTURE_KEY,
   COIN_ICON_TEXTURE_PATH,
   createCoinIcon,
+  createDarkHudPill,
 } from '@/gameobjects/CoinBar';
 import {
   buildReviveModal,
@@ -268,11 +269,11 @@ export class FruitSliceEndlessScene implements Scene {
   private readonly topCoinRoot = new PIXI.Container();
   private readonly topCoinText = new PIXI.Text('0', {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 22,
-    fill: 0xfffdf2,
+    fontSize: 23,
+    fill: 0xffffff,
     fontWeight: '900',
-    stroke: 0x3b2210,
-    strokeThickness: 4.5,
+    stroke: 0x120d09,
+    strokeThickness: 2,
     lineJoin: 'round',
   });
   private readonly topStageText = new PIXI.Text('果切无尽 · 鲜果开局', {
@@ -821,7 +822,7 @@ export class FruitSliceEndlessScene implements Scene {
     });
     this.hudLayer.addChild(this.backButtonSprite);
 
-    this.topCoinText.anchor.set(0, 0.5);
+    this.topCoinText.anchor.set(0.5, 0.5);
     this.topCoinText.resolution = 2;
     this.topCoinRoot.addChild(this.topCoinText);
     this.hudLayer.addChild(this.topCoinRoot);
@@ -863,21 +864,34 @@ export class FruitSliceEndlessScene implements Scene {
   }
 
   private rebuildTopCoinIcon(): void {
+    const oldBg = this.topCoinRoot.getChildByName('coinPillBg');
+    if (oldBg) {
+      this.topCoinRoot.removeChild(oldBg);
+      oldBg.destroy({ children: true });
+    }
     const old = this.topCoinRoot.getChildByName('coinIcon');
     if (old) {
       this.topCoinRoot.removeChild(old);
       old.destroy({ children: true });
     }
-    const icon = createCoinIcon(26);
+    const pillBg = createDarkHudPill(126, 38, 0);
+    pillBg.name = 'coinPillBg';
+    this.topCoinRoot.addChildAt(pillBg, 0);
+
+    const icon = createCoinIcon(24);
     icon.name = 'coinIcon';
-    icon.position.set(0, 0);
-    this.topCoinRoot.addChildAt(icon, 0);
-    this.topCoinText.position.set(22, 0);
+    icon.position.set(2, 0);
+    this.topCoinRoot.addChildAt(icon, 1);
+    this.topCoinText.position.set(74, -0.5);
     this.refreshTopCoinText();
   }
 
   private refreshTopCoinText(): void {
     this.topCoinText.text = String(getCoinBalance());
+    this.topCoinText.scale.set(1);
+    if (this.topCoinText.width > 82) {
+      this.topCoinText.scale.set(82 / this.topCoinText.width);
+    }
   }
 
   private bumpTopCoin(): void {
@@ -1228,7 +1242,7 @@ export class FruitSliceEndlessScene implements Scene {
     const tex = this.backButtonSprite.texture;
     this.backButtonSprite.position.set(L.backBtnX, L.backBtnY);
     if (!tex || tex === PIXI.Texture.EMPTY) return;
-    const scale = 48 / Math.max(1, Math.max(tex.width, tex.height));
+    const scale = 62 / Math.max(1, Math.max(tex.width, tex.height));
     this.backButtonSprite.scale.set(scale);
     this.backButtonSprite.hitArea = new PIXI.Circle(0, 0, 36 / Math.max(0.01, scale));
   }

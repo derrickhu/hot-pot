@@ -37,7 +37,7 @@ import {
   type WorldCountryProgressView,
 } from '@/game/WorldFoodTourState';
 import { setPendingWorldPotSession } from '@/game/WorldPotRuntimeHelper';
-import { CoinBar } from '@/gameobjects/CoinBar';
+import { CoinBar, createCenteredDarkHudPill } from '@/gameobjects/CoinBar';
 import { WorldTicketRefillOverlay } from '@/gameobjects/WorldTicketRefillOverlay';
 import { showGameplayRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { gameTopBarY } from '@/utils/gameTopBarLayout';
@@ -154,9 +154,9 @@ export class WorldFoodMapScene implements Scene {
     this.hudLayer.addChild(this.backBtnWrap);
     this.refreshBackButtonIcon();
 
-    // 金币栏
+    // 金币栏（紧邻返回键右侧，全游戏统一半透明深色遮罩样式）
     this.coinBar.scale.set(0.86);
-    this.coinBar.position.set(164, headerY);
+    this.coinBar.position.set(120, headerY);
     this.hudLayer.addChild(this.coinBar);
 
     // 场景手绘描边大标题（避让右上微信胶囊）
@@ -591,40 +591,36 @@ export class WorldFoodMapScene implements Scene {
     this.passportBtnWrap.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
   }
 
-  /** 左上角副栏手绘「环球机票」胶囊（复用 coinCapsule 手绘贴图 + 机票图标 + 绿色补票加号） */
+  /** 左上角副栏「环球机票」极简半透明黑色遮罩胶囊（全游戏统一遮罩语言 + 机票图标 + 绿色补票加号） */
   private refreshTicketHud(): void {
     this.ticketBtnWrap.removeChildren();
     const summary = getWorldTicketSummary();
     const w = 136;
-    const h = 48;
+    const h = 42;
 
-    const capTex = getStorybookTexture('coinCapsule');
-    if (capTex && capTex.width > 4) {
-      const sp = new PIXI.Sprite(capTex);
-      sp.anchor.set(0.5);
-      sp.width = w;
-      sp.height = h;
-      this.ticketBtnWrap.addChild(sp);
-    }
+    this.ticketBtnWrap.addChild(createCenteredDarkHudPill(w, h));
 
     const ticketTex = TextureCache.get('wf_prop_boarding_pass');
     if (ticketTex && ticketTex.width > 4) {
       const ic = new PIXI.Sprite(ticketTex);
       ic.anchor.set(0.5);
-      ic.scale.set(42 / Math.max(ticketTex.width, ticketTex.height));
-      ic.position.set(-w / 2 + 24, 0);
+      ic.scale.set(44 / Math.max(ticketTex.width, ticketTex.height));
+      ic.position.set(-w / 2 + 16, 0);
       this.ticketBtnWrap.addChild(ic);
     }
 
     const val = new PIXI.Text(`${summary.totalTickets}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 23,
-      fill: summary.totalTickets > 0 ? 0x6b3414 : 0xc63d28,
+      fontSize: 24,
+      fill: summary.totalTickets > 0 ? 0xffffff : 0xff9a85,
       fontWeight: '900',
+      stroke: 0x120d09,
+      strokeThickness: 2,
+      lineJoin: 'round',
     });
     val.anchor.set(0.5);
     val.resolution = 2;
-    val.position.set(4, 0);
+    val.position.set(4, -0.5);
     this.ticketBtnWrap.addChild(val);
 
     // 右侧小圆「+」按钮提示可点补票

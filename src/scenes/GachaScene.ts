@@ -67,6 +67,7 @@ import {
   CoinBar,
   COIN_ICON_TEXTURE_KEY,
   COIN_ICON_TEXTURE_PATH,
+  createCenteredDarkHudPill,
   createCoinIcon,
 } from '@/gameobjects/CoinBar';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
@@ -625,7 +626,7 @@ export class GachaScene implements Scene {
     const backTex = TextureCache.get(GACHA_BACK_BTN_KEY);
     if (backTex && backTex.width > 2) {
       this.backButtonSprite.texture = backTex;
-      this.backButtonSprite.scale.set(54 / Math.max(backTex.width, backTex.height));
+      this.backButtonSprite.scale.set(64 / Math.max(backTex.width, backTex.height));
     }
 
     const mTex = TextureCache.get(GACHA_MACHINE_V4_KEY);
@@ -876,42 +877,31 @@ export class GachaScene implements Scene {
   private refreshTicketPill(): void {
     destroyContainerChildren(this.ticketPillRoot);
     const tickets = getUniversalToolTicketCount();
-    const w = 140;
-    const h = 44;
-    const capTex = getStorybookTexture('coinCapsule');
-    if (capTex) {
-      const sp = new PIXI.Sprite(capTex);
-      sp.anchor.set(0.5);
-      sp.width = w;
-      sp.height = h;
-      this.ticketPillRoot.addChild(sp);
-    } else {
-      const bg = new PIXI.Graphics();
-      bg.beginFill(0xfff9ea, 0.96);
-      bg.lineStyle(3, 0x5c3012, 1);
-      bg.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-      bg.endFill();
-      this.ticketPillRoot.addChild(bg);
-    }
+    const w = 132;
+    const h = 42;
+    this.ticketPillRoot.addChild(createCenteredDarkHudPill(w, h));
 
     const tTex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY);
     if (tTex && tTex.width > 2) {
       const sp = new PIXI.Sprite(tTex);
       sp.anchor.set(0.5);
-      sp.scale.set(36 / Math.max(tTex.width, tTex.height));
-      sp.position.set(-w / 2 + 24, 0);
+      sp.scale.set(42 / Math.max(tTex.width, tTex.height));
+      sp.position.set(-w / 2 + 16, 0);
       this.ticketPillRoot.addChild(sp);
     }
 
     const lbl = new PIXI.Text(`券 ${tickets}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 20,
-      fill: 0x22689c,
+      fontSize: 22,
+      fill: 0xffffff,
       fontWeight: '900',
+      stroke: 0x120d09,
+      strokeThickness: 2,
+      lineJoin: 'round',
     });
-    lbl.anchor.set(0, 0.5);
+    lbl.anchor.set(0.5, 0.5);
     lbl.resolution = 2;
-    lbl.position.set(-w / 2 + 46, 0);
+    lbl.position.set(14, -0.5);
     this.ticketPillRoot.addChild(lbl);
     this.ticketPillRoot.hitArea = new PIXI.Rectangle(-w / 2, -h / 2, w, h);
   }
