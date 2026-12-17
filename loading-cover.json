@@ -1,31 +1,69 @@
 {
   "gameName": "别捞水果",
-  "theme": "jade_gold",
+  "theme": "custom",
   "ageRating": "8+",
   "kvPath": "docs/loading/loading_kv.jpg",
   "logoPath": "assets/images/game_logo_title.png",
   "logoLayout": {
-    "maxWidth": 700,
-    "maxHeight": 244,
+    "maxWidth": 710,
+    "maxHeight": 250,
     "centerY": 356,
-    "glowColor": [255, 250, 232],
-    "glowOpacity": 0.44,
-    "shadowOpacity": 0.46
+    "glowColor": [255, 252, 236],
+    "glowOpacity": 0.42,
+    "shadowOpacity": 0.34
   },
   "badgeLayout": {
     "left": 146,
     "top": 94,
-    "width": 96
+    "width": 112
+  },
+  "customAssets": {
+    "plate": "gradient",
+    "slot": "docs/loading/kit/bar_slot_cozy.png",
+    "fill": "docs/loading/kit/bar_fill_cozy.png",
+    "head": "docs/loading/kit/bar_head_cozy.png",
+    "divider": "dots"
+  },
+  "bottomGradient": {
+    "rgb": [72, 42, 22],
+    "height": 640,
+    "maxAlpha": 0.78,
+    "power": 1.48
+  },
+  "style": {
+    "titleColor": [255, 240, 178, 255],
+    "titleStrokeWidth": 2,
+    "titleStrokeColor": [82, 42, 18, 220],
+    "adviceColor": [255, 249, 236, 246],
+    "metaPrimary": [250, 240, 222, 234],
+    "metaSecondary": [238, 226, 206, 212],
+    "verColor": [246, 236, 218, 205],
+    "shadowColor": [52, 26, 12, 185],
+    "dividerDotColor": [255, 224, 138, 235],
+    "statusColor": [255, 250, 235, 255],
+    "statusSize": 28,
+    "statusStrokeWidth": 3,
+    "statusStrokeColor": [76, 38, 16, 235],
+    "adviceTitleSize": 34,
+    "adviceBodySize": 24,
+    "metaPrimarySize": 20,
+    "metaSecondarySize": 19,
+    "verSize": 20,
+    "vignetteOpacity": 0.06,
+    "vignetteRgb": [92, 58, 30],
+    "headScale": 2.08
   },
   "barLayout": {
     "designWidth": 720,
     "designHeight": 1280,
-    "barW": 400,
-    "barH": 12,
-    "barBottom": 246,
-    "textH": 22,
-    "barFillHex": "#E8B84E",
-    "textColorHex": "#F5ECD6",
+    "barW": 392,
+    "barH": 26,
+    "barBottom": 228,
+    "textH": 26,
+    "slotOffsetX": 1,
+    "slotOffsetY": -8,
+    "barFillHex": "#FF9A4E",
+    "textColorHex": "#FFF9EB",
     "completeText": "开始捞水果"
   },
   "compliance": {
@@ -40,16 +78,19 @@
     "ipNotice": ""
   },
   "fonts": {
-    "titleFont": "/System/Library/Fonts/Supplemental/Songti.ttc",
-    "bodyFont": "/System/Library/Fonts/Supplemental/Songti.ttc",
-    "metaFont": "/System/Library/Fonts/Hiragino Sans GB.ttc"
+    "titleFont": "docs/loading/fonts/ZCOOLKuaiLe.ttf",
+    "bodyFont": "docs/loading/fonts/LXGWWenKai-Medium.ttf",
+    "metaFont": "docs/loading/fonts/LXGWWenKai-Medium.ttf",
+    "statusFont": "docs/loading/fonts/ZCOOLKuaiLe.ttf"
   },
   "outputs": {
     "unityCover": "assets/images/loading/loading_cover.jpg",
     "unityBarFill": "assets/images/loading/bar_fill.png",
     "unityBarHead": "assets/images/loading/bar_head_glow.png",
     "wechatCover": "tmp/loading/wechat_cover_preview.jpg",
-    "previewAudit": "tmp/loading/loading_preview_audit.png"
+    "previewAudit": "tmp/loading/loading_preview_audit.png",
+    "jpegQuality": 86,
+    "jpegSubsampling": 2
   },
   "versionSource": "package.json"
 }

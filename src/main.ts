@@ -48,9 +48,19 @@ async function main(): Promise<void> {
       boot: true,
     });
     Game.stage.addChild(loadingOverlay.container);
-    loadingOverlay.setProgress(0.08, '正在加载资源...');
+    loadingOverlay.setProgress(0.08, '正在备齐鲜果...');
     await loadingOverlay.loadAssets();
-    loadingOverlay.setProgress(0.28, '正在初始化账号...');
+    // 浏览器可视化审计定帧钩子（?inspect_loading=0.68），小游戏真机不触发
+    const searchStr = typeof window !== 'undefined' && typeof window.location?.search === 'string'
+      ? window.location.search
+      : '';
+    const inspectMatch = searchStr.match(/(?:[?&])inspect_loading=([0-9.]+)/);
+    if (inspectMatch) {
+      const inspectPct = Math.max(0, Math.min(1, Number(inspectMatch[1]) || 0.68));
+      loadingOverlay.setProgressForInspect(inspectPct, '正在备齐鲜果...');
+      return;
+    }
+    loadingOverlay.setProgress(0.28, '正在唤醒卡皮巴拉店长...');
 
     CloudSyncManager.prewarm();
     loadingOverlay.setProgress(0.48, '正在同步云端存档...');
@@ -123,7 +133,7 @@ async function main(): Promise<void> {
     }
 
     if (!enteredDirectBowl) {
-      loadingOverlay.setProgress(0.88, '正在进入主界面...');
+      loadingOverlay.setProgress(0.88, '果坊即将开张...');
       await SceneManager.prepare('home');
       loadingOverlay.setProgress(1, '开始捞水果');
       analytics.trackBootMilestone('home_ready', undefined, { entry_scene: 'home' });

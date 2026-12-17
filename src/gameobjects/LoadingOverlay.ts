@@ -20,21 +20,24 @@ const LOADING_BAR_FILL_PATH = 'assets/images/loading/bar_fill.png';
 const LOADING_BAR_HEAD_KEY = 'loading_v2_bar_head';
 const LOADING_BAR_HEAD_PATH = 'assets/images/loading/bar_head_glow.png';
 
-/** 严格对齐 compose_loading_cover.py 与 PublishLoadingView v2.0 统一画幅（720×1280 × 1.5 = 1080×1920） */
+/** 严格对齐 compose_loading_cover.py（theme="custom" 暖木手绘果坊主题）画幅（720×1280 × 1.5 = 1080×1920） */
 const ART_W = 1080;
 const ART_H = 1920;
-const BAR_W = 600;
-const BAR_H = 18;
-const BAR_BOTTOM = 369;
-const TEXT_BOTTOM = 406;
-const TEXT_H = 36;
+const BAR_W = 588;
+const BAR_H = 39;
+const BAR_BOTTOM = 342;
+const TEXT_BOTTOM = 400;
+const TEXT_H = 39;
 const VERSION_CENTER_BOTTOM = 40;
+const HEAD_SCALE = 2.08;
 const COMPLETE_TEXT = '开始捞水果';
 
-const BACKDROP_COLOR = 0x071313;
-const BAR_FALLBACK_COLOR = 0xe8b84e;
-const STATUS_TEXT_COLOR = 0xf5ecd6;
-const VERSION_TEXT_COLOR = 0xece4d0;
+const BACKDROP_COLOR = 0x52341e;
+const BAR_FALLBACK_COLOR = 0xff9a4e;
+const STATUS_TEXT_COLOR = 0xfffaeb;
+const STATUS_STROKE_COLOR = 0x4c2610;
+const VERSION_TEXT_COLOR = 0xf6ecda;
+const WARM_SHADOW_COLOR = 0x341a0c;
 
 export interface LoadingOverlayOptions {
   boot?: boolean;
@@ -42,11 +45,12 @@ export interface LoadingOverlayOptions {
 }
 
 /**
- * 工作室统一标准启动 Loading 界面（v2.0 PixiJS 实现）：
- * - 复用 minigame-ui-ux/assets/loading/ 套件与 compose_loading_cover.py 合成底图（官方绿 8+ CADPA、
- *   无缝青墨大气暗场底板、雕塑玉金进度槽、48 字健康游戏忠告与著作权人）；
- * - 采用 1080×1920 noBorder 全物理视口等比铺满（消除 9:16 / iPad 两侧黑边/米色留白，与 19.5:9 / 21:9 零裁切对齐）；
- * - 使用 PIXI.Graphics 遮罩展开 bar_fill.png（圆角零拉伸）+ 呼吸脉冲流光星芒 bar_head_glow.png；
+ * 果坊手绘定制启动 Loading 界面（v3.0 PixiJS 实现）：
+ * - 复用 loading-cover.json（theme="custom"）与 compose_loading_cover.py 合成底图：
+ *   卡皮巴拉海滨果坊水彩主视觉 + 官方绿 8+ CADPA + 暖焦糖柔雾底衬 + 蜂蜜木框进度槽 +
+ *   站酷快乐体《健康游戏忠告》标题与霞鹜文楷 48 字正文；
+ * - 采用 1080×1920 noBorder 全物理视口等比铺满（消除 9:16 / iPad 留边，与 19.5:9 / 21:9 零裁切对齐）；
+ * - 使用 PIXI.Graphics 圆角胶囊遮罩展开果汁渐变 bar_fill.png + 轻盈晃动呼吸的小草莓 bar_head_glow.png；
  * - 底部正中安全区 y=1880 实时叠印统一包动态版本号 resolveAppVersion().display；
  * - 首帧落屏后调用统一包 hideWxLoadingPage()，预留 setProgressForInspect / hideImmediate 审计与软著定帧契约。
  */
@@ -76,10 +80,11 @@ export class LoadingOverlay {
   private readonly versionText: PIXI.Text;
 
   private progress = 0;
-  private phaseLabel = '正在加载资源';
+  private phaseLabel = '正在备齐鲜果...';
   private wxCoverHidden = false;
   private destroyed = false;
   private pulsePhase = 0;
+  private pulseFrozen = false;
   private pulseTicker: ((delta: number) => void) | null = null;
 
   constructor(width: number, height: number, _safeTop: number, options: LoadingOverlayOptions = {}) {
@@ -100,7 +105,7 @@ export class LoadingOverlay {
     this.container.eventMode = 'static';
     this.container.hitArea = new PIXI.Rectangle(this.originX, this.originY, this.fullW, this.fullH);
 
-    // 1. 全屏深青墨底色（与 plate_bottom_jade 无缝衔接）
+    // 1. 全屏暖可可木色底板（与底部柔雾渐变无缝衔接，零黑边）
     const backdrop = new PIXI.Graphics();
     backdrop.beginFill(BACKDROP_COLOR, 1);
     backdrop.drawRect(this.originX, this.originY, this.fullW, this.fullH);
@@ -118,18 +123,21 @@ export class LoadingOverlay {
     this.artStage.addChild(this.fallbackComplianceLayer);
     this.buildFallbackCompliance();
 
-    // 3. 精准对齐槽窗的动态流光进度条
+    // 3. 精准对齐蜂蜜木槽窗的果昔渐变进度条
     this.buildProgressBar();
 
-    // 4. 槽上方一行状态文案
+    // 4. 槽上方一行暖描边绘本风状态文案
     this.statusText = new PIXI.Text('', {
-      fontFamily: 'PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif',
-      fontSize: 25,
+      fontFamily: 'Yuanti SC, Hiragino Maru Gothic ProN, PingFang SC, Microsoft YaHei, sans-serif',
+      fontSize: 28,
       fill: STATUS_TEXT_COLOR,
-      fontWeight: '700',
+      fontWeight: '800',
+      stroke: STATUS_STROKE_COLOR,
+      strokeThickness: 6,
+      lineJoin: 'round',
       dropShadow: true,
-      dropShadowColor: 0x000000,
-      dropShadowAlpha: 0.65,
+      dropShadowColor: WARM_SHADOW_COLOR,
+      dropShadowAlpha: 0.6,
       dropShadowBlur: 4,
       dropShadowDistance: 2,
     });
@@ -142,12 +150,12 @@ export class LoadingOverlay {
     const verSnap = resolveAppVersion(APP_BUILD_VERSION);
     this.versionText = new PIXI.Text(verSnap.display, {
       fontFamily: 'PingFang SC, Hiragino Sans GB, Helvetica, sans-serif',
-      fontSize: 21,
+      fontSize: 20,
       fill: VERSION_TEXT_COLOR,
       fontWeight: '600',
       dropShadow: true,
-      dropShadowColor: 0x000000,
-      dropShadowAlpha: 0.65,
+      dropShadowColor: WARM_SHADOW_COLOR,
+      dropShadowAlpha: 0.6,
       dropShadowBlur: 3,
       dropShadowDistance: 1.5,
     });
@@ -189,10 +197,14 @@ export class LoadingOverlay {
   }
 
   /** v2.0 自动化审美审计与软著截屏定帧检视接口 */
-  setProgressForInspect(progress: number, phaseLabel = '正在同步云端存档...'): void {
+  setProgressForInspect(progress: number, phaseLabel = '正在备齐鲜果...'): void {
+    this.pulseFrozen = true;
     this.container.visible = true;
     this.container.alpha = 1;
     this.container.eventMode = 'static';
+    this.barHeadRoot.y = BAR_H / 2;
+    this.barHeadRoot.rotation = 0;
+    this.barHeadRoot.scale.set(1);
     this.setProgress(progress, phaseLabel);
   }
 
@@ -319,7 +331,7 @@ export class LoadingOverlay {
       this.barHeadRoot.removeChildren();
       const sp = new PIXI.Sprite(headTex);
       sp.anchor.set(0.5);
-      const hs = Math.round(BAR_H * 3.1);
+      const hs = Math.round(BAR_H * HEAD_SCALE);
       sp.width = hs;
       sp.height = hs;
       this.barHeadSprite = sp;
@@ -329,15 +341,21 @@ export class LoadingOverlay {
 
   private renderProgress(): void {
     const p = Math.max(0, Math.min(1, this.progress));
-    const fillW = Math.max(BAR_H, Math.round(BAR_W * p));
+    const fillW = p <= 0.004 ? 0 : Math.max(BAR_H, Math.round(BAR_W * p));
 
     this.barFillMask.clear();
-    this.barFillMask.beginFill(0xffffff, 1);
-    this.barFillMask.drawRoundedRect(0, 0, fillW, BAR_H, BAR_H / 2);
-    this.barFillMask.endFill();
+    if (fillW > 0) {
+      this.barFillMask.beginFill(0xffffff, 1);
+      this.barFillMask.drawRoundedRect(0, 0, fillW, BAR_H, BAR_H / 2);
+      this.barFillMask.endFill();
+    }
 
-    this.barHeadRoot.position.set(fillW, BAR_H / 2);
-    this.barHeadRoot.visible = p > 0.02 && p < 0.995;
+    const headX = Math.max(BAR_H / 2, Math.min(BAR_W - BAR_H / 2, fillW));
+    this.barHeadRoot.x = headX;
+    if (this.pulseFrozen) {
+      this.barHeadRoot.y = BAR_H / 2;
+    }
+    this.barHeadRoot.visible = p > 0.01;
 
     const pct = Math.round(p * 100);
     if (this.isBoot && pct >= 100) {
@@ -356,12 +374,16 @@ export class LoadingOverlay {
 
   private startHeadPulse(): void {
     this.pulseTicker = (delta: number): void => {
-      if (this.destroyed || !this.barHeadRoot.visible) {
+      if (this.destroyed || !this.barHeadRoot.visible || this.pulseFrozen) {
         return;
       }
       this.pulsePhase += delta / 60;
-      const pulse = 0.86 + 0.16 * Math.sin(this.pulsePhase * 8.5);
-      this.barHeadRoot.scale.set(pulse);
+      const bob = Math.sin(this.pulsePhase * 4.6) * 3.5;
+      const sway = Math.sin(this.pulsePhase * 3.1) * 0.085;
+      const breath = 1 + 0.045 * Math.sin(this.pulsePhase * 4.6);
+      this.barHeadRoot.y = BAR_H / 2 + bob;
+      this.barHeadRoot.rotation = sway;
+      this.barHeadRoot.scale.set(breath);
     };
     Game.ticker.add(this.pulseTicker);
   }
