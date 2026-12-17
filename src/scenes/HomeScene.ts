@@ -222,7 +222,7 @@ export class HomeScene implements Scene {
   private readonly dailyActivityIconRoot = new PIXI.Container();
   private readonly dailyActivityBadgeDot = new PIXI.Container();
 
-  /** 独立手绘「吃遍世界」地球仪+小火锅浮标（右侧橡木吧台鲜果碗旁，绝不挤占底排 3 张副玩法卡） */
+  /** 独立手绘「吃遍世界」店长白日梦想象云气泡（停靠窗内右上晴空区，小云尾指向店长头顶，超大醒目！） */
   private readonly worldFoodEntryRoot = new PIXI.Container();
   private readonly worldFoodEntryPulseRoot = new PIXI.Container();
   private readonly worldFoodEntryGlow = new PIXI.Container();
@@ -231,6 +231,7 @@ export class HomeScene implements Scene {
   private worldFoodEntrySub!: PIXI.Text;
   private worldFoodEntryBadgeDot!: PIXI.Container;
   private worldFoodPulseActive = false;
+  private worldFoodTargetW = 196;
 
   /** 工作室远端热更互推浮窗入口（仅当 GameOS 返回生效规则且满足关卡门槛时展示） */
   private readonly crossPromoEntryRoot = new PIXI.Container();
@@ -558,13 +559,14 @@ export class HomeScene implements Scene {
     }
 
     if (this.worldFoodEntryRoot.visible) {
-      const wfBob = Math.sin(this.clock * 2.4 + 0.9) * 3.2;
+      const wfBob = Math.sin(this.clock * 2.0 + 0.7) * 4.2;
       this.worldFoodEntryPulseRoot.y = wfBob;
+      const baseBreath = 1 + Math.sin(this.clock * 1.8) * 0.022;
       if (this.worldFoodPulseActive) {
         const s = 1 + Math.sin(this.clock * 4.6) * 0.055;
         this.worldFoodEntryPulseRoot.scale.set(s);
       } else {
-        this.worldFoodEntryPulseRoot.scale.set(1);
+        this.worldFoodEntryPulseRoot.scale.set(baseBreath);
       }
     }
   }
@@ -861,12 +863,16 @@ export class HomeScene implements Scene {
     const bowlY = windowSillY + Math.round(bowlSize * 0.47);
     this.heroStage.layoutStage(Math.round(W / 2), bearBottomY, bearH, bowlY, bowlSize);
 
-    // 4. 左右对称双翼挂件（内收至安全窗棂内侧，两侧均留足 >= 18px 呼吸边距）
+    // 4. 左右对称双翼挂件 + 店长右上晴空「吃遍世界」想象云气泡（小云尾自然指向店长头顶！）
     const wingY = Math.round(windowSillY - bearH * 0.52);
     this.currentWingY = wingY;
     this.levelMilestoneGiftRoot.position.set(88, wingY);
     this.dailyActivityRoot.position.set(W - 88, wingY);
-    this.worldFoodEntryRoot.position.set(W - 86, Math.round(bowlY - (isCompact ? 4 : 8)));
+    this.worldFoodTargetW = isCompact ? 176 : 204;
+    const daydreamX = W - (isCompact ? 160 : 168);
+    const daydreamY = Math.round(wingY - (isCompact ? 148 : 168));
+    this.worldFoodEntryRoot.position.set(daydreamX, daydreamY);
+    this.applyWorldFoodEntryArt();
     this.layoutCrossPromoEntry();
 
     // 5. 底部 5 格手绘导航底栏（先定底锚，再由底向上精密排布主 CTA 与 3 副玩法卡！）
@@ -1484,49 +1490,49 @@ export class HomeScene implements Scene {
     );
   }
 
-  // ==================== 独立手绘「吃遍世界」浮标 ====================
+  // ==================== 独立手绘「吃遍世界」店长白日梦想象云气泡 ====================
 
   private buildWorldFoodEntry(): void {
     this.worldFoodEntryRoot.eventMode = 'static';
     this.worldFoodEntryRoot.cursor = 'pointer';
-    this.worldFoodEntryRoot.hitArea = new PIXI.Rectangle(-58, -58, 116, 136);
+    this.worldFoodEntryRoot.hitArea = new PIXI.Rectangle(-106, -96, 212, 196);
     this.worldFoodEntryRoot.addChild(this.worldFoodEntryPulseRoot);
 
-    this.worldFoodEntryGlow.addChild(createSoftWarmAuraSprite(142, 0xffe28a, 0.62));
+    this.worldFoodEntryGlow.addChild(createSoftWarmAuraSprite(216, 0xfff0b2, 0.52));
     this.worldFoodEntryPulseRoot.addChild(this.worldFoodEntryGlow);
 
     this.worldFoodEntryBadgeDot = this.createWingRedDot();
-    this.worldFoodEntryBadgeDot.position.set(36, -36);
+    this.worldFoodEntryBadgeDot.position.set(70, -56);
     this.worldFoodEntryBadgeDot.visible = false;
     this.worldFoodEntryPulseRoot.addChild(this.worldFoodEntryBadgeDot);
 
     this.worldFoodEntryHint = new PIXI.Text('吃遍世界', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 17.5,
+      fontSize: 20,
       fill: 0xfff8df,
       fontWeight: '900',
       stroke: 0x5c2912,
-      strokeThickness: 5,
+      strokeThickness: 5.5,
       lineJoin: 'round',
     });
     this.worldFoodEntryHint.anchor.set(0.5, 0);
-    this.worldFoodEntryHint.position.set(0, 44);
+    this.worldFoodEntryHint.position.set(14, 42);
     this.worldFoodEntryHint.resolution = 2;
-    this.worldFoodEntryRoot.addChild(this.worldFoodEntryHint);
+    this.worldFoodEntryPulseRoot.addChild(this.worldFoodEntryHint);
 
     this.worldFoodEntrySub = new PIXI.Text('', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 13.5,
+      fontSize: 14.5,
       fill: 0xffe57f,
       fontWeight: '900',
       stroke: 0x5c2912,
-      strokeThickness: 4,
+      strokeThickness: 4.2,
       lineJoin: 'round',
     });
     this.worldFoodEntrySub.anchor.set(0.5, 0);
-    this.worldFoodEntrySub.position.set(0, 66);
+    this.worldFoodEntrySub.position.set(14, 67);
     this.worldFoodEntrySub.resolution = 2;
-    this.worldFoodEntryRoot.addChild(this.worldFoodEntrySub);
+    this.worldFoodEntryPulseRoot.addChild(this.worldFoodEntrySub);
 
     attachStorybookPressScale(this.worldFoodEntryRoot, 1);
     this.worldFoodEntryRoot.on('pointertap', (event) => {
@@ -1545,26 +1551,34 @@ export class HomeScene implements Scene {
       this.worldFoodEntryPulseRoot.addChildAt(this.worldFoodEntrySprite, 1);
     }
     this.worldFoodEntrySprite.texture = tex;
-    const targetSize = 96;
-    this.worldFoodEntrySprite.scale.set(targetSize / Math.max(tex.width, tex.height));
+    const sc = this.worldFoodTargetW / tex.width;
+    this.worldFoodEntrySprite.scale.set(sc);
+    const halfH = Math.round((tex.height * sc) / 2);
+    this.worldFoodEntryHint.position.set(14, Math.round(halfH * 0.44));
+    this.worldFoodEntrySub.position.set(14, Math.round(halfH * 0.44 + 25));
+    this.worldFoodEntryBadgeDot.position.set(Math.round(this.worldFoodTargetW * 0.36), -Math.round(halfH * 0.58));
   }
 
   private refreshWorldFoodEntry(): void {
     const unlocked = this.isWorldFoodModeUnlocked();
     const claimable = unlocked && hasClaimableWorldMilestone();
     this.worldFoodEntryRoot.visible = true;
-    this.worldFoodEntryRoot.alpha = unlocked ? 1 : 0.86;
+    this.worldFoodEntryRoot.alpha = unlocked ? 1 : 0.9;
     if (this.worldFoodEntrySprite) {
-      this.worldFoodEntrySprite.tint = unlocked ? 0xffffff : 0xdccbb4;
+      this.worldFoodEntrySprite.tint = unlocked ? 0xffffff : 0xe4d9c8;
     }
     this.worldFoodEntryBadgeDot.visible = claimable;
     this.worldFoodPulseActive = claimable;
     this.worldFoodEntryHint.text = '吃遍世界';
     this.worldFoodEntrySub.text = unlocked ? getWorldHomeStatusHint() : `${UNLOCK_LEVEL_WORLD_FOOD_TOUR}关解锁`;
-    (this.worldFoodEntrySub.style as PIXI.TextStyle).fill = unlocked ? 0xffe57f : 0xf2dfc8;
+    (this.worldFoodEntrySub.style as PIXI.TextStyle).fill = unlocked ? 0xffe57f : 0xf5e5d0;
     destroyContainerChildren(this.worldFoodEntryGlow);
     this.worldFoodEntryGlow.addChild(
-      createSoftWarmAuraSprite(claimable ? 152 : 128, 0xffe28a, claimable ? 0.82 : (unlocked ? 0.56 : 0.28)),
+      createSoftWarmAuraSprite(
+        claimable ? 236 : 204,
+        0xfff0b2,
+        claimable ? 0.72 : (unlocked ? 0.46 : 0.24),
+      ),
     );
   }
 

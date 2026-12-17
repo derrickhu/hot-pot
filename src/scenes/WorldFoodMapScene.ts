@@ -7,6 +7,7 @@ import {
   WORLD_FOOD_COMING_SOON,
   WORLD_FOOD_COUNTRIES,
   WORLD_FOOD_MAP_BG_PATH,
+  WORLD_FOOD_PROP_MAP_BANNER,
   WORLD_FOOD_PROP_PAPER_PLANE,
   WORLD_FOOD_PROP_WAX_SEAL,
   type WorldCountryDef,
@@ -212,6 +213,7 @@ export class WorldFoodMapScene implements Scene {
         TextureCache.load('wf_map_bg', WORLD_FOOD_MAP_BG_PATH),
         TextureCache.load('wf_prop_paper_plane', WORLD_FOOD_PROP_PAPER_PLANE),
         TextureCache.load('wf_prop_wax_seal', WORLD_FOOD_PROP_WAX_SEAL),
+        TextureCache.load('wf_prop_map_banner', WORLD_FOOD_PROP_MAP_BANNER),
         ...WORLD_FOOD_COUNTRIES.map((c) => TextureCache.load(`wf_pin_${c.id}`, c.pinAsset)),
       ]);
       this.preloaded = true;
@@ -561,7 +563,7 @@ export class WorldFoodMapScene implements Scene {
     this.passportBtnWrap.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
   }
 
-  /** 底部手绘木质快捷开锅托盘（复用首页同款 footerDock 手绘 9-slice！） */
+  /** 底部专属手绘复古胡桃木铜角航海牌匾（1:1 真实美术资产，零生硬绘制圆框！） */
   private renderBottomCountryBar(): void {
     this.bottomBarRoot.removeChildren();
     const W = Game.logicWidth;
@@ -571,22 +573,35 @@ export class WorldFoodMapScene implements Scene {
     const hasVisa = hasActiveTempVisa(country.id);
     const prog = getCountryProgressList().find((p) => p.id === country.id)!;
 
-    const barW = Math.min(672, W - 36);
-    const barH = 128;
-    const bottomSafe = H <= 1440 ? 24 : 44;
+    const barW = Math.min(710, W - 20);
+    const barH = Math.round(barW * (174 / 700));
+    const bottomSafe = H <= 1440 ? 18 : 34;
     const barY = H - bottomSafe - Math.round(barH / 2);
 
     const panel = new PIXI.Container();
     panel.position.set(W / 2, barY);
 
-    const dock = createStorybookNineSlice(
-      'footerDock',
-      barW,
-      barH,
-      { left: 48, top: 28, right: 48, bottom: 28 },
-      { fill: 0xfff5df, stroke: 0x5b331b, radius: 34, strokeWidth: 5 },
-    );
-    panel.addChild(dock);
+    const bannerTex = TextureCache.get('wf_prop_map_banner');
+    if (bannerTex && bannerTex.width > 4) {
+      const sp = new PIXI.Sprite(bannerTex);
+      sp.anchor.set(0.5);
+      sp.width = barW;
+      sp.height = barH;
+      panel.addChild(sp);
+    } else {
+      const dock = createStorybookNineSlice(
+        'footerDock',
+        barW,
+        barH - 28,
+        { left: 48, top: 28, right: 48, bottom: 28 },
+        { fill: 0xfff5df, stroke: 0x5b331b, radius: 30, strokeWidth: 5 },
+      );
+      panel.addChild(dock);
+    }
+
+    const ctaW = 196;
+    const leftPad = 48;
+    const maxInfoW = barW - leftPad - ctaW - 58;
 
     const title = new PIXI.Text(`${country.name} · ${country.potTitle}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
@@ -596,24 +611,22 @@ export class WorldFoodMapScene implements Scene {
     });
     title.anchor.set(0, 0.5);
     title.resolution = 2;
-    const maxInfoW = barW - 244;
     if (title.width > maxInfoW) title.scale.set(maxInfoW / title.width);
-    title.position.set(-barW / 2 + 28, -20);
+    title.position.set(-barW / 2 + leftPad, -19);
     panel.addChild(title);
 
     const sub = new PIXI.Text(`✦ ${country.mechanicName}：${country.mechanicDesc}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 15.5,
-      fill: 0x8b5830,
+      fill: 0x87542b,
       fontWeight: '800',
     });
     sub.anchor.set(0, 0.5);
     sub.resolution = 2;
     if (sub.width > maxInfoW) sub.scale.set(maxInfoW / sub.width);
-    sub.position.set(-barW / 2 + 28, 20);
+    sub.position.set(-barW / 2 + leftPad, 20);
     panel.addChild(sub);
 
-    const ctaW = 192;
     const cta = createStorybookCtaPill(
       unlocked || hasVisa ? `开锅 第${prog.nextStageNumber}关` : '领签证试吃',
       ctaW,
@@ -628,7 +641,7 @@ export class WorldFoodMapScene implements Scene {
         leftIcon: unlocked || hasVisa ? undefined : createStorybookVideoIcon(0.76),
       },
     );
-    cta.position.set(barW / 2 - ctaW / 2 - 22, 0);
+    cta.position.set(barW / 2 - ctaW / 2 - 42, 0);
     panel.addChild(cta);
 
     this.bottomBarRoot.addChild(panel);

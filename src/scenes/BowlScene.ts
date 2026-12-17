@@ -1883,10 +1883,21 @@ export class BowlScene implements Scene {
     if (this.activeWorldCtx) {
       const { country } = this.activeWorldCtx;
       const potTex = TextureCache.get(`wf_pot_${country.id}`);
-      const isSquare = country.containerShape === 'rounded_square' || country.containerShape === 'quad_grid';
-      const targetPotSize = isSquare
-        ? Math.min(Game.logicWidth * 0.945, this.bowlAvailHeight * 0.955)
-        : Math.min(Game.logicWidth * 1.01, this.bowlAvailHeight * 0.97);
+      // 按各锅具真实像素纵横有效占比放大至尽量铺满屏幕（双耳锅允许耳柄轻触屏边，令真实锅体霸气占满主舞台！）
+      const bodyFillH =
+        country.id === 'tokyo'
+          ? 0.958
+          : country.id === 'bangkok'
+            ? 0.825
+            : country.id === 'sichuan'
+              ? 0.799
+              : country.id === 'italy'
+                ? 0.792
+                : 0.781;
+      const targetPotSize =
+        country.id === 'tokyo'
+          ? Math.min(Game.logicWidth * 1.03, this.bowlAvailHeight * 0.985)
+          : Math.min(Game.logicWidth * 1.22, (this.bowlAvailHeight * 0.965) / bodyFillH);
       this.rimSprite.visible = false;
       if (potTex && potTex.width > 16) {
         this.soupSprite.texture = potTex;
@@ -3820,10 +3831,23 @@ export class BowlScene implements Scene {
         },
       );
       this.endTutorial();
+      const bodyFillH =
+        this.activeWorldCtx.country.id === 'tokyo'
+          ? 0.958
+          : this.activeWorldCtx.country.id === 'bangkok'
+            ? 0.825
+            : this.activeWorldCtx.country.id === 'sichuan'
+              ? 0.799
+              : this.activeWorldCtx.country.id === 'italy'
+                ? 0.792
+                : 0.781;
       const potOuterHalfH = this.soupSprite.visible && this.soupSprite.height > 16
-        ? this.soupSprite.height * 0.5
+        ? this.soupSprite.height * bodyFillH * 0.5
         : this.getSoupVisualHalfExtents().hy + 44;
-      const hintY = Math.round(this.bowlCenter.y - potOuterHalfH - 22);
+      const hintY = Math.max(
+        Math.round(this.orderProgressRoot.y + 34),
+        Math.round(this.bowlCenter.y - potOuterHalfH - 18),
+      );
       this.spawnNonBlockingGuideHint(
         `${this.activeWorldCtx.country.potTitle} · ${this.activeWorldCtx.country.mechanicName}`,
         hintY,
