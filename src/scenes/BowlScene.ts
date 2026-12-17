@@ -226,6 +226,10 @@ const BOWL_TOOL_SHEET_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_tool_buttons.png`;
 const BOWL_TOOL_PANELS_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_tool_panels.png`;
 const UI_PANEL_FREE_BTN_TEXTURE = `${BOWL_IMAGES_ROOT}/ui_panel_free_btn.png`;
 const BOWL_PLATES_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_plates.png`;
+const BOWL_ORDER_BUBBLE_TEXTURE_KEY = 'bowl_order_bubble';
+const BOWL_ORDER_BUBBLE_ASSET = `${BOWL_IMAGES_ROOT}/bowl_order_bubble.png`;
+const BOWL_ORDER_BUBBLE_HOT_TEXTURE_KEY = 'bowl_order_bubble_hot';
+const BOWL_ORDER_BUBBLE_HOT_ASSET = `${BOWL_IMAGES_ROOT}/bowl_order_bubble_hot.png`;
 const BOWL_TOOL_REWARD_ICONS_TEXTURE_KEY = 'bowl_tool_reward_icons';
 const BOWL_TOOL_REWARD_ICONS_ASSET = `${BOWL_IMAGES_ROOT}/tool_reward_icons.png`;
 const BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY = 'badge_share_reward_button';
@@ -261,9 +265,11 @@ const LEVEL_PASS_RATE_HINT_MS = 2800;
 const BUFFER_SLOTS_MAX = 7;
 const BUFFER_SLOTS_INITIAL = 5;
 const BUFFER_SLOT_HEIGHT_RATIO = 0.74;
-const ORDER_BUBBLE_W = 122;
-const ORDER_BUBBLE_H = 56;
-const ORDER_BUBBLE_ICON_SIDE = 38;
+const ORDER_BUBBLE_W = 154;
+const ORDER_BUBBLE_H = 72;
+/** 手绘气泡图含底部小尾巴的完整展示高度（320x178 等比映射：主体 72px + 尾巴 14px） */
+const ORDER_BUBBLE_ART_H = 86;
+const ORDER_BUBBLE_ICON_SIDE = 56;
 const ORDER_PLATE_ROW_OFFSET = 148;
 const ORDER_BUBBLE_EXTRA_Y = 36;
 const ORDER_PLATE_RADIUS = 80;
@@ -592,10 +598,15 @@ function toolButtonDisplayTarget(): number {
 
 interface OrderBubbleView {
   container: PIXI.Container;
+  /** 手绘水彩订单气泡柔和底影 */
+  bubbleShadow: PIXI.Sprite;
+  /** 手绘水彩订单气泡主体（常规奶油瓷 / 差1颗暖金高光态） */
+  bubbleSprite: PIXI.Sprite;
+  /** 未加载完成时的矢量兜底背景 */
   iconBg: PIXI.Graphics;
-  /** 气泡下方指向订单盘的小三角 */
+  /** 未加载完成时的矢量兜底小三角 */
   tailBg: PIXI.Graphics;
-  /** 订单水果缩略图（assets …/<id>_1.png） */
+  /** 订单水果/菜品高清缩略图 */
   iconSprite: PIXI.Sprite;
   /** 无下一单 / 未加载时用 */
   iconPlaceholder: PIXI.Text;
@@ -1339,8 +1350,8 @@ export class BowlScene implements Scene {
     const bubbleLeft = (i: number) => Math.round(pc[i]! - bubbleW / 2);
     const orderPlateY = panelTop + ORDER_PLATE_ROW_OFFSET;
 
-    /** 气泡主体 + 尾巴贴近订单盘，随盘子位置一起下移 */
-    const orderBubbleY = orderPlateY - ORDER_PLATE_RADIUS - ORDER_BUBBLE_H - 17 + ORDER_BUBBLE_EXTRA_Y;
+    /** 气泡主体 + 尾巴轻吻白瓷盘上沿，不压挡放大后的盘内已集食材，并与顶部关卡胶囊留出呼吸空隙 */
+    const orderBubbleY = orderPlateY - ORDER_PLATE_RADIUS - ORDER_BUBBLE_H - 20 + ORDER_BUBBLE_EXTRA_Y;
 
     const orderOne = this.createOrderBubble(bubbleLeft(0), orderBubbleY);
     const orderTwo = this.createOrderBubble(bubbleLeft(1), orderBubbleY);
@@ -1781,6 +1792,8 @@ export class BowlScene implements Scene {
     jobs.push(TextureCache.load('bowl_tool_panels', BOWL_TOOL_PANELS_TEXTURE));
     jobs.push(TextureCache.load('ui_panel_free_btn', UI_PANEL_FREE_BTN_TEXTURE));
     jobs.push(TextureCache.load('bowl_plates', BOWL_PLATES_TEXTURE));
+    jobs.push(TextureCache.load(BOWL_ORDER_BUBBLE_TEXTURE_KEY, BOWL_ORDER_BUBBLE_ASSET));
+    jobs.push(TextureCache.load(BOWL_ORDER_BUBBLE_HOT_TEXTURE_KEY, BOWL_ORDER_BUBBLE_HOT_ASSET));
     jobs.push(TextureCache.load(BOWL_TOOL_REWARD_ICONS_TEXTURE_KEY, BOWL_TOOL_REWARD_ICONS_ASSET));
     jobs.push(TextureCache.load(BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY, BADGE_SHARE_REWARD_BUTTON_ASSET));
     jobs.push(TextureCache.load(BOWL_BADGE_UNLOCK_TITLE_TEXTURE_KEY, BOWL_BADGE_UNLOCK_TITLE_ASSET));
@@ -5913,10 +5926,10 @@ export class BowlScene implements Scene {
       const eased = 1 - (1 - progress) * (1 - progress);
       fruit.x = fromX + (targetX - fromX) * eased;
       fruit.y = fromY + (targetY - fromY) * eased - Math.sin(progress * Math.PI) * 58;
-      // 参考标杆动效：拎出水面先向镜头明显放大（1.25x），再轻盈收束落盘并摆正
+      // 参考标杆动效：拎出水面先向镜头明显放大（1.25x），再轻盈收束落盘并摆正（适配放大后的 58px 盘内成品图）
       const liftScale = progress < 0.36
         ? startScale * (1 + Math.sin((progress / 0.36) * Math.PI * 0.5) * 0.25)
-        : startScale * 1.25 + (0.68 - startScale * 1.25) * ((progress - 0.36) / 0.64);
+        : startScale * 1.25 + (0.78 - startScale * 1.25) * ((progress - 0.36) / 0.64);
       fruit.scale.set(liftScale);
       fruit.rotation = startRot * (1 - eased);
       fruit.syncUprightAttachments();
@@ -6072,13 +6085,14 @@ export class BowlScene implements Scene {
   }
 
   /**
-   * `plateIndex` 对应四枚圆盘圆心；`slotIndex` 为盘上三角槽位。
+   * `plateIndex` 对应四枚圆盘圆心；`slotIndex` 为盘上三角槽位（整体下移 8px、半径扩至 30px，
+   * 让 58px 饱满食材错落稳放于白瓷盘心且不与上方气泡小尾巴打架）。
    */
   private getPlateSlotWorld(plateIndex: PlateIdx, slotIndex: number): PIXI.Point {
     const raw = this.orderPlateCenterX[plateIndex];
     const cx = raw > 0 ? raw : Game.logicWidth * (plateIndex === 0 ? 0.22 : plateIndex === 1 ? 0.5 : 0.78);
-    const cy = this.orderPlateRowY;
-    const R = 26;
+    const cy = this.orderPlateRowY + 8;
+    const R = 30;
     const n = Math.max(1, Math.min(this.orderSize, 8));
     const idx = Math.min(Math.max(0, slotIndex), n - 1);
     const step = (Math.PI * 2) / n;
@@ -6087,7 +6101,7 @@ export class BowlScene implements Scene {
     return new PIXI.Point(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
   }
 
-  /** 解锁盘上已收集的订单水果 */
+  /** 解锁盘上已收集的订单水果/菜品（58px 大图饱满呈盘，一眼清晰） */
   private refreshOrderPlateIcons(): void {
     this.plateIconLayer.removeChildren();
     for (const pv of this.plateVisualHolders) {
@@ -6096,7 +6110,7 @@ export class BowlScene implements Scene {
     if (this.orderPlateRowY <= 0) {
       return;
     }
-    const side = 40;
+    const side = 58;
     for (let plateIdx = 0; plateIdx < this.parallelPlateCount; plateIdx += 1) {
       const o = this.parallelOrders[plateIdx as PlateIdx];
       if (!o) {
@@ -6206,32 +6220,53 @@ export class BowlScene implements Scene {
     count: string,
     almostDone = false,
   ): void {
-    const fill = almostDone ? 0xfff8dc : this.currentTheme.orderBubble;
-    const stroke = almostDone ? 0xf09218 : this.currentTheme.orderBubbleStroke;
+    const normalTex = TextureCache.get(BOWL_ORDER_BUBBLE_TEXTURE_KEY);
+    const hotTex = TextureCache.get(BOWL_ORDER_BUBBLE_HOT_TEXTURE_KEY);
+    const artTex = almostDone ? (hotTex ?? normalTex) : normalTex;
 
-    view.iconBg.clear();
-    // 柔和气泡底影 + 高光奶油层，只差 1 颗时金边提醒
-    view.iconBg.beginFill(0x3a2414, 0.16);
-    view.iconBg.drawRoundedRect(2, 4, ORDER_BUBBLE_W, ORDER_BUBBLE_H, 18);
-    view.iconBg.endFill();
-    view.iconBg.beginFill(fill);
-    view.iconBg.lineStyle(almostDone ? 4.5 : 4, stroke, 1);
-    view.iconBg.drawRoundedRect(0, 0, ORDER_BUBBLE_W, ORDER_BUBBLE_H, 18);
-    view.iconBg.endFill();
-    view.iconBg.lineStyle(0);
-    view.iconBg.beginFill(0xffffff, 0.58);
-    view.iconBg.drawRoundedRect(8, 5, ORDER_BUBBLE_W - 16, 15, 8);
-    view.iconBg.endFill();
-    view.iconBg.removeChildren();
+    if (artTex && artTex !== PIXI.Texture.EMPTY && artTex.width > 16) {
+      view.iconBg.visible = false;
+      view.tailBg.visible = false;
+      view.bubbleShadow.texture = artTex;
+      view.bubbleShadow.width = ORDER_BUBBLE_W;
+      view.bubbleShadow.height = ORDER_BUBBLE_ART_H;
+      view.bubbleShadow.position.set(2, 5);
+      view.bubbleShadow.tint = 0x452b16;
+      view.bubbleShadow.alpha = 0.16;
+      view.bubbleShadow.visible = true;
 
-    view.tailBg.clear();
-    view.tailBg.beginFill(fill);
-    view.tailBg.lineStyle(almostDone ? 4.5 : 4, stroke, 1);
-    view.tailBg.moveTo(42, ORDER_BUBBLE_H);
-    view.tailBg.lineTo(58, ORDER_BUBBLE_H + 13);
-    view.tailBg.lineTo(70, ORDER_BUBBLE_H);
-    view.tailBg.closePath();
-    view.tailBg.endFill();
+      view.bubbleSprite.texture = artTex;
+      view.bubbleSprite.width = ORDER_BUBBLE_W;
+      view.bubbleSprite.height = ORDER_BUBBLE_ART_H;
+      view.bubbleSprite.position.set(0, 0);
+      view.bubbleSprite.tint = 0xffffff;
+      view.bubbleSprite.visible = true;
+    } else {
+      view.bubbleShadow.visible = false;
+      view.bubbleSprite.visible = false;
+      view.iconBg.visible = true;
+      view.tailBg.visible = true;
+      const fill = almostDone ? 0xfff8dc : 0xfffaf0;
+      const stroke = almostDone ? 0x9b4d18 : 0x4b3222;
+      view.iconBg.clear();
+      view.iconBg.beginFill(0x3a2414, 0.14);
+      view.iconBg.drawRoundedRect(2, 4, ORDER_BUBBLE_W, ORDER_BUBBLE_H, 24);
+      view.iconBg.endFill();
+      view.iconBg.beginFill(fill);
+      view.iconBg.lineStyle(3.2, stroke, 1);
+      view.iconBg.drawRoundedRect(0, 0, ORDER_BUBBLE_W, ORDER_BUBBLE_H, 24);
+      view.iconBg.endFill();
+      view.iconBg.removeChildren();
+
+      view.tailBg.clear();
+      view.tailBg.beginFill(fill);
+      view.tailBg.lineStyle(3.2, stroke, 1);
+      view.tailBg.moveTo(ORDER_BUBBLE_W * 0.44, ORDER_BUBBLE_H);
+      view.tailBg.lineTo(ORDER_BUBBLE_W * 0.5, ORDER_BUBBLE_H + 12);
+      view.tailBg.lineTo(ORDER_BUBBLE_W * 0.56, ORDER_BUBBLE_H);
+      view.tailBg.closePath();
+      view.tailBg.endFill();
+    }
 
     if (fruitId) {
       const tex = TextureCache.get(fruitId);
@@ -6262,16 +6297,24 @@ export class BowlScene implements Scene {
       view.iconPlaceholder.text = '—';
     }
 
-    view.countText.style.fill = almostDone ? 0xd4550c : 0x4b2e20;
-    view.countText.style.fontWeight = almostDone ? '900' : '800';
-    view.countText.style.fontSize = count.includes('/') ? 24 : 28;
-    view.countText.position.set(count.includes('/') ? 60 : 66, count.includes('/') ? 16 : 14);
+    view.countText.style.fill = almostDone ? 0xd04b0a : 0x452819;
+    view.countText.style.fontWeight = '900';
+    view.countText.style.fontSize = count.includes('/') ? 26 : 30;
+    view.countText.position.set(109, ORDER_BUBBLE_H * 0.5 + 1);
     view.countText.text = count;
   }
 
   private createOrderBubble(x: number, y: number): OrderBubbleView {
     const container = new PIXI.Container();
     container.position.set(x, y);
+
+    const bubbleShadow = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    bubbleShadow.visible = false;
+    container.addChild(bubbleShadow);
+
+    const bubbleSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+    bubbleSprite.visible = false;
+    container.addChild(bubbleSprite);
 
     const bubble = new PIXI.Graphics();
     container.addChild(bubble);
@@ -6281,29 +6324,35 @@ export class BowlScene implements Scene {
 
     const iconSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
     iconSprite.anchor.set(0.5);
-    iconSprite.position.set(34, ORDER_BUBBLE_H / 2);
+    iconSprite.position.set(47, ORDER_BUBBLE_H * 0.5);
     container.addChild(iconSprite);
 
     const iconPlaceholder = new PIXI.Text('?', {
-      fontSize: 18,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
       fill: 0x5a3d2b,
       fontWeight: '700',
     });
     iconPlaceholder.anchor.set(0.5);
-    iconPlaceholder.position.set(34, ORDER_BUBBLE_H / 2);
+    iconPlaceholder.position.set(47, ORDER_BUBBLE_H * 0.5);
     iconPlaceholder.visible = false;
     container.addChild(iconPlaceholder);
 
     const countText = new PIXI.Text('', {
-      fontSize: 28,
-      fill: 0x4b2e20,
-      fontWeight: '700',
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 30,
+      fill: 0x452819,
+      fontWeight: '900',
     });
-    countText.position.set(66, 14);
+    countText.anchor.set(0.5);
+    countText.position.set(109, ORDER_BUBBLE_H * 0.5 + 1);
+    countText.resolution = 2;
     container.addChild(countText);
 
     return {
       container,
+      bubbleShadow,
+      bubbleSprite,
       iconBg: bubble,
       tailBg: tail,
       iconSprite,
