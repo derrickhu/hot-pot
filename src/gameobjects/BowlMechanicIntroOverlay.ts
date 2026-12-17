@@ -13,9 +13,7 @@ import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybo
 import { TextureCache } from '@/utils/TextureCache';
 
 export const BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY = 'bowl_common_modal_panel';
-export const BOWL_COMMON_MODAL_BUTTON_TEXTURE_KEY = 'bowl_common_modal_button';
 export const BOWL_COMMON_MODAL_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_common_modal_panel.png`;
-export const BOWL_COMMON_MODAL_BUTTON_ASSET = `${BOWL_IMAGES_ROOT}/bowl_common_modal_button.png`;
 
 export interface BowlMechanicIntroContent {
   /** 顶部标题，例如「新机制：冰块」「新机制：冻果」 */

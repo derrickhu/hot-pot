@@ -179,21 +179,9 @@ import {
   BowlReviveOverlay,
 } from '@/gameobjects/BowlReviveOverlay';
 import {
-  BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_ASSET,
-  BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_TEXTURE_KEY,
-  BOWL_LEVEL_CLEAR_HOME_BUTTON_ASSET,
-  BOWL_LEVEL_CLEAR_HOME_BUTTON_TEXTURE_KEY,
-  BOWL_NEXT_LEVEL_BUTTON_ASSET,
-  BOWL_NEXT_LEVEL_BUTTON_TEXTURE_KEY,
-  BOWL_UNLOCK_PANEL_ASSET,
-  BOWL_UNLOCK_PANEL_TEXTURE_KEY,
   BowlLevelClearOverlay,
-  LEVEL_CLEAR_ACTION_ICONS_ASSET,
-  LEVEL_CLEAR_ACTION_ICONS_TEXTURE_KEY,
 } from '@/gameobjects/BowlLevelClearOverlay';
 import {
-  BOWL_PAUSE_PANEL_ASSET,
-  BOWL_PAUSE_PANEL_TEXTURE_KEY,
   SettingsPauseOverlay,
 } from '@/gameobjects/SettingsPauseOverlay';
 import {
@@ -202,8 +190,6 @@ import {
   BowlTutorialOverlay,
 } from '@/gameobjects/BowlTutorialOverlay';
 import {
-  BOWL_COMMON_MODAL_BUTTON_ASSET,
-  BOWL_COMMON_MODAL_BUTTON_TEXTURE_KEY,
   BOWL_COMMON_MODAL_PANEL_ASSET,
   BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY,
   BowlMechanicIntroOverlay,
@@ -230,14 +216,6 @@ const BOWL_ORDER_BUBBLE_TEXTURE_KEY = 'bowl_order_bubble';
 const BOWL_ORDER_BUBBLE_ASSET = `${BOWL_IMAGES_ROOT}/bowl_order_bubble.png`;
 const BOWL_ORDER_BUBBLE_HOT_TEXTURE_KEY = 'bowl_order_bubble_hot';
 const BOWL_ORDER_BUBBLE_HOT_ASSET = `${BOWL_IMAGES_ROOT}/bowl_order_bubble_hot.png`;
-const BOWL_TOOL_REWARD_ICONS_TEXTURE_KEY = 'bowl_tool_reward_icons';
-const BOWL_TOOL_REWARD_ICONS_ASSET = `${BOWL_IMAGES_ROOT}/tool_reward_icons.png`;
-const BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY = 'badge_share_reward_button';
-const BADGE_SHARE_REWARD_BUTTON_ASSET = `${BOWL_IMAGES_ROOT}/badge_share_reward_button.png`;
-const BOWL_BADGE_UNLOCK_TITLE_TEXTURE_KEY = 'bowl_badge_unlock_title';
-const BOWL_BADGE_UNLOCK_TITLE_ASSET = `${BOWL_IMAGES_ROOT}/bowl_badge_unlock_title.png`;
-const BOWL_ALL_CLEAR_RIBBON_TITLE_TEXTURE_KEY = 'bowl_all_clear_ribbon_title';
-const BOWL_ALL_CLEAR_RIBBON_TITLE_ASSET = `${BOWL_IMAGES_ROOT}/bowl_all_clear_ribbon_title.png`;
 const ICE_CUBE_ID: FruitId = 'ice_cube';
 const NON_ORDER_FRUIT_IDS = new Set<FruitId>([ICE_CUBE_ID]);
 
@@ -1794,19 +1772,8 @@ export class BowlScene implements Scene {
     jobs.push(TextureCache.load('bowl_plates', BOWL_PLATES_TEXTURE));
     jobs.push(TextureCache.load(BOWL_ORDER_BUBBLE_TEXTURE_KEY, BOWL_ORDER_BUBBLE_ASSET));
     jobs.push(TextureCache.load(BOWL_ORDER_BUBBLE_HOT_TEXTURE_KEY, BOWL_ORDER_BUBBLE_HOT_ASSET));
-    jobs.push(TextureCache.load(BOWL_TOOL_REWARD_ICONS_TEXTURE_KEY, BOWL_TOOL_REWARD_ICONS_ASSET));
-    jobs.push(TextureCache.load(BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY, BADGE_SHARE_REWARD_BUTTON_ASSET));
-    jobs.push(TextureCache.load(BOWL_BADGE_UNLOCK_TITLE_TEXTURE_KEY, BOWL_BADGE_UNLOCK_TITLE_ASSET));
-    jobs.push(TextureCache.load(BOWL_ALL_CLEAR_RIBBON_TITLE_TEXTURE_KEY, BOWL_ALL_CLEAR_RIBBON_TITLE_ASSET));
-    jobs.push(TextureCache.load(LEVEL_CLEAR_ACTION_ICONS_TEXTURE_KEY, LEVEL_CLEAR_ACTION_ICONS_ASSET));
-    jobs.push(TextureCache.load(BOWL_UNLOCK_PANEL_TEXTURE_KEY, BOWL_UNLOCK_PANEL_ASSET));
-    jobs.push(TextureCache.load(BOWL_NEXT_LEVEL_BUTTON_TEXTURE_KEY, BOWL_NEXT_LEVEL_BUTTON_ASSET));
-    jobs.push(TextureCache.load(BOWL_LEVEL_CLEAR_HOME_BUTTON_TEXTURE_KEY, BOWL_LEVEL_CLEAR_HOME_BUTTON_ASSET));
-    jobs.push(TextureCache.load(BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_TEXTURE_KEY, BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_ASSET));
-    jobs.push(TextureCache.load(BOWL_PAUSE_PANEL_TEXTURE_KEY, BOWL_PAUSE_PANEL_ASSET));
     jobs.push(TextureCache.load(BOWL_TUTORIAL_HAND_TEXTURE_KEY, BOWL_TUTORIAL_HAND_ASSET));
     jobs.push(TextureCache.load(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY, BOWL_COMMON_MODAL_PANEL_ASSET));
-    jobs.push(TextureCache.load(BOWL_COMMON_MODAL_BUTTON_TEXTURE_KEY, BOWL_COMMON_MODAL_BUTTON_ASSET));
     jobs.push(TextureCache.load(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY, BOWL_FAIL_REVIVE_PANEL_ASSET));
     jobs.push(TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH));
     jobs.push(loadSettingsButtonTexture());
@@ -1823,21 +1790,11 @@ export class BowlScene implements Scene {
     this.applyBowlArtTextures();
     this.mountToolButtons();
     this.mountBoardPlateArt();
-    this.badgeUnlockOverlay.setTitleTexture(TextureCache.get(BOWL_BADGE_UNLOCK_TITLE_TEXTURE_KEY));
     this.tutorialOverlay.setHandTexture(TextureCache.get(BOWL_TUTORIAL_HAND_TEXTURE_KEY));
-    this.levelClearOverlay.setSkinTextures(
-      TextureCache.get(BOWL_UNLOCK_PANEL_TEXTURE_KEY),
-      TextureCache.get(BOWL_NEXT_LEVEL_BUTTON_TEXTURE_KEY),
-      TextureCache.get(BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_TEXTURE_KEY),
-      TextureCache.get(BOWL_LEVEL_CLEAR_HOME_BUTTON_TEXTURE_KEY),
-      TextureCache.get(BOWL_ALL_CLEAR_RIBBON_TITLE_TEXTURE_KEY),
-      TextureCache.get(BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY),
-    );
-    this.settingsOverlay.setPanelTexture(TextureCache.get(BOWL_PAUSE_PANEL_TEXTURE_KEY));
+    this.settingsOverlay.refreshStorybookArt();
     this.reviveOverlay.setPanelTexture(TextureCache.get(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY));
     this.mechanicIntroOverlay.setSkinTextures(
       TextureCache.get(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY),
-      TextureCache.get(BOWL_COMMON_MODAL_BUTTON_TEXTURE_KEY),
     );
   }
 
@@ -5616,7 +5573,6 @@ export class BowlScene implements Scene {
       shareReward: {
         rewardLabel: '万能道具券',
         iconTexture: this.getUniversalTicketIconTexture(),
-        buttonTexture: TextureCache.get(BADGE_SHARE_REWARD_BUTTON_TEXTURE_KEY),
         canClaim: canClaimDailyShareTicketReward(),
         ownedCount: getUniversalToolTicketCount(),
         onShare: async () => {

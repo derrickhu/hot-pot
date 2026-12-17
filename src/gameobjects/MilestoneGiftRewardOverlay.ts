@@ -6,7 +6,6 @@ import { createCoinIcon } from '@/gameobjects/CoinBar';
 import {
   createRewardIconNode,
   getRewardItemShortLabel,
-  GACHA_RESULT_TITLE_RIBBON_KEY,
   preloadGachaRewardIconTextures,
 } from '@/utils/gachaRewardIcons';
 import {
@@ -14,7 +13,6 @@ import {
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
-import { TextureCache } from '@/utils/TextureCache';
 
 export interface MilestoneGiftRewardOverlayOptions {
   onClose?: () => void;
@@ -268,7 +266,7 @@ export class MilestoneGiftRewardOverlay {
 
   private createTitleRibbon(): PIXI.Container {
     const root = new PIXI.Container();
-    const tex = TextureCache.get(GACHA_RESULT_TITLE_RIBBON_KEY) ?? getStorybookModalV2Tex('ribbonV3');
+    const tex = getStorybookModalV2Tex('ribbonV3');
     if (tex && tex !== PIXI.Texture.EMPTY) {
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);

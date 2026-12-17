@@ -9,7 +9,6 @@ import {
 } from '@/config/cosmetics';
 import { FRUIT_MAP, type FruitId } from '@/config/fruits';
 import type { BowlSkinUnlock } from '@/config/bowlSkins';
-import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
 import { createCoinIcon } from '@/gameobjects/CoinBar';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
@@ -70,40 +69,6 @@ export interface BowlLevelClearOverlayOptions {
   onHome: () => void;
   onNextLevel: () => void;
   onShare: () => void;
-}
-
-// 兼容既有 BowlScene 预加载与导出契约（不再依赖旧版滴蜜黄框做主视觉）
-export const LEVEL_CLEAR_ACTION_ICONS_TEXTURE_KEY = 'level_clear_action_icons';
-export const LEVEL_CLEAR_ACTION_ICONS_ASSET = `${BOWL_IMAGES_ROOT}/level_clear_home_share_icons.png`;
-export const BOWL_UNLOCK_PANEL_TEXTURE_KEY = 'bowl_unlock_panel';
-export const BOWL_UNLOCK_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_unlock_panel.png`;
-export const BOWL_NEXT_LEVEL_BUTTON_TEXTURE_KEY = 'bowl_next_level_button';
-export const BOWL_NEXT_LEVEL_BUTTON_ASSET = `${BOWL_IMAGES_ROOT}/bowl_next_level_button.png`;
-export const BOWL_LEVEL_CLEAR_HOME_BUTTON_TEXTURE_KEY = 'bowl_level_clear_home_button';
-export const BOWL_LEVEL_CLEAR_HOME_BUTTON_ASSET = `${BOWL_IMAGES_ROOT}/bowl_level_clear_home_button.png`;
-export const BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_TEXTURE_KEY = 'bowl_level_clear_side_action_button';
-export const BOWL_LEVEL_CLEAR_SIDE_ACTION_BUTTON_ASSET = `${BOWL_IMAGES_ROOT}/bowl_level_clear_side_action_button.png`;
-
-export function mountLevelClearActionIconSprite(
-  target: PIXI.Container,
-  index: 0 | 1,
-  targetSize: number,
-): boolean {
-  const sheet = TextureCache.get(LEVEL_CLEAR_ACTION_ICONS_TEXTURE_KEY);
-  if (!sheet) {
-    return false;
-  }
-  target.removeChildren();
-  const cellW = Math.floor(sheet.width / 2);
-  const tex = new PIXI.Texture(sheet.baseTexture, new PIXI.Rectangle(cellW * index, 0, cellW, sheet.height));
-  const sp = new PIXI.Sprite(tex);
-  sp.anchor.set(0.5);
-  const sc = targetSize / Math.max(tex.width, tex.height);
-  sp.scale.set(sc);
-  target.addChild(sp);
-  const hitSide = targetSize + 8;
-  target.hitArea = new PIXI.Rectangle(-hitSide / 2, -hitSide / 2, hitSide, hitSide);
-  return true;
 }
 
 interface ConfettiPiece {

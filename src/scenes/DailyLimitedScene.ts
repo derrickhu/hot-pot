@@ -188,8 +188,6 @@ const DAILY_TOOL_BUTTONS_TEXTURE_KEY = 'daily_limited_tool_buttons_v3';
 const DAILY_TOOL_BUTTONS_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_tool_buttons_v3.png';
 const DAILY_TOOL_PANELS_TEXTURE_KEY = 'daily_limited_tool_panels_sheet';
 const DAILY_TOOL_PANELS_PATH = 'subpackages/daily_limited/assets/images/daily_limited/tool_panels_sheet_v1.png';
-const DAILY_CLEAR_BANNER_TEXTURE_KEY = 'daily_limited_clear_banner';
-const DAILY_CLEAR_BANNER_PATH = 'subpackages/daily_limited/assets/images/daily_limited/daily_limited_clear_banner_v1.png';
 const DAILY_TOOL_KINDS: readonly DailyToolKind[] = ['shuffle', 'undo', 'lift'];
 const DAILY_TARGET_ENCOURAGEMENTS = [
   '清爽+1',
@@ -649,7 +647,6 @@ export class DailyLimitedScene implements Scene {
       this.loadSceneTexture(DAILY_TOOL_BUTTONS_TEXTURE_KEY, DAILY_TOOL_BUTTONS_PATH),
       this.loadSceneTexture(DAILY_TOOL_PANELS_TEXTURE_KEY, DAILY_TOOL_PANELS_PATH),
       this.loadSceneTexture(this.level.recipeCard.textureKey, this.level.recipeCard.path),
-      this.loadSceneTexture(DAILY_CLEAR_BANNER_TEXTURE_KEY, DAILY_CLEAR_BANNER_PATH),
       TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
       TextureCache.load(BOWL_TUTORIAL_HAND_TEXTURE_KEY, BOWL_TUTORIAL_HAND_ASSET),
       ...getDailyLimitedPlayableFruitIds(this.level).map((fruitId) => (

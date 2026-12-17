@@ -71,11 +71,7 @@ import { settleMilkTeaShopRound, type MilkTeaShopRoundRewardResult } from '@/gam
 import { addCoins, getCoinBalance, spendCoins } from '@/game/Wallet';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH, createCoinIcon } from '@/gameobjects/CoinBar';
 import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
-import {
-  BOWL_PAUSE_PANEL_ASSET,
-  BOWL_PAUSE_PANEL_TEXTURE_KEY,
-  SettingsPauseOverlay,
-} from '@/gameobjects/SettingsPauseOverlay';
+import { SettingsPauseOverlay } from '@/gameobjects/SettingsPauseOverlay';
 import {
   BOWL_TUTORIAL_HAND_ASSET,
   BOWL_TUTORIAL_HAND_TEXTURE_KEY,
@@ -461,7 +457,6 @@ export class MilkTeaTrayDemoScene implements Scene {
         ...MILK_TEA_DEMO_PRELOAD_PATHS,
         { key: COIN_ICON_TEXTURE_KEY, path: COIN_ICON_TEXTURE_PATH },
         { key: MILK_TEA_BACK_BUTTON_TEXTURE_KEY, path: MILK_TEA_BACK_BUTTON_PATH },
-        { key: BOWL_PAUSE_PANEL_TEXTURE_KEY, path: BOWL_PAUSE_PANEL_ASSET },
         { key: BOWL_TUTORIAL_HAND_TEXTURE_KEY, path: BOWL_TUTORIAL_HAND_ASSET },
       ].map(({ key, path }) => TextureCache.load(key, path)),
     );
@@ -474,7 +469,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     }
     this.coinBar.refreshIcon();
     this.coinBar.refresh();
-    this.pauseOverlay.setPanelTexture(TextureCache.get(BOWL_PAUSE_PANEL_TEXTURE_KEY));
+    this.pauseOverlay.refreshStorybookArt();
     this.applyPageBackground();
   }
 

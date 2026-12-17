@@ -4,16 +4,6 @@ import type { LegacyOrUniversalToolRewardItem } from '@/config/economy';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import { TextureCache } from '@/utils/TextureCache';
 
-const GACHA_IMAGE_DIR = 'subpackages/gacha_assets/assets/images/gacha';
-export const GACHA_BOWL_TOOL_REWARD_ICONS_KEY = 'gacha_pool_bowl_tool_icons';
-export const GACHA_BOWL_TOOL_REWARD_ICONS_PATH = `${GACHA_IMAGE_DIR}/pool_bowl_tool_icons.png`;
-export const GACHA_FRUIT_SLICE_TOOL_ICONS_KEY = 'gacha_pool_fruit_tool_icons';
-export const GACHA_FRUIT_SLICE_TOOL_ICONS_PATH = `${GACHA_IMAGE_DIR}/pool_fruit_tool_icons.png`;
-export const GACHA_BUNDLE_REWARD_ICONS_KEY = 'gacha_pool_bundle_icons';
-export const GACHA_BUNDLE_REWARD_ICONS_PATH = `${GACHA_IMAGE_DIR}/pool_bundle_icons.png`;
-export const GACHA_RESULT_TITLE_RIBBON_KEY = 'gacha_result_title_ribbon';
-export const GACHA_RESULT_TITLE_RIBBON_PATH = `${GACHA_IMAGE_DIR}/gacha_result_title_ribbon.png`;
-
 /** 全新夏日绘本风通用资产图标（万能道具券 / 星光果徽 / 超级礼盒 / 3 阶彩蛋） */
 export const GACHA_UNIVERSAL_TICKET_ICON_KEY = 'gacha_v2_universal_ticket';
 export const GACHA_UNIVERSAL_TICKET_ICON_PATH = `${GACHA_V2_IMAGES_ROOT}/universal_ticket_v2.png`;
@@ -34,46 +24,14 @@ export async function preloadGachaRewardIconTextures(): Promise<void> {
     TextureCache.load(GACHA_UNIVERSAL_TICKET_ICON_KEY, GACHA_UNIVERSAL_TICKET_ICON_PATH),
     TextureCache.load(GACHA_STAR_TOKEN_ICON_KEY, GACHA_STAR_TOKEN_ICON_PATH),
     TextureCache.load(GACHA_SUPER_BUNDLE_ICON_KEY, GACHA_SUPER_BUNDLE_ICON_PATH),
-    TextureCache.load(GACHA_BOWL_TOOL_REWARD_ICONS_KEY, GACHA_BOWL_TOOL_REWARD_ICONS_PATH),
-    TextureCache.load(GACHA_FRUIT_SLICE_TOOL_ICONS_KEY, GACHA_FRUIT_SLICE_TOOL_ICONS_PATH),
-    TextureCache.load(GACHA_BUNDLE_REWARD_ICONS_KEY, GACHA_BUNDLE_REWARD_ICONS_PATH),
-    TextureCache.load(GACHA_RESULT_TITLE_RIBBON_KEY, GACHA_RESULT_TITLE_RIBBON_PATH),
   ]);
 }
 
-export function getBowlToolIconTexture(kind: 'addDish' | 'remove' | 'shuffle'): PIXI.Texture | null {
-  const sheet = TextureCache.get(GACHA_BOWL_TOOL_REWARD_ICONS_KEY);
-  if (!sheet || sheet.width <= 4) return null;
-  const idx = kind === 'addDish' ? 0 : kind === 'remove' ? 1 : 2;
-  const cellW = Math.floor(sheet.width / 3);
-  const x = cellW * idx;
-  const w = idx === 2 ? sheet.width - cellW * 2 : cellW;
-  return new PIXI.Texture(sheet.baseTexture, new PIXI.Rectangle(x, 0, w, sheet.height));
-}
-
-export function getFruitSliceToolIconTexture(kind: 'eliminate' | 'shuffle'): PIXI.Texture | null {
-  const sheet = TextureCache.get(GACHA_FRUIT_SLICE_TOOL_ICONS_KEY);
-  if (!sheet || sheet.width <= 4) return null;
-  const half = Math.floor(sheet.width / 2);
-  const rect = kind === 'eliminate'
-    ? new PIXI.Rectangle(0, 0, half, sheet.height)
-    : new PIXI.Rectangle(half, 0, sheet.width - half, sheet.height);
-  return new PIXI.Texture(sheet.baseTexture, rect);
-}
-
 export function getBundleRewardIconTexture(
-  rewards: LegacyOrUniversalToolRewardItem[],
+  _rewards?: LegacyOrUniversalToolRewardItem[],
 ): PIXI.Texture | null {
   const superTex = TextureCache.get(GACHA_SUPER_BUNDLE_ICON_KEY);
-  if (superTex && superTex.width > 4) return superTex;
-  const sheet = TextureCache.get(GACHA_BUNDLE_REWARD_ICONS_KEY);
-  if (!sheet || sheet.width <= 4) return null;
-  const isFruitBundle = rewards.some((item) => item.kind === 'fruitSliceTool');
-  const half = Math.floor(sheet.width / 2);
-  const rect = isFruitBundle
-    ? new PIXI.Rectangle(half, 0, sheet.width - half, sheet.height)
-    : new PIXI.Rectangle(0, 0, half, sheet.height);
-  return new PIXI.Texture(sheet.baseTexture, rect);
+  return superTex && superTex.width > 4 ? superTex : null;
 }
 
 export function getRewardItemShortLabel(
@@ -99,14 +57,10 @@ export function createRewardIconNode(
 ): PIXI.Container {
   const root = new PIXI.Container();
   let tex: PIXI.Texture | null = null;
-  if (item.kind === 'universalTicket') {
+  if (item.kind === 'universalTicket' || item.kind === 'bowlTool' || item.kind === 'fruitSliceTool') {
     tex = TextureCache.get(GACHA_UNIVERSAL_TICKET_ICON_KEY) ?? null;
   } else if (item.kind === 'starTokens') {
     tex = TextureCache.get(GACHA_STAR_TOKEN_ICON_KEY) ?? null;
-  } else if (item.kind === 'bowlTool') {
-    tex = getBowlToolIconTexture(item.tool);
-  } else if (item.kind === 'fruitSliceTool') {
-    tex = getFruitSliceToolIconTexture(item.tool);
   }
   if (item.kind === 'coins' && coinIconBuilder) {
     const coin = coinIconBuilder();

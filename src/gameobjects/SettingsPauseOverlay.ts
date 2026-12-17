@@ -3,7 +3,6 @@ import { FiveTapTrigger, defaultWxPrivacyGate } from '@gp/publish-sdk';
 import { AudioManager } from '@/core/AudioManager';
 import { Haptics } from '@/core/Haptics';
 import { PublishHub } from '@/core/PublishHub';
-import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import {
   attachStorybookPressScale,
   createStorybookCloseButton,
@@ -21,9 +20,6 @@ import {
   ensureResultMascotAndBoardsReady,
 } from '@/utils/storybookResultKits';
 import { shareGame } from '@/utils/wechatShare';
-
-export const BOWL_PAUSE_PANEL_TEXTURE_KEY = 'bowl_pause_panel_three_buttons';
-export const BOWL_PAUSE_PANEL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_pause_panel_three_buttons.png`;
 
 export interface SettingsPauseCallbacks {
   onReplay: () => void;
@@ -58,7 +54,6 @@ export class SettingsPauseOverlay extends PIXI.Container {
   private readonly musicOn = { value: AudioManager.isMusicEnabled() };
   private readonly soundOn = { value: AudioManager.isSoundEnabled() };
   private readonly vibrateOn = { value: Haptics.isEnabled() };
-  private readonly pausePanelSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly homeContentRoot = new PIXI.Container();
   private readonly fiveTap = new FiveTapTrigger(5, 3000);
   private readonly isHomeMode: boolean;
