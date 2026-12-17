@@ -892,24 +892,38 @@ export class HomeScene implements Scene {
     this.applyWorldFoodEntryArt();
     this.layoutCrossPromoEntry();
 
-    // 5. 底部 5 格手绘导航底栏（先定底锚，再由底向上精密排布主 CTA 与 3 副玩法卡！）
-    const footerH = isCompact ? 132 : 142;
-    const bottomSafe = isCompact ? 24 : 44;
-    const footerY = Math.round(H - bottomSafe - footerH / 2);
-    const footerBarW = Math.min(672, W - 40);
+    // 5. 全宽融景深咖吧台底栏（去除笨重白长条描边框，与顶部极简半透明深色遮罩遥相呼应！）
+    const footerH = isCompact ? 124 : 134;
+    const bottomSafe = isCompact ? 14 : 30;
+    const shelfTopY = Math.round(H - bottomSafe - footerH);
+    const footerY = Math.round(shelfTopY + footerH * 0.5 + 2);
+    const footerBarW = Math.min(696, W - 20);
     const footerCellGap = footerBarW / 5;
     const footerLeft = W / 2 - footerBarW / 2;
 
     destroyContainerChildren(this.footerNavBg);
-    const dock = createStorybookNineSlice(
-      'footerDock',
-      footerBarW,
-      footerH,
-      { left: 48, top: 28, right: 48, bottom: 28 },
-      { fill: 0xfff5df, stroke: 0x5b331b, radius: 38, strokeWidth: 5 },
-    );
-    dock.position.set(W / 2, footerY);
-    this.footerNavBg.addChild(dock);
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
+    const shelf = new PIXI.Graphics();
+    // 顶部柔和木缝投射影
+    shelf.beginFill(0x160a03, 0.24);
+    shelf.drawRect(-bleedX, shelfTopY - 8, W + bleedX * 2, 8);
+    shelf.endFill();
+    // 全宽贴底半透明深咖暖木吧台带（无缝融入下方胡桃木吧台，零悬浮硬框！）
+    shelf.beginFill(0x211006, 0.54);
+    shelf.drawRect(-bleedX, shelfTopY, W + bleedX * 2, H - shelfTopY + 12);
+    shelf.endFill();
+    // 顶部细腻暖蜂蜜金高光嵌线（手工家具层次感）
+    shelf.lineStyle(2, 0xf2c67e, 0.46);
+    shelf.moveTo(-bleedX, shelfTopY + 1);
+    shelf.lineTo(W + bleedX, shelfTopY + 1);
+    // 5 格之间极轻透柔金分隔微线
+    shelf.lineStyle(1.5, 0xffe4b5, 0.14);
+    for (let i = 1; i < 5; i += 1) {
+      const dx = Math.round(footerLeft + footerCellGap * i);
+      shelf.moveTo(dx, footerY - 30);
+      shelf.lineTo(dx, footerY + 32);
+    }
+    this.footerNavBg.addChild(shelf);
 
     const bookSlot = this.homeFooterSlots[0];
     if (bookSlot) {
@@ -923,8 +937,8 @@ export class HomeScene implements Scene {
     // 6. L1 黄金拇指区唯一超大主行动 CTA（占屏宽 ~62%，光学居中于绿冻腹腔）
     this.playCtaW = isCompact ? 430 : 468;
     this.playCtaH = Math.round(this.playCtaW * (192 / 465));
-    const ctaGapAboveFooter = isCompact ? 16 : 22;
-    const playCtaY = Math.round(footerY - footerH / 2 - ctaGapAboveFooter - this.playCtaH * 0.45);
+    const ctaGapAboveFooter = isCompact ? 18 : 24;
+    const playCtaY = Math.round(shelfTopY - ctaGapAboveFooter - this.playCtaH * 0.44);
     this.playEntryRoot.position.set(Math.round(W / 2), playCtaY);
     this.applyHeroPlayCtaArt();
 
@@ -1894,39 +1908,45 @@ export class HomeScene implements Scene {
     root: PIXI.Container,
     textureKey: string,
     labelText: string,
-    labelColor: number,
+    _labelColor: number,
     showGachaRibbon = false,
   ): void {
     destroyContainerChildren(root);
+
+    // 柔和暖光衬底，令五枚手绘大图标在深咖吧台底栏上通透立体
+    const aura = createSoftWarmAuraSprite(88, 0xffe4a8, 0.24);
+    aura.position.set(0, -14);
+    root.addChild(aura);
+
     const tex = TextureCache.get(textureKey);
     if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 2) {
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);
-      const target = showGachaRibbon ? 68 : 76;
+      const target = showGachaRibbon ? 68 : 74;
       sp.scale.set(target / Math.max(tex.width, tex.height));
-      sp.position.set(0, showGachaRibbon ? -15 : -22);
+      sp.position.set(0, showGachaRibbon ? -12 : -18);
       root.addChild(sp);
     }
 
     if (showGachaRibbon) {
-      const ribbon = createStorybookRibbonBadge('抽藏品', 84, 24, 12);
-      ribbon.position.set(0, -64);
+      const ribbon = createStorybookRibbonBadge('抽藏品', 78, 22, 11.5);
+      ribbon.position.set(0, -56);
       root.addChild(ribbon);
     }
 
     const label = new PIXI.Text(labelText, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 23,
-      fill: labelColor,
+      fontSize: 21,
+      fill: 0xfffdf5,
       fontWeight: '900',
-      stroke: 0xfff4d8,
+      stroke: 0x2a1205,
       strokeThickness: 4.5,
       lineJoin: 'round',
       letterSpacing: 1,
     });
     label.anchor.set(0.5);
     label.resolution = 2;
-    label.position.set(0, 38);
+    label.position.set(0, 36);
     root.addChild(label);
   }
 

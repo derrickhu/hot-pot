@@ -184,6 +184,8 @@ import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
 import {
   BOWL_FAIL_REVIVE_PANEL_ASSET,
   BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY,
+  BOWL_REVIVE_PERK_ICONS_ASSET,
+  BOWL_REVIVE_PERK_ICONS_KEY,
   BowlReviveOverlay,
 } from '@/gameobjects/BowlReviveOverlay';
 import {
@@ -1866,6 +1868,7 @@ export class BowlScene implements Scene {
     jobs.push(TextureCache.load(BOWL_TUTORIAL_HAND_TEXTURE_KEY, BOWL_TUTORIAL_HAND_ASSET));
     jobs.push(TextureCache.load(BOWL_COMMON_MODAL_PANEL_TEXTURE_KEY, BOWL_COMMON_MODAL_PANEL_ASSET));
     jobs.push(TextureCache.load(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY, BOWL_FAIL_REVIVE_PANEL_ASSET));
+    jobs.push(TextureCache.load(BOWL_REVIVE_PERK_ICONS_KEY, BOWL_REVIVE_PERK_ICONS_ASSET));
     jobs.push(TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH));
     jobs.push(loadSettingsButtonTexture());
     jobs.push(preloadStorybookModalBoardsV2());

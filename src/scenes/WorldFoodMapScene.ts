@@ -37,7 +37,13 @@ import {
   type WorldCountryProgressView,
 } from '@/game/WorldFoodTourState';
 import { setPendingWorldPotSession } from '@/game/WorldPotRuntimeHelper';
-import { CoinBar, createCenteredDarkHudPill } from '@/gameobjects/CoinBar';
+import {
+  COIN_ICON_TEXTURE_KEY,
+  COIN_ICON_TEXTURE_PATH,
+  CoinBar,
+  createCenteredDarkHudPill,
+  createCoinIcon,
+} from '@/gameobjects/CoinBar';
 import { WorldTicketRefillOverlay } from '@/gameobjects/WorldTicketRefillOverlay';
 import { showGameplayRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { gameTopBarY } from '@/utils/gameTopBarLayout';
@@ -64,6 +70,8 @@ import { shareGame } from '@/utils/wechatShare';
 
 const BACK_BTN_KEY = 'gameplay_back_button';
 const BACK_BTN_PATH = 'assets/images/gameplay_back_button.png';
+const WF_TICKET_ICON_KEY = 'home_v2_universal_ticket';
+const WF_TICKET_ICON_PATH = 'subpackages/gacha_assets/assets/images/gacha_v2/universal_ticket_v2.png';
 
 export class WorldFoodMapScene implements Scene {
   readonly name = 'world_food_map';
@@ -228,6 +236,8 @@ export class WorldFoodMapScene implements Scene {
         preloadStorybookModalBoardsV2(),
         ensureResultMascotAndBoardsReady(),
         TextureCache.load(BACK_BTN_KEY, BACK_BTN_PATH),
+        TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
+        TextureCache.load(WF_TICKET_ICON_KEY, WF_TICKET_ICON_PATH),
         RemoteAssetLoader.preloadPaths(getWorldMapPreloadPaths()),
       ]);
       await Promise.all([
@@ -752,7 +762,7 @@ export class WorldFoodMapScene implements Scene {
     this.bottomBarRoot.addChild(panel);
   }
 
-  /** 国家站点详情与 3 关选择手绘木板弹框（零程序绘制圆框） */
+  /** 国家站点详情与 3 关选择手绘木板弹框（极简少字 + 纯图标奖励，去冗余框） */
   private openCountryDetailModal(country: WorldCountryDef): void {
     this.closeModal();
     const unlocked = isCountryUnlocked(country.id);
@@ -766,47 +776,33 @@ export class WorldFoodMapScene implements Scene {
     const body = shell.stage;
     const innerW = 504;
 
-    // 1. 锅具与风味机制介绍（裸排精致排版）
+    // 1. 精简单行副标题（省去冗长机制说明句）
     const potHead = new PIXI.Text(`${country.potTitle} · ${country.mechanicName}`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 22,
+      fontSize: 21,
       fill: country.accentColor,
       fontWeight: '900',
     });
     potHead.anchor.set(0.5);
     potHead.resolution = 2;
-    potHead.position.set(0, -264);
+    potHead.position.set(0, -256);
     body.addChild(potHead);
 
-    const mechDesc = new PIXI.Text(country.mechanicDesc, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 17,
-      fill: 0x7b4c26,
-      fontWeight: '800',
-    });
-    mechDesc.anchor.set(0.5);
-    mechDesc.resolution = 2;
-    mechDesc.position.set(0, -234);
-    body.addChild(mechDesc);
-
-    // 2. 招牌国菜 4 枚手绘展台
+    // 2. 招牌国菜 4 枚裸排手绘展台（去除 4 个白卡片框，菜品直接放大浮展）
     const previewRow = new PIXI.Container();
-    previewRow.position.set(0, -158);
+    previewRow.position.set(0, -172);
     body.addChild(previewRow);
-    const cardNormalTex = getStorybookModalV2Tex('cardNormal');
     const previewDishes = country.dishes.slice(0, 4);
     previewDishes.forEach((d, idx) => {
-      const px = (idx - 1.5) * 122;
+      const px = (idx - 1.5) * 124;
       const slot = new PIXI.Container();
       slot.position.set(px, 0);
 
-      if (cardNormalTex) {
-        const bg = new PIXI.Sprite(cardNormalTex);
-        bg.anchor.set(0.5);
-        bg.width = 108;
-        bg.height = 106;
-        slot.addChild(bg);
-      }
+      const shadow = new PIXI.Graphics();
+      shadow.beginFill(0x5c361a, 0.14);
+      shadow.drawEllipse(0, 26, 30, 7);
+      shadow.endFill();
+      slot.addChild(shadow);
 
       const dLbl = new PIXI.Text(d.label, {
         fontFamily: STORYBOOK_FONT_FAMILY,
@@ -816,25 +812,34 @@ export class WorldFoodMapScene implements Scene {
       });
       dLbl.anchor.set(0.5);
       dLbl.resolution = 2;
-      dLbl.position.set(0, 36);
+      dLbl.position.set(0, 44);
       slot.addChild(dLbl);
 
       void TextureCache.load(d.id, d.asset).then((tex) => {
         if (!tex || slot.destroyed) return;
         const sp = new PIXI.Sprite(tex);
         sp.anchor.set(0.5);
-        sp.scale.set(62 / Math.max(tex.width, tex.height));
-        sp.position.set(0, -10);
+        sp.scale.set(74 / Math.max(tex.width, tex.height));
+        sp.position.set(0, -4);
         slot.addChild(sp);
       });
       previewRow.addChild(slot);
     });
 
-    // 3. 3 关手绘羊皮条带列表（复用 questStrip 真实美术图）
+    // 柔淡木纹细分隔线
+    const divLine = new PIXI.Graphics();
+    divLine.lineStyle(1.5, 0xd4b287, 0.55);
+    divLine.moveTo(-innerW / 2 + 12, -106);
+    divLine.lineTo(innerW / 2 - 12, -106);
+    body.addChild(divLine);
+
+    // 3. 3 关极简卡片列表（奖励全面图标化，砍掉冗长副文案）
     const stripTex = getStorybookModalV2Tex('questStrip');
-    const listStartY = -48;
+    const starTex = getStorybookModalV2Tex('starLit');
+    const sealTex = TextureCache.get('wf_prop_wax_seal');
+    const listStartY = -46;
     const rowH = 88;
-    const rowGap = 12;
+    const rowGap = 14;
 
     country.stages.forEach((stage, idx) => {
       const ry = listStartY + idx * (rowH + rowGap);
@@ -863,44 +868,98 @@ export class WorldFoodMapScene implements Scene {
       });
       stTitle.anchor.set(0, 0.5);
       stTitle.resolution = 2;
-      stTitle.position.set(-innerW / 2 + 24, -14);
+      stTitle.position.set(-innerW / 2 + 24, -15);
       row.addChild(stTitle);
 
-      const rewardInfo = stageCleared
-        ? `已通关 · 重玩 +${stage.repeatCoins}币`
-        : stage.firstClearStarTokens > 0
-          ? `首通 +${stage.firstClearCoins}币 · +${stage.firstClearStarTokens}果徽 · 盖邮戳`
-          : `首通 +${stage.firstClearCoins}币 · ${stage.subtitle}`;
-      const stSub = new PIXI.Text(rewardInfo, {
+      // 图标化奖励行（金币图 + 数量 / 果徽星图 + 数量 / 邮戳火漆图）
+      const rewardRow = new PIXI.Container();
+      rewardRow.position.set(-innerW / 2 + 24, 18);
+      let cursorX = 0;
+
+      if (stageCleared) {
+        const clearedTag = new PIXI.Text('✓ 已通关', {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 15.5,
+          fill: 0x3b8a2f,
+          fontWeight: '900',
+        });
+        clearedTag.anchor.set(0, 0.5);
+        clearedTag.resolution = 2;
+        clearedTag.position.set(cursorX, 0);
+        rewardRow.addChild(clearedTag);
+        cursorX += clearedTag.width + 14;
+      }
+
+      const coinAmt = stageCleared ? stage.repeatCoins : stage.firstClearCoins;
+      const cIc = createCoinIcon(11);
+      cIc.position.set(cursorX + 11, 0);
+      const cTxt = new PIXI.Text(`+${coinAmt}`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15.5,
-        fill: stageCleared ? 0x4b8736 : 0x8a5b32,
-        fontWeight: '800',
+        fontSize: 16.5,
+        fill: 0x8c5218,
+        fontWeight: '900',
       });
-      stSub.anchor.set(0, 0.5);
-      stSub.resolution = 2;
-      if (stSub.width > innerW - 180) stSub.scale.set((innerW - 180) / stSub.width);
-      stSub.position.set(-innerW / 2 + 24, 18);
-      row.addChild(stSub);
+      cTxt.anchor.set(0, 0.5);
+      cTxt.resolution = 2;
+      cTxt.position.set(cursorX + 26, 0);
+      rewardRow.addChild(cIc, cTxt);
+      cursorX += 26 + cTxt.width + 14;
+
+      if (!stageCleared && stage.firstClearStarTokens > 0 && starTex) {
+        const sIc = new PIXI.Sprite(starTex);
+        sIc.anchor.set(0.5);
+        sIc.scale.set(22 / Math.max(starTex.width, starTex.height));
+        sIc.position.set(cursorX + 11, 0);
+        const sTxt = new PIXI.Text(`+${stage.firstClearStarTokens}`, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 16.5,
+          fill: 0xb05310,
+          fontWeight: '900',
+        });
+        sTxt.anchor.set(0, 0.5);
+        sTxt.resolution = 2;
+        sTxt.position.set(cursorX + 25, 0);
+        rewardRow.addChild(sIc, sTxt);
+        cursorX += 25 + sTxt.width + 12;
+      }
+
+      if (!stageCleared && stage.stageNumber === 3 && sealTex && sealTex.width > 4) {
+        const sealSp = new PIXI.Sprite(sealTex);
+        sealSp.anchor.set(0.5);
+        sealSp.scale.set(24 / Math.max(sealTex.width, sealTex.height));
+        sealSp.position.set(cursorX + 12, 0);
+        const sealLbl = new PIXI.Text('邮戳', {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 15,
+          fill: 0xb8381d,
+          fontWeight: '900',
+        });
+        sealLbl.anchor.set(0, 0.5);
+        sealLbl.resolution = 2;
+        sealLbl.position.set(cursorX + 27, 0);
+        rewardRow.addChild(sealSp, sealLbl);
+      }
+
+      row.addChild(rewardRow);
 
       if (stagePlayable) {
         const btn = createStorybookCtaPill(
-          stageCleared ? '再捞一锅' : '开锅!',
-          122,
-          52,
+          stageCleared ? '再玩' : '开锅',
+          112,
+          50,
           stageCleared ? 'cream' : 'green',
           () => {
             AudioManager.playButtonSound();
             void this.launchWorldPot(country.id, stage.stageNumber);
           },
-          { fontSize: 18 },
+          { fontSize: 19 },
         );
-        btn.position.set(innerW / 2 - 78, 0);
+        btn.position.set(innerW / 2 - 74, 0);
         row.addChild(btn);
       } else {
         const lockTxt = new PIXI.Text('未解锁', {
           fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 17,
+          fontSize: 16.5,
           fill: 0x9b8770,
           fontWeight: '900',
         });
@@ -913,53 +972,64 @@ export class WorldFoodMapScene implements Scene {
       body.addChild(row);
     });
 
-    // 4. 锁国底部「临时旅游签证」激励视频 CTA
+    // 4. 底部极简机票/签证状态条（图标化，一键补票）
     if (!unlocked && !hasVisa) {
-      const prevCountry = WORLD_FOOD_COUNTRIES[country.orderIndex - 1];
       const visaBtn = createStorybookCtaPill(
-        `领临时签证 · 抢先试吃 ${country.shortBadge}`,
-        innerW - 24,
-        68,
+        `领签证 · 抢先试吃 ${country.shortBadge}`,
+        innerW - 56,
+        64,
         'orange',
         () => {
           AudioManager.playButtonSound();
           void this.handleClaimTempVisa(country);
         },
-        { fontSize: 21, leftIcon: createStorybookVideoIcon(0.84) },
+        { fontSize: 21, leftIcon: createStorybookVideoIcon(0.82) },
       );
-      visaBtn.position.set(0, 264);
+      visaBtn.position.set(0, 272);
       body.addChild(visaBtn);
-
-      if (prevCountry) {
-        const note = new PIXI.Text(`或通关「${prevCountry.name}」全部 3 关免费永久解锁`, {
-          fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 16,
-          fill: 0x8b5d34,
-          fontWeight: '800',
-        });
-        note.anchor.set(0.5);
-        note.resolution = 2;
-        note.position.set(0, 314);
-        body.addChild(note);
-      }
     } else {
       const tickets = getWorldTicketSummary();
-      const tip = new PIXI.Text(
-        unlocked
-          ? `✦ 每局消耗 1 张机票（当前剩余 ${tickets.totalTickets} 张）· 失败复活不扣票`
-          : `✦ 临时旅游签证已生效（免机票试吃 1 局），通关照常计入进度！`,
-        {
-          fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 15.5,
-          fill: 0x8b5d34,
-          fontWeight: '800',
-        },
-      );
-      tip.anchor.set(0.5);
+      const foot = new PIXI.Container();
+      foot.position.set(0, 274);
+
+      const bpTex = TextureCache.get('wf_prop_boarding_pass');
+      if (bpTex && bpTex.width > 4) {
+        const bp = new PIXI.Sprite(bpTex);
+        bp.anchor.set(0.5);
+        bp.scale.set(36 / Math.max(bpTex.width, bpTex.height));
+        bp.position.set(unlocked && tickets.totalTickets === 0 ? -96 : -62, 0);
+        foot.addChild(bp);
+      }
+
+      const tipStr = unlocked ? `机票剩余 ${tickets.totalTickets} 张` : '临时签证 · 免票试吃';
+      const tip = new PIXI.Text(tipStr, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 18,
+        fill: unlocked && tickets.totalTickets === 0 ? 0xc44324 : 0x6b3f1d,
+        fontWeight: '900',
+      });
+      tip.anchor.set(0, 0.5);
       tip.resolution = 2;
-      if (tip.width > innerW - 12) tip.scale.set((innerW - 12) / tip.width);
-      tip.position.set(0, 296);
-      body.addChild(tip);
+      tip.position.set(unlocked && tickets.totalTickets === 0 ? -72 : -38, 0);
+      foot.addChild(tip);
+
+      if (unlocked && tickets.totalTickets === 0) {
+        const refillBtn = createStorybookCtaPill(
+          '+ 补票',
+          94,
+          40,
+          'orange',
+          () => {
+            AudioManager.playButtonSound();
+            this.openTicketRefillModal();
+          },
+          { fontSize: 16 },
+        );
+        refillBtn.position.set(96, 0);
+        foot.addChild(refillBtn);
+      }
+
+      body.addChild(foot);
     }
 
     this.modalLayer.addChild(shell.root);
@@ -1028,7 +1098,7 @@ export class WorldFoodMapScene implements Scene {
     }
   }
 
-  /** 《环球美食护照》邮戳收藏 + 里程碑领奖手绘木板弹框 */
+  /** 《环球美食护照》邮戳收藏 + 图标化 3 档里程碑奖励（少字多图、去重复白框） */
   private openPassportOverlay(): void {
     this.closeModal();
     const stamps = getStampedCountryCount();
@@ -1039,112 +1109,160 @@ export class WorldFoodMapScene implements Scene {
     const body = shell.stage;
     const innerW = 504;
     const sealTex = TextureCache.get('wf_prop_wax_seal');
+    const starTex = getStorybookModalV2Tex('starLit');
+    const ticketTex = TextureCache.get(WF_TICKET_ICON_KEY);
     const cardActiveTex = getStorybookModalV2Tex('cardActive');
     const cardNormalTex = getStorybookModalV2Tex('cardNormal');
-    const stripTex = getStorybookModalV2Tex('questStrip');
 
-    // 1. 5 国邮戳展示墙（手绘卡托，零程序画框）
+    // 1. 5 国邮戳展示墙（去掉 5 个笨重白框，改为手绘圆形邮戳环 + 大号地标图）
     const progList = getCountryProgressList();
     WORLD_FOOD_COUNTRIES.forEach((country, idx) => {
       const prog = progList[idx]!;
       const col = idx < 3 ? idx : idx - 3;
       const row = idx < 3 ? 0 : 1;
       const countInRow = row === 0 ? 3 : 2;
-      const cx = (col - (countInRow - 1) / 2) * 164;
-      const cy = -212 + row * 124;
+      const cx = (col - (countInRow - 1) / 2) * 162;
+      const cy = -202 + row * 124;
 
-      const card = new PIXI.Container();
-      card.position.set(cx, cy);
+      const stampNode = new PIXI.Container();
+      stampNode.position.set(cx, cy);
 
-      const bgTex = prog.stamped ? cardActiveTex : cardNormalTex;
-      if (bgTex) {
-        const bg = new PIXI.Sprite(bgTex);
-        bg.anchor.set(0.5);
-        bg.width = 148;
-        bg.height = 112;
-        card.addChild(bg);
-      }
+      // 圆形邮戳印记底环（已集章暖金实环，未集章柔和浅棕圈）
+      const ring = new PIXI.Graphics();
+      ring.beginFill(prog.stamped ? 0xfff3cc : 0xe9dbc0, prog.stamped ? 0.65 : 0.35);
+      ring.lineStyle(prog.stamped ? 3 : 2, prog.stamped ? 0xd98a24 : 0xc7ad86, prog.stamped ? 0.95 : 0.7);
+      ring.drawCircle(0, -12, 42);
+      ring.endFill();
+      stampNode.addChild(ring);
 
       const pinTex = TextureCache.get(`wf_pin_${country.id}`);
       if (pinTex && pinTex.width > 4) {
         const sp = new PIXI.Sprite(pinTex);
         sp.anchor.set(0.5);
-        sp.scale.set(62 / Math.max(pinTex.width, pinTex.height));
-        sp.position.set(0, -12);
+        sp.scale.set(74 / Math.max(pinTex.width, pinTex.height));
+        sp.position.set(0, -14);
         if (!prog.stamped) {
-          sp.alpha = 0.45;
-          sp.tint = 0xbfa992;
+          sp.alpha = 0.55;
+          sp.tint = 0xc9b69c;
         }
-        card.addChild(sp);
+        stampNode.addChild(sp);
       }
 
       if (prog.stamped && sealTex && sealTex.width > 4) {
         const seal = new PIXI.Sprite(sealTex);
         seal.anchor.set(0.5);
-        seal.scale.set(36 / Math.max(sealTex.width, sealTex.height));
-        seal.position.set(46, -28);
-        card.addChild(seal);
+        seal.scale.set(34 / Math.max(sealTex.width, sealTex.height));
+        seal.position.set(32, -36);
+        stampNode.addChild(seal);
       }
 
-      const lbl = new PIXI.Text(prog.stamped ? country.stampTitle : `${country.shortBadge} ${prog.clearedStages}/3`, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15,
-        fill: prog.stamped ? 0xb8381d : 0x8b735a,
-        fontWeight: '900',
-      });
+      const lbl = new PIXI.Text(
+        prog.stamped ? `${country.shortBadge} ✓` : `${country.shortBadge} ${prog.clearedStages}/3`,
+        {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 16,
+          fill: prog.stamped ? 0xb8381d : 0x7a5c3e,
+          fontWeight: '900',
+        },
+      );
       lbl.anchor.set(0.5);
       lbl.resolution = 2;
-      lbl.position.set(0, 34);
-      card.addChild(lbl);
+      lbl.position.set(0, 40);
+      stampNode.addChild(lbl);
 
-      body.addChild(card);
+      body.addChild(stampNode);
     });
 
-    // 2. 护照集章里程碑奖励条（复用 questStrip 手绘条带）
-    const mileTopY = 26;
-    const rowH = 74;
+    // 2. 集章进度细横条 + 三列并排纯图标里程碑奖励卡（砍掉所有长段文案！）
+    const trackY = 26;
+    const trackW = innerW - 60;
+    const trackG = new PIXI.Graphics();
+    trackG.beginFill(0xd8c3a0, 0.72);
+    trackG.drawRoundedRect(-trackW / 2, trackY - 5, trackW, 10, 5);
+    trackG.endFill();
+    if (stamps > 0) {
+      const fillW = Math.max(12, Math.round(trackW * Math.min(1, stamps / WORLD_FOOD_COUNTRIES.length)));
+      trackG.beginFill(0x4bc45b, 1);
+      trackG.drawRoundedRect(-trackW / 2, trackY - 5, fillW, 10, 5);
+      trackG.endFill();
+    }
+    body.addChild(trackG);
+
+    const cardW = 156;
+    const cardH = 172;
+    const cardY = 132;
     const milestones = getWorldPassportMilestonesView();
     milestones.forEach(({ def, status }, idx) => {
-      const ry = mileTopY + idx * (rowH + 12);
-      const row = new PIXI.Container();
-      row.position.set(0, ry);
+      const cx = (idx - 1) * (cardW + 14);
+      const card = new PIXI.Container();
+      card.position.set(cx, cardY);
 
-      if (stripTex) {
-        const bg = new PIXI.Sprite(stripTex);
+      const bgTex = status === 'claimable' ? cardActiveTex : cardNormalTex;
+      if (bgTex) {
+        const bg = new PIXI.Sprite(bgTex);
         bg.anchor.set(0.5);
-        bg.width = innerW;
-        bg.height = rowH;
-        if (status === 'claimable') bg.tint = 0xfff0be;
-        row.addChild(bg);
+        bg.width = cardW;
+        bg.height = cardH;
+        if (status === 'claimed') bg.alpha = 0.72;
+        card.addChild(bg);
       }
 
-      const t1 = new PIXI.Text(`集齐 ${def.requiredStamps} 枚邮戳 · ${def.title}`, {
+      // 顶部极简档位标（精准落于卡片顶部暖金头带内：1枚 / 3枚 / 5枚）
+      const tierTxt = new PIXI.Text(`${def.requiredStamps} 枚邮戳`, {
         fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 19,
-        fill: 0x5c2f14,
+        fontSize: 16,
+        fill: status === 'claimable' ? 0xb8480c : 0x6b3f1d,
         fontWeight: '900',
       });
-      t1.anchor.set(0, 0.5);
-      t1.resolution = 2;
-      t1.position.set(-innerW / 2 + 22, -13);
-      row.addChild(t1);
+      tierTxt.anchor.set(0.5);
+      tierTxt.resolution = 2;
+      tierTxt.position.set(0, -68);
+      card.addChild(tierTxt);
 
-      const t2 = new PIXI.Text(def.shortReward, {
-        fontFamily: STORYBOOK_FONT_FAMILY,
-        fontSize: 15.5,
-        fill: 0x9c5a24,
-        fontWeight: '800',
+      // 纯图标奖励行：金币 + 果徽 + 万能券（用真图直给，告别「40币+5果徽」文字堆砌！）
+      const items: Array<{ kind: 'coin' | 'star' | 'ticket'; amount: number }> = [];
+      if (def.coins > 0) items.push({ kind: 'coin', amount: def.coins });
+      if (def.starTokens > 0) items.push({ kind: 'star', amount: def.starTokens });
+      if (def.universalTickets > 0) items.push({ kind: 'ticket', amount: def.universalTickets });
+
+      const itemSpacing = items.length >= 3 ? 46 : 64;
+      items.forEach((it, iIdx) => {
+        const ix = (iIdx - (items.length - 1) / 2) * itemSpacing;
+        const iy = -10;
+        if (it.kind === 'coin') {
+          const ic = createCoinIcon(15);
+          ic.position.set(ix, iy);
+          card.addChild(ic);
+        } else if (it.kind === 'star' && starTex) {
+          const ic = new PIXI.Sprite(starTex);
+          ic.anchor.set(0.5);
+          ic.scale.set(30 / Math.max(starTex.width, starTex.height));
+          ic.position.set(ix, iy);
+          card.addChild(ic);
+        } else if (it.kind === 'ticket' && ticketTex && ticketTex.width > 4) {
+          const ic = new PIXI.Sprite(ticketTex);
+          ic.anchor.set(0.5);
+          ic.scale.set(32 / Math.max(ticketTex.width, ticketTex.height));
+          ic.position.set(ix, iy);
+          card.addChild(ic);
+        }
+        const amt = new PIXI.Text(`${it.amount}`, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 15.5,
+          fill: 0x5c2f14,
+          fontWeight: '900',
+        });
+        amt.anchor.set(0.5);
+        amt.resolution = 2;
+        amt.position.set(ix, iy + 24);
+        card.addChild(amt);
       });
-      t2.anchor.set(0, 0.5);
-      t2.resolution = 2;
-      t2.position.set(-innerW / 2 + 22, 15);
-      row.addChild(t2);
 
       if (status === 'claimable') {
         const claimBtn = createStorybookCtaPill(
           '领取',
-          106,
-          48,
+          104,
+          40,
           'green',
           () => {
             AudioManager.playBadgeUnlockSound();
@@ -1157,30 +1275,34 @@ export class WorldFoodMapScene implements Scene {
               this.openPassportOverlay();
             }
           },
-          { fontSize: 18 },
+          { fontSize: 17 },
         );
-        claimBtn.position.set(innerW / 2 - 68, 0);
-        row.addChild(claimBtn);
+        claimBtn.position.set(0, 54);
+        card.addChild(claimBtn);
       } else {
-        const stTxt = new PIXI.Text(status === 'claimed' ? '已领取 ✓' : `差 ${Math.max(0, def.requiredStamps - stamps)} 枚`, {
-          fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 16,
-          fill: status === 'claimed' ? 0x4b8736 : 0x9b846d,
-          fontWeight: '900',
-        });
+        const stTxt = new PIXI.Text(
+          status === 'claimed' ? '已领取 ✓' : `差 ${Math.max(0, def.requiredStamps - stamps)} 枚`,
+          {
+            fontFamily: STORYBOOK_FONT_FAMILY,
+            fontSize: 15.5,
+            fill: status === 'claimed' ? 0x3b8a2f : 0x9b846d,
+            fontWeight: '900',
+          },
+        );
         stTxt.anchor.set(0.5);
         stTxt.resolution = 2;
-        stTxt.position.set(innerW / 2 - 62, 0);
-        row.addChild(stTxt);
+        stTxt.position.set(0, 54);
+        card.addChild(stTxt);
       }
-      body.addChild(row);
+
+      body.addChild(card);
     });
 
-    // 3. 底部一键分享美食护照
+    // 3. 底部简洁分享 CTA（等比 9-Slice 防变形）
     const shareBtn = createStorybookCtaPill(
-      '晒出我的环球美食护照',
-      innerW - 44,
-      62,
+      '晒出美食护照',
+      292,
+      60,
       'orange',
       () => {
         AudioManager.playButtonSound();

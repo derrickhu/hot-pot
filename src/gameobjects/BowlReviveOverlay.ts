@@ -13,6 +13,7 @@ import { createStorybookVideoIcon } from '@/gameobjects/FruitSliceModals';
 import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
   createFullBleedDim,
+  createStorybookPillSurface,
   createStorybookRibbonBadge,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
@@ -23,6 +24,8 @@ import { TextureCache } from '@/utils/TextureCache';
 
 export const BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY = 'bowl_fail_revive_panel';
 export const BOWL_FAIL_REVIVE_PANEL_ASSET = STORYBOOK_MODAL_V2_ASSETS.failBoard;
+export const BOWL_REVIVE_PERK_ICONS_KEY = 'bowl_revive_perk_icons';
+export const BOWL_REVIVE_PERK_ICONS_ASSET = `${BOWL_IMAGES_ROOT}/revive_perk_icons.png`;
 
 export interface BowlReviveOverlayOptions {
   onRevive: () => void;
@@ -142,11 +145,12 @@ export class BowlReviveOverlay extends PIXI.Container {
 
     const needModal = !getStorybookModalV2Tex('ctaGreen');
     const needBoard = !this.boardTex && !TextureCache.get(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY);
+    const needPerks = !TextureCache.get(BOWL_REVIVE_PERK_ICONS_KEY);
     const needMascot = !TextureCache.get(mascotDef.textureKey);
     const hatKey = hatDef?.textureKey ?? (hatDef ? `home_bear_hat_${hatDef.targetKey}` : '');
     const needHat = Boolean(hatDef?.imagePath && hatKey && !TextureCache.get(hatKey));
 
-    if (!needModal && !needBoard && !needMascot && !needHat) return;
+    if (!needModal && !needBoard && !needPerks && !needMascot && !needHat) return;
 
     await Promise.all([
       preloadStorybookModalBoardsV2(),
@@ -155,6 +159,7 @@ export class BowlReviveOverlay extends PIXI.Container {
 
     const jobs: Array<Promise<unknown>> = [];
     if (needBoard) jobs.push(TextureCache.load(BOWL_FAIL_REVIVE_PANEL_TEXTURE_KEY, BOWL_FAIL_REVIVE_PANEL_ASSET));
+    if (needPerks) jobs.push(TextureCache.load(BOWL_REVIVE_PERK_ICONS_KEY, BOWL_REVIVE_PERK_ICONS_ASSET));
     if (needMascot) {
       jobs.push(TextureCache.load(mascotDef.textureKey, mascotDef.imagePath));
       if (mascotDef.id !== defaultDef.id) {
@@ -288,56 +293,49 @@ export class BowlReviveOverlay extends PIXI.Container {
     progWrap.addChild(progTxt, bar);
     this.contentLayer.addChild(progWrap);
 
-    // 5. 高对比跳脱区：暖金阳光「逆风救场」权益区（复用真实手绘羊皮条 questStrip + 裸排双大图标，零程序套娃框！）
-    const perkW = Math.min(innerW - 2, 412);
-    const perkH = isCompact ? 130 : 142;
-    const perkY = Math.round(-panelH * 0.042);
+    // 5. 高对比视觉主角区：两大真实手绘救场增益图（裸排无框 + 暖金光晕 + 醒目大号双图，一眼锁定复活价值！）
+    const perkY = Math.round(-panelH * 0.036);
     const perkWrap = new PIXI.Container();
     perkWrap.position.set(0, perkY);
 
-    const warmAura = createSoftWarmAuraSprite(Math.round(perkW * 1.06), 0xffd252, 0.42);
-    perkWrap.addChild(warmAura);
-
-    const perkHead = new PIXI.Text('✦ 复活立刻获双倍救场增益 ✦', {
+    const perkHead = new PIXI.Text('✦ 复活双倍救场 ✦', {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: isCompact ? 16.5 : 18,
+      fontSize: isCompact ? 17 : 18.5,
       fill: 0xb84a08,
       fontWeight: '900',
     });
     perkHead.anchor.set(0.5);
     perkHead.resolution = 2;
-    perkHead.position.set(0, -perkH / 2 + 12);
+    perkHead.position.set(0, isCompact ? -72 : -78);
     perkWrap.addChild(perkHead);
 
-    const stripH = perkH - 36;
-    const stripY = 14;
-    const stripTex = getStorybookModalV2Tex('questStrip');
-    if (stripTex) {
-      const sp = new PIXI.Sprite(stripTex);
-      sp.anchor.set(0.5);
-      sp.width = perkW;
-      sp.height = stripH;
-      sp.position.set(0, stripY);
-      perkWrap.addChild(sp);
-    }
+    const colOffsetX = Math.min(116, Math.round(innerW * 0.27));
+    const heroIconSize = isCompact ? 104 : 114;
+    const leftPerk = this.buildRescuePerkHero('plate', '+1 订单盘', heroIconSize);
+    leftPerk.position.set(-colOffsetX, 4);
+    const rightPerk = this.buildRescuePerkHero('clear', '清空暂存碟', heroIconSize);
+    rightPerk.position.set(colOffsetX, 4);
 
-    // 左右双视觉权益块（无内框裸排在手绘羊皮条上 + 中央细淡竖线分隔）
-    const halfColW = Math.round((perkW - 36) / 2);
-    const leftPerk = this.buildRescuePerkTile(halfColW, stripH, 'plate', '+1 订单盘', '多一路快速出餐');
-    leftPerk.position.set(-Math.round(halfColW / 2 + 8), stripY);
-    const rightPerk = this.buildRescuePerkTile(halfColW, stripH, 'clear', '清空暂存碟', '盘面瞬间腾空');
-    rightPerk.position.set(Math.round(halfColW / 2 + 8), stripY);
-    const vSep = new PIXI.Graphics();
-    vSep.lineStyle(1.6, 0xd8a862, 0.55);
-    vSep.moveTo(0, stripY - stripH * 0.26);
-    vSep.lineTo(0, stripY + stripH * 0.26);
-    perkWrap.addChild(leftPerk, vSep, rightPerk);
+    const plusSign = new PIXI.Text('+', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 34,
+      fill: 0xf2931e,
+      fontWeight: '900',
+      stroke: 0xfff8e6,
+      strokeThickness: 5,
+      lineJoin: 'round',
+    });
+    plusSign.anchor.set(0.5);
+    plusSign.resolution = 2;
+    plusSign.position.set(0, -10);
+
+    perkWrap.addChild(leftPerk, plusSign, rightPerk);
     this.contentLayer.addChild(perkWrap);
 
-    // 6. 全屏焦点主角：超大呼吸脉冲 + 流光扫过的翡翠绿「🎬 免费看广告复活」按钮！
-    const revW = Math.min(innerW - 6, 408);
-    const revH = isCompact ? 74 : 82;
-    const revY = Math.round(panelH * 0.165);
+    // 6. 全屏焦点主角：超大呼吸脉冲 + 流光扫过的翡翠绿「🎬 免费复活 · 立刻翻盘」按钮（等比 9-Slice 防变形）
+    const revW = Math.min(innerW - 14, 382);
+    const revH = isCompact ? 74 : 80;
+    const revY = Math.round(panelH * 0.172);
 
     const revWrap = new PIXI.Container();
     revWrap.position.set(0, revY);
@@ -355,11 +353,7 @@ export class BowlReviveOverlay extends PIXI.Container {
 
     const ctaGreenTex = getStorybookModalV2Tex('ctaGreen');
     if (ctaGreenTex) {
-      const sp = new PIXI.Sprite(ctaGreenTex);
-      sp.anchor.set(0.5);
-      sp.width = revW;
-      sp.height = revH;
-      revWrap.addChild(sp);
+      revWrap.addChild(createStorybookPillSurface(ctaGreenTex, 'ctaGreen', revW, revH));
     } else {
       const fb = new PIXI.Graphics();
       fb.beginFill(0x28a428, 1);
@@ -519,82 +513,54 @@ export class BowlReviveOverlay extends PIXI.Container {
     this.mascotLayer.addChild(wrap);
   }
 
-  private buildRescuePerkTile(
-    w: number,
-    _h: number,
+  /** 大号手绘救场增益图（裸排无绘制小框，用大图标一眼传递「+1 订单盘」与「清空暂存碟」） */
+  private buildRescuePerkHero(
     iconKind: 'plate' | 'clear',
     title: string,
-    sub: string,
+    iconSize: number,
   ): PIXI.Container {
     const c = new PIXI.Container();
-    const ic = new PIXI.Graphics();
-    ic.position.set(-w / 2 + 24, 0);
-    if (iconKind === 'plate') {
-      // 精致白瓷订单盘 + 金色「+1」亮点
-      ic.beginFill(0xffe092, 0.45);
-      ic.drawCircle(0, 0, 21);
-      ic.endFill();
-      ic.beginFill(0xfffef8, 1);
-      ic.lineStyle(2.5, 0xc27b2b, 1);
-      ic.drawCircle(0, 1, 15);
-      ic.endFill();
-      ic.lineStyle(1.6, 0xe8b86a, 0.85);
-      ic.drawCircle(0, 1, 10);
-      // 绿圆小加号
-      ic.lineStyle(0);
-      ic.beginFill(0x2fb344, 1);
-      ic.drawCircle(11, -10, 8.5);
-      ic.endFill();
-      ic.beginFill(0xffffff, 1);
-      ic.drawRect(7, -11.3, 8, 2.6);
-      ic.drawRect(9.7, -14, 2.6, 8);
-      ic.endFill();
+
+    const halo = createSoftWarmAuraSprite(
+      Math.round(iconSize * 1.48),
+      iconKind === 'plate' ? 0xffe27a : 0x9ef0b8,
+      0.56,
+    );
+    halo.position.set(0, -14);
+    c.addChild(halo);
+
+    const sheet = TextureCache.get(BOWL_REVIVE_PERK_ICONS_KEY);
+    if (sheet && sheet !== PIXI.Texture.EMPTY && sheet.width > 16) {
+      const halfW = Math.floor(sheet.width / 2);
+      const rect = new PIXI.Rectangle(iconKind === 'plate' ? 0 : halfW, 0, halfW, sheet.height);
+      const sub = new PIXI.Texture(sheet.baseTexture, rect);
+      const sp = new PIXI.Sprite(sub);
+      sp.anchor.set(0.5);
+      sp.scale.set(iconSize / Math.max(halfW, sheet.height));
+      sp.position.set(0, -14);
+      c.addChild(sp);
     } else {
-      // 清爽星芒扫除徽标
-      ic.beginFill(0xc6f6d5, 0.65);
-      ic.drawCircle(0, 0, 21);
-      ic.endFill();
-      ic.beginFill(0xffd23f, 1);
-      ic.lineStyle(2.2, 0xb86614, 1);
-      const pts: number[] = [];
-      for (let i = 0; i < 8; i += 1) {
-        const r = i % 2 === 0 ? 15 : 6;
-        const a = (i * Math.PI) / 4 - Math.PI / 2;
-        pts.push(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      ic.drawPolygon(pts);
-      ic.endFill();
-      ic.lineStyle(0);
-      ic.beginFill(0x38c958, 1);
-      ic.drawCircle(12, -10, 4.5);
-      ic.drawCircle(-11, 10, 3.2);
-      ic.endFill();
+      const fallback = new PIXI.Graphics();
+      fallback.beginFill(iconKind === 'plate' ? 0xfff8e6 : 0xd8f5e0, 1);
+      fallback.lineStyle(4, 0x5c2e12, 1);
+      fallback.drawCircle(0, -14, iconSize * 0.36);
+      fallback.endFill();
+      c.addChild(fallback);
     }
-    c.addChild(ic);
 
     const t = new PIXI.Text(title, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 19,
-      fill: 0xd94f0e,
+      fontSize: 21,
+      fill: 0xc2440a,
       fontWeight: '900',
+      stroke: 0xfffaf0,
+      strokeThickness: 4,
+      lineJoin: 'round',
     });
-    t.anchor.set(0, 0.5);
+    t.anchor.set(0.5);
     t.resolution = 2;
-    t.position.set(-w / 2 + 54, -10);
-    if (t.width > w - 62) t.scale.set((w - 62) / t.width);
-
-    const s = new PIXI.Text(sub, {
-      fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: 13.5,
-      fill: 0x7c5a3c,
-      fontWeight: '800',
-    });
-    s.anchor.set(0, 0.5);
-    s.resolution = 2;
-    s.position.set(-w / 2 + 54, 13);
-    if (s.width > w - 62) s.scale.set((w - 62) / s.width);
-
-    c.addChild(t, s);
+    t.position.set(0, Math.round(iconSize * 0.44 + 6));
+    c.addChild(t);
     return c;
   }
 
@@ -602,11 +568,10 @@ export class BowlReviveOverlay extends PIXI.Container {
     const btn = new PIXI.Container();
     const stoneTex = getStorybookModalV2Tex('ctaStone');
     if (stoneTex) {
-      const sp = new PIXI.Sprite(stoneTex);
-      sp.anchor.set(0.5);
-      sp.width = w;
-      sp.height = h;
-      sp.tint = 0xdce4f2;
+      const sp = createStorybookPillSurface(stoneTex, 'ctaStone', w, h);
+      if ('tint' in sp) {
+        (sp as PIXI.NineSlicePlane).tint = 0xdce4f2;
+      }
       sp.alpha = 0.92;
       btn.addChild(sp);
     } else {
