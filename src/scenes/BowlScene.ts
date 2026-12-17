@@ -1853,7 +1853,6 @@ export class BowlScene implements Scene {
       TextureCache.load('wf_prop_wax_seal', WORLD_FOOD_PROP_WAX_SEAL),
       TextureCache.load('wf_prop_boarding_pass', WORLD_FOOD_PROP_BOARDING_PASS),
       TextureCache.load(ICE_CUBE_ID, FRUIT_MAP[ICE_CUBE_ID].asset),
-      TextureCache.load(`${ICE_CUBE_ID}__b2`, FRUIT_MAP[ICE_CUBE_ID].bowlAsset2),
     ];
     if (country.flavorMechanic === 'cheese_lid') {
       jobs.push(TextureCache.load('wf_prop_cheese_lid', WORLD_FOOD_PROP_CHEESE_LID));
@@ -1915,7 +1914,6 @@ export class BowlScene implements Scene {
           continue;
         }
         jobs.push(TextureCache.load(fruit.id, fruit.asset));
-        jobs.push(TextureCache.load(`${fruit.id}__b2`, fruit.bowlAsset2));
       }
     };
 
@@ -3780,10 +3778,7 @@ export class BowlScene implements Scene {
   }
 
   private bowlTextureKey(fruitId: FruitId): string {
-    if (this.activeWorldCtx) {
-      return fruitId;
-    }
-    return Math.random() < 0.5 ? fruitId : `${fruitId}__b2`;
+    return fruitId;
   }
 
   private pickInitialVisibleIndexes(ids: FruitId[]): Set<number> {
@@ -3990,7 +3985,7 @@ export class BowlScene implements Scene {
       ],
     );
     const frozenIndexes = this.pickFrozenFruitIndexes(ids);
-    const frostTexture = TextureCache.get(`${ICE_CUBE_ID}__b2`) ?? TextureCache.get(ICE_CUBE_ID);
+    const frostTexture = TextureCache.get(ICE_CUBE_ID);
     const visibleIndexes = this.pickInitialVisibleIndexes(ids);
     const spawnPoints = this.spreadBowlPoints(ids.length);
 
@@ -4268,9 +4263,7 @@ export class BowlScene implements Scene {
 
   private buildMechanicIntroContent(kind: MechanicIntroKind): BowlMechanicIntroContent | null {
     if (kind === 'ice') {
-      const iceTexture =
-        TextureCache.get(`${ICE_CUBE_ID}__b2`) ??
-        TextureCache.get(ICE_CUBE_ID);
+      const iceTexture = TextureCache.get(ICE_CUBE_ID);
       return {
         title: '新机制：冰块',
         body: '冰块不能交付订单。\n注意不要不小心放入暂存碟哦。',
@@ -4283,9 +4276,7 @@ export class BowlScene implements Scene {
       const fruitTexture = sampleFruitId
         ? TextureCache.get(sampleFruitId) ?? null
         : null;
-      const frostTexture =
-        TextureCache.get(`${ICE_CUBE_ID}__b2`) ??
-        TextureCache.get(ICE_CUBE_ID);
+      const frostTexture = TextureCache.get(ICE_CUBE_ID);
       return {
         title: '新机制：冻果',
         body:

@@ -79,15 +79,6 @@ const CANDIDATE_FRUIT_KEYS = [
   'home_hero_fruit_kiwi',
   'home_hero_fruit_orange',
   'home_hero_fruit_blueberry',
-  'strawberry__b2',
-  'watermelon__b2',
-  'peach__b2',
-  'lemon__b2',
-  'kiwi__b2',
-  'orange__b2',
-  'blueberry__b2',
-  'pineapple__b2',
-  'grape__b2',
   'strawberry',
   'watermelon',
   'peach',
@@ -95,6 +86,8 @@ const CANDIDATE_FRUIT_KEYS = [
   'kiwi',
   'orange',
   'blueberry',
+  'pineapple',
+  'grape',
 ];
 
 const FALLBACK_FRUIT_COLORS = [0xff5e6c, 0xffb347, 0xffe04a, 0x7cd44a, 0x6280e8, 0xff92b0];

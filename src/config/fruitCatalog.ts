@@ -22,7 +22,6 @@ function catalogAssetCandidates(fruit: FruitConfig): string[] {
     }
   };
   push(fruit.asset);
-  push(fruit.bowlAsset2);
   const sliceBookWhole = FRUIT_SLICE_WHOLE_PATH[fruit.id as keyof typeof FRUIT_SLICE_WHOLE_PATH];
   if (typeof sliceBookWhole === 'string') {
     push(sliceBookWhole);

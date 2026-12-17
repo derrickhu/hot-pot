@@ -669,10 +669,7 @@ export class FruitSliceEndlessScene implements Scene {
         ...FRUIT_SLICE_IDS.map((id) =>
           TextureCache.load(fruitSliceV2TextureKey(id), fruitSliceV2WholePath(id)),
         ),
-        ...sliceIds.flatMap((fruit) => [
-          TextureCache.load(fruit.id, fruit.asset),
-          TextureCache.load(`${fruit.id}__b2`, fruit.bowlAsset2),
-        ]),
+        ...sliceIds.map((fruit) => TextureCache.load(fruit.id, fruit.asset)),
       ]);
     } catch (error) {
       console.warn('[FruitSliceEndlessScene] preload failed', error);
@@ -3325,10 +3322,9 @@ export class FruitSliceEndlessScene implements Scene {
       bladeStar,
     );
 
-    const keys = [fruitId, `${fruitId}__b2`];
+    const tex = TextureCache.get(fruitId);
     const pieceCount = isMegaFever ? 8 : 5;
     for (let i = 0; i < pieceCount; i += 1) {
-      const tex = TextureCache.get(keys[i % keys.length]!);
       if (!tex || tex === PIXI.Texture.EMPTY) continue;
       const sp = new PIXI.Sprite(tex);
       sp.anchor.set(0.5);

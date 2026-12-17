@@ -61,7 +61,6 @@ export function buildWorldPotRoundContext(
       label: d.label,
       color: d.color,
       asset: d.asset,
-      bowlAsset2: d.asset,
     });
     dishSizeMultiplierMap.set(d.id, d.sizeMultiplier);
   }
