@@ -196,6 +196,60 @@ export function createCompactStorybookBoardShell(
   return { root, stage, boardW, boardH };
 }
 
+/** 各手绘果冻胶囊贴图左右圆帽与左上高光保护宽（原生像素），供等比 9-Slice 防拉伸复用 */
+const PILL_NINE_SLICE_CAPS: Partial<Record<StorybookModalV2Key, { left: number; right: number }>> = {
+  ctaGreen: { left: 142, right: 102 },
+  ctaOrange: { left: 112, right: 86 },
+  ctaBlue: { left: 96, right: 72 },
+  ctaPurple: { left: 98, right: 72 },
+  ctaStone: { left: 96, right: 72 },
+  tabInactive: { left: 66, right: 56 },
+  tabActive: { left: 66, right: 56 },
+};
+
+/**
+ * 等高零畸变 9-Slice 手绘果冻胶囊底板：
+ * 按目标高度做等比缩放（s = h / tex.height），再仅拉伸胶囊中段平直区，
+ * 彻底杜绝直接改 Sprite width/height 造成的左右圆帽拉扁、描边左右粗上下细变形。
+ */
+export function createStorybookPillSurface(
+  tex: PIXI.Texture,
+  key: StorybookModalV2Key,
+  w: number,
+  h: number,
+): PIXI.DisplayObject {
+  const tw = Math.max(1, tex.width);
+  const th = Math.max(1, tex.height);
+  const caps = PILL_NINE_SLICE_CAPS[key];
+  const s = h / th;
+  if (caps && s > 0.05) {
+    const planeW = w / s;
+    const planeH = th;
+    // 确保左右切片不超过贴图本身，且目标过窄时按比例收窄切片避免重叠折叠
+    const rawL = Math.min(caps.left, Math.floor(tw * 0.45));
+    const rawR = Math.min(caps.right, Math.floor(tw * 0.45));
+    const maxCapSum = Math.max(8, planeW - 4);
+    const capScale = rawL + rawR > maxCapSum ? maxCapSum / (rawL + rawR) : 1;
+    const left = Math.max(4, Math.floor(rawL * capScale));
+    const right = Math.max(4, Math.floor(rawR * capScale));
+    const top = Math.max(4, Math.floor(th * 0.25));
+    const bottom = Math.max(4, Math.floor(th * 0.25));
+    if (planeW >= left + right + 2 && tw > left + right + 2) {
+      const plane = new PIXI.NineSlicePlane(tex, left, top, right, bottom);
+      plane.width = planeW;
+      plane.height = planeH;
+      plane.pivot.set(planeW / 2, planeH / 2);
+      plane.scale.set(s);
+      return plane;
+    }
+  }
+  const sp = new PIXI.Sprite(tex);
+  sp.anchor.set(0.5);
+  sp.width = w;
+  sp.height = h;
+  return sp;
+}
+
 /** 统一六色手绘果冻行动钮（苹果绿 / 芒果橙 / 天空蓝 / 浆果紫 / 暖石 / 暖奶次级） */
 export type StorybookCtaVariant = 'green' | 'orange' | 'blue' | 'purple' | 'stone' | 'cream';
 
@@ -232,13 +286,10 @@ export function createStorybookCtaPill(
     stone: 0x5c4734,
     cream: 0xfff8e6,
   };
-  const tex = getStorybookModalV2Tex(keyMap[variant]);
+  const texKeyId = keyMap[variant];
+  const tex = getStorybookModalV2Tex(texKeyId);
   if (tex) {
-    const sp = new PIXI.Sprite(tex);
-    sp.anchor.set(0.5);
-    sp.width = w;
-    sp.height = h;
-    wrap.addChild(sp);
+    wrap.addChild(createStorybookPillSurface(tex, texKeyId, w, h));
   } else {
     const g = new PIXI.Graphics();
     g.beginFill(fallbackFillMap[variant], 1);

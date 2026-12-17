@@ -11,6 +11,7 @@ import { loadGachaAssetsSubpackage } from '@/utils/loadBowlSubpackage';
 import {
   createFullBleedDim,
   createStorybookCtaPill,
+  createStorybookPillSurface,
   createStorybookRibbonBadge,
   createStorybookVideoIcon,
   getStorybookModalV2Tex,
@@ -178,11 +179,7 @@ export function buildPulsingReviveCta(
   const btn = new PIXI.Container();
   const greenTex = getStorybookModalV2Tex('ctaGreen');
   if (greenTex) {
-    const sp = new PIXI.Sprite(greenTex);
-    sp.anchor.set(0.5);
-    sp.width = w;
-    sp.height = h;
-    btn.addChild(sp);
+    btn.addChild(createStorybookPillSurface(greenTex, 'ctaGreen', w, h));
   } else {
     const g = new PIXI.Graphics();
     g.beginFill(0x32bd3e, 1);
@@ -259,11 +256,10 @@ export function buildMutedSlatePill(
   const btn = new PIXI.Container();
   const stoneTex = getStorybookModalV2Tex('ctaStone');
   if (stoneTex) {
-    const sp = new PIXI.Sprite(stoneTex);
-    sp.anchor.set(0.5);
-    sp.width = w;
-    sp.height = h;
-    sp.tint = 0xdce4f2;
+    const sp = createStorybookPillSurface(stoneTex, 'ctaStone', w, h);
+    if ('tint' in sp) {
+      (sp as PIXI.NineSlicePlane).tint = 0xdce4f2;
+    }
     sp.alpha = 0.92;
     btn.addChild(sp);
   } else {

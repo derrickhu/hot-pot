@@ -623,39 +623,39 @@ export class SettingsPauseOverlay extends PIXI.Container {
     sfxChip.position.set(112, audioBarY);
     this.homeContentRoot.addChild(musicChip, sfxChip);
 
-    // 5. 主次清晰的手绘立体果冻三行动钮
+    // 5. 主次清晰的手绘立体果冻三行动钮（等比 9-Slice 零畸变圆帽）
     const continueBtn = createStorybookCtaPill(
       '继续游戏 ▸',
-      376,
-      82,
+      336,
+      78,
       'green',
       () => {
         AudioManager.playButtonSound();
         this.visible = false;
         this.callbacks.onContinue();
       },
-      { fontSize: 28 },
+      { fontSize: 27 },
     );
-    continueBtn.position.set(0, -22);
+    continueBtn.position.set(0, -20);
 
     const replayBtn = createStorybookCtaPill(
       '重玩本关',
-      344,
-      70,
+      310,
+      68,
       'orange',
       () => {
         AudioManager.playButtonSound();
         this.visible = false;
         this.callbacks.onReplay();
       },
-      { fontSize: 25 },
+      { fontSize: 24 },
     );
-    replayBtn.position.set(0, 78);
+    replayBtn.position.set(0, 76);
 
     const homeBtn = createStorybookCtaPill(
       '返回首页',
-      310,
-      62,
+      284,
+      60,
       'cream',
       () => {
         AudioManager.playButtonSound();
@@ -664,7 +664,7 @@ export class SettingsPauseOverlay extends PIXI.Container {
       },
       { fontSize: 22 },
     );
-    homeBtn.position.set(0, 168);
+    homeBtn.position.set(0, 162);
 
     this.homeContentRoot.addChild(continueBtn, replayBtn, homeBtn);
   }

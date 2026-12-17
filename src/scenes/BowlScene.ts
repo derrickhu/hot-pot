@@ -219,12 +219,6 @@ import {
 const BOWL_TOOL_SHEET_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_tool_buttons.png`;
 const BOWL_HUD_TITLE_PLAQUE_KEY = 'bowl_hud_title_plaque';
 const BOWL_HUD_TITLE_PLAQUE_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_title_plaque.png`;
-const BOWL_HUD_PROGRESS_TRACK_KEY = 'bowl_hud_progress_track';
-const BOWL_HUD_PROGRESS_TRACK_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_progress_track.png`;
-const BOWL_HUD_PROGRESS_FILL_KEY = 'bowl_hud_progress_fill';
-const BOWL_HUD_PROGRESS_FILL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_progress_fill.png`;
-const BOWL_HUD_BADGE_FRAME_KEY = 'bowl_hud_badge_frame';
-const BOWL_HUD_BADGE_FRAME_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_badge_frame.png`;
 const BOWL_TOOL_PANELS_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_tool_panels.png`;
 const UI_PANEL_FREE_BTN_TEXTURE = `${BOWL_IMAGES_ROOT}/ui_panel_free_btn.png`;
 const BOWL_PLATES_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_plates.png`;
@@ -452,14 +446,16 @@ const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
 /** 与开局 5 格一致的左右留白与槽间距（用于固定「基准槽宽高」） */
 const BUFFER_STRIP_PAD = 10;
 const BUFFER_STRIP_GAP_BASE = 6;
-const ORDER_PROGRESS_TICK_COUNT = 6;
-const ORDER_PROGRESS_TRACK_W = 520;
-const ORDER_PROGRESS_TRACK_H = 56;
-const ORDER_PROGRESS_BADGE_SIZE = 74;
-const ORDER_PROGRESS_BADGE_GAP = 16;
+/** 轻量级细长订单进度条布局（左数字 + 细长半透凹槽 + 右侧裸放奖励徽章，零厚重木框、零冗余托盘） */
+const ORDER_PROGRESS_LABEL_W = 66;
+const ORDER_PROGRESS_TRACK_W = 472;
+const ORDER_PROGRESS_TRACK_H = 14;
+const ORDER_PROGRESS_BADGE_SIZE = 46;
+const ORDER_PROGRESS_BADGE_GAP = 14;
 
 function orderProgressRootX(logicWidth: number): number {
-  return Math.round((logicWidth - (ORDER_PROGRESS_TRACK_W + ORDER_PROGRESS_BADGE_GAP + ORDER_PROGRESS_BADGE_SIZE)) / 2);
+  const totalW = ORDER_PROGRESS_LABEL_W + ORDER_PROGRESS_TRACK_W + ORDER_PROGRESS_BADGE_GAP + ORDER_PROGRESS_BADGE_SIZE;
+  return Math.round((logicWidth - totalW) / 2);
 }
 
 function bufferStripBaseSlotSize(logicWidth: number): { pad: number; slotW: number; slotH: number } {
@@ -727,19 +723,14 @@ export class BowlScene implements Scene {
   private readonly orderProgressRoot = new PIXI.Container();
   private readonly orderProgressTrack = new PIXI.Graphics();
   private readonly orderProgressFill = new PIXI.Graphics();
-  private readonly orderProgressTrackSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private readonly orderProgressFillSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private readonly orderProgressFillMask = new PIXI.Graphics();
-  private readonly orderProgressBadgeFrameSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
-  private readonly orderProgressTicks: PIXI.Graphics[] = [];
   private readonly orderProgressBadgeRoot = new PIXI.Container();
   private readonly orderProgressText = new PIXI.Text('', {
     fontFamily: STORYBOOK_FONT_FAMILY,
-    fontSize: 18.5,
-    fill: 0x4d250d,
+    fontSize: 18,
+    fill: 0x5c361a,
     fontWeight: '900',
     stroke: 0xfffaf0,
-    strokeThickness: 4.5,
+    strokeThickness: 3,
     lineJoin: 'round',
   });
   private readonly orderViews: OrderBubbleView[] = [];
@@ -1768,22 +1759,12 @@ export class BowlScene implements Scene {
 
   private mountOrderProgressDisplay(): void {
     this.orderProgressRoot.removeChildren();
-    this.orderProgressTicks.length = 0;
-
-    this.orderProgressTrackSprite.anchor.set(0, 0.5);
-    this.orderProgressFillSprite.anchor.set(0, 0.5);
-    this.orderProgressFillSprite.mask = this.orderProgressFillMask;
-    this.orderProgressBadgeFrameSprite.anchor.set(0.5);
-    this.orderProgressText.anchor.set(0.5);
+    this.orderProgressText.anchor.set(1, 0.5);
     this.orderProgressText.resolution = 2;
 
     this.orderProgressRoot.addChild(
       this.orderProgressTrack,
       this.orderProgressFill,
-      this.orderProgressTrackSprite,
-      this.orderProgressFillSprite,
-      this.orderProgressFillMask,
-      this.orderProgressBadgeFrameSprite,
       this.orderProgressBadgeRoot,
       this.orderProgressText,
     );
@@ -1793,83 +1774,61 @@ export class BowlScene implements Scene {
     const total = Math.max(1, this.totalOrdersForProgress);
     const completed = Math.max(0, Math.min(total, total - this.ordersRemaining));
     const ratio = this.totalOrdersForProgress > 0 ? completed / total : this.totalRemainingInLevel() <= 0 ? 1 : 0;
+    const trackX = ORDER_PROGRESS_LABEL_W;
     const trackW = ORDER_PROGRESS_TRACK_W;
     const trackH = ORDER_PROGRESS_TRACK_H;
-    const centerY = 24;
-
-    const trackTex = TextureCache.get(BOWL_HUD_PROGRESS_TRACK_KEY);
-    const fillTex = TextureCache.get(BOWL_HUD_PROGRESS_FILL_KEY);
-    const frameTex = TextureCache.get(BOWL_HUD_BADGE_FRAME_KEY);
+    const centerY = 18;
+    const r = trackH / 2;
 
     this.orderProgressTrack.clear();
     this.orderProgressFill.clear();
-    this.orderProgressFillMask.clear();
 
-    if (trackTex && trackTex !== PIXI.Texture.EMPTY && trackTex.width > 16) {
-      this.orderProgressTrackSprite.visible = true;
-      this.orderProgressTrackSprite.texture = trackTex;
-      this.orderProgressTrackSprite.width = trackW;
-      this.orderProgressTrackSprite.height = trackH;
-      this.orderProgressTrackSprite.position.set(0, centerY);
+    // 轻量半透明深暖色细长凹槽（克制融景、绝不抢大碗主舞台的视觉焦点）
+    this.orderProgressTrack.beginFill(0x3a200e, 0.22);
+    this.orderProgressTrack.lineStyle(1.5, 0x3a200e, 0.16);
+    this.orderProgressTrack.drawRoundedRect(trackX, centerY - r, trackW, trackH, r);
+    this.orderProgressTrack.endFill();
+    // 顶部极细柔和内反光，增加轻盈玻璃槽质感
+    this.orderProgressTrack.lineStyle(1, 0xffffff, 0.24);
+    this.orderProgressTrack.moveTo(trackX + r, centerY + r + 0.5);
+    this.orderProgressTrack.lineTo(trackX + trackW - r, centerY + r + 0.5);
 
-      // 精确对齐木质进度槽内腔（实测 580x89 内凹槽 x=[0.069..0.931], y=[0.337..0.719]）
-      const innerX = Math.round(trackW * 0.069);
-      const innerW = Math.round(trackW * 0.862);
-      const innerH = Math.round(trackH * 0.42);
-      const innerCenterY = centerY + Math.round(trackH * 0.025);
-
-      if (fillTex && fillTex !== PIXI.Texture.EMPTY && fillTex.width > 16 && completed > 0) {
-        this.orderProgressFillSprite.visible = true;
-        this.orderProgressFillSprite.texture = fillTex;
-        this.orderProgressFillSprite.width = innerW;
-        this.orderProgressFillSprite.height = innerH;
-        this.orderProgressFillSprite.position.set(innerX, innerCenterY);
-
-        const fillW = Math.max(innerH, Math.min(innerW, Math.round(innerW * ratio)));
-        this.orderProgressFillMask.beginFill(0xffffff, 1);
-        this.orderProgressFillMask.drawRoundedRect(
-          innerX,
-          innerCenterY - innerH / 2,
-          fillW,
-          innerH,
-          innerH / 2,
+    if (completed > 0) {
+      const pad = 2;
+      const fillH = trackH - pad * 2;
+      const maxFillW = trackW - pad * 2;
+      const fillW = Math.max(fillH, Math.min(maxFillW, Math.round(maxFillW * ratio)));
+      this.orderProgressFill.beginFill(0x42c266, 0.96);
+      this.orderProgressFill.drawRoundedRect(trackX + pad, centerY - fillH / 2, fillW, fillH, fillH / 2);
+      this.orderProgressFill.endFill();
+      // 轻透上沿亮光带
+      if (fillW > fillH + 4) {
+        this.orderProgressFill.beginFill(0xc6fad0, 0.55);
+        this.orderProgressFill.drawRoundedRect(
+          trackX + pad + 4,
+          centerY - fillH / 2 + 1.5,
+          fillW - 8,
+          Math.max(2.5, fillH * 0.34),
+          2,
         );
-        this.orderProgressFillMask.endFill();
-      } else {
-        this.orderProgressFillSprite.visible = false;
-      }
-    } else {
-      // 极简兜底（贴图尚未就绪前）
-      this.orderProgressTrackSprite.visible = false;
-      this.orderProgressFillSprite.visible = false;
-      this.orderProgressTrack.beginFill(0xf6ebd6, 1);
-      this.orderProgressTrack.lineStyle(3, 0x6b3d1e, 1);
-      this.orderProgressTrack.drawRoundedRect(0, centerY - 13, trackW, 26, 13);
-      this.orderProgressTrack.endFill();
-      if (completed > 0) {
-        const fw = Math.max(22, Math.round((trackW - 8) * ratio));
-        this.orderProgressFill.beginFill(0x52c468, 1);
-        this.orderProgressFill.drawRoundedRect(4, centerY - 9, fw, 18, 9);
         this.orderProgressFill.endFill();
       }
     }
 
-    const badgeCenterX = trackW + ORDER_PROGRESS_BADGE_GAP + ORDER_PROGRESS_BADGE_SIZE / 2;
-    const badgeCenterY = centerY;
-    if (frameTex && frameTex !== PIXI.Texture.EMPTY && frameTex.width > 8) {
-      this.orderProgressBadgeFrameSprite.visible = true;
-      this.orderProgressBadgeFrameSprite.texture = frameTex;
-      const frameScale = (ORDER_PROGRESS_BADGE_SIZE + 4) / Math.max(frameTex.width, frameTex.height);
-      this.orderProgressBadgeFrameSprite.scale.set(frameScale);
-      this.orderProgressBadgeFrameSprite.position.set(badgeCenterX, badgeCenterY);
-    } else {
-      this.orderProgressBadgeFrameSprite.visible = false;
-    }
+    // 左侧紧凑清爽进度数字（与每日限定 0/15 同款轻量化阅读流）
+    this.orderProgressText.text = `${completed}/${total}`;
+    this.orderProgressText.position.set(trackX - 10, centerY);
 
-    const innerBadgeSize = 50;
+    // 右侧直接轻落目标徽章/国别图钉（移除冗余瓷盘托底，仅留极轻接地柔影）
+    const badgeSize = ORDER_PROGRESS_BADGE_SIZE;
+    const badgeCenterX = trackX + trackW + ORDER_PROGRESS_BADGE_GAP + badgeSize / 2;
+    this.orderProgressTrack.beginFill(0x3a200e, 0.14);
+    this.orderProgressTrack.drawEllipse(badgeCenterX, centerY + badgeSize * 0.38, badgeSize * 0.34, 4.5);
+    this.orderProgressTrack.endFill();
+
     this.orderProgressBadgeRoot.position.set(
-      Math.round(badgeCenterX - innerBadgeSize / 2),
-      Math.round(badgeCenterY - innerBadgeSize / 2),
+      Math.round(badgeCenterX - badgeSize / 2),
+      Math.round(centerY - badgeSize / 2 - 1),
     );
     if (this.activeWorldCtx) {
       this.orderProgressBadgeRoot.removeChildren();
@@ -1877,19 +1836,16 @@ export class BowlScene implements Scene {
       if (pinTex && pinTex.width > 4) {
         const sp = new PIXI.Sprite(pinTex);
         sp.anchor.set(0.5);
-        const sc = (innerBadgeSize * 1.06) / Math.max(pinTex.width, pinTex.height);
+        const sc = (badgeSize * 1.04) / Math.max(pinTex.width, pinTex.height);
         sp.scale.set(sc);
-        sp.position.set(innerBadgeSize / 2, innerBadgeSize / 2);
+        sp.position.set(badgeSize / 2, badgeSize / 2);
         this.orderProgressBadgeRoot.addChild(sp);
       }
     } else {
       const badge = getBowlBadgeDef(this.levelDef?.levelNumber ?? 1);
       const tex = TextureCache.get(`bowl_badge_${badge.levelNumber}`);
-      mountBowlBadgeIcon(this.orderProgressBadgeRoot, badge, tex, innerBadgeSize, { locked: true });
+      mountBowlBadgeIcon(this.orderProgressBadgeRoot, badge, tex, badgeSize, { locked: true });
     }
-
-    this.orderProgressText.text = `${completed}/${total}`;
-    this.orderProgressText.position.set(Math.round(trackW / 2), centerY + 1);
   }
 
   private async preloadTextures(): Promise<void> {
@@ -1902,9 +1858,6 @@ export class BowlScene implements Scene {
     const jobs: Promise<unknown>[] = [];
     jobs.push(TextureCache.load('bowl_tool_sheet', BOWL_TOOL_SHEET_TEXTURE));
     jobs.push(TextureCache.load(BOWL_HUD_TITLE_PLAQUE_KEY, BOWL_HUD_TITLE_PLAQUE_ASSET));
-    jobs.push(TextureCache.load(BOWL_HUD_PROGRESS_TRACK_KEY, BOWL_HUD_PROGRESS_TRACK_ASSET));
-    jobs.push(TextureCache.load(BOWL_HUD_PROGRESS_FILL_KEY, BOWL_HUD_PROGRESS_FILL_ASSET));
-    jobs.push(TextureCache.load(BOWL_HUD_BADGE_FRAME_KEY, BOWL_HUD_BADGE_FRAME_ASSET));
     jobs.push(TextureCache.load('bowl_tool_panels', BOWL_TOOL_PANELS_TEXTURE));
     jobs.push(TextureCache.load('ui_panel_free_btn', UI_PANEL_FREE_BTN_TEXTURE));
     jobs.push(TextureCache.load('bowl_plates', BOWL_PLATES_TEXTURE));
