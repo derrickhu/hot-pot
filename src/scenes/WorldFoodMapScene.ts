@@ -33,6 +33,7 @@ import {
   hasActiveTempVisa,
   hasClaimableWorldMilestone,
   isCountryUnlocked,
+  isWorldFoodTourUnlocked,
   type WorldCountryProgressView,
 } from '@/game/WorldFoodTourState';
 import { setPendingWorldPotSession } from '@/game/WorldPotRuntimeHelper';
@@ -244,6 +245,10 @@ export class WorldFoodMapScene implements Scene {
   }
 
   onEnter(): void {
+    if (!isWorldFoodTourUnlocked()) {
+      SceneManager.switchTo('home');
+      return;
+    }
     this.launchingPot = false;
     this.closeModal();
     warmupRewardedAd();

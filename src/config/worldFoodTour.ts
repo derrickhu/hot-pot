@@ -99,7 +99,7 @@ export const WORLD_DAILY_AD_TICKET_CAP = 2;
 export const WORLD_DAILY_COIN_TICKET_CAP = 1;
 export const WORLD_COIN_TICKET_PRICE = 80;
 
-export const UNLOCK_LEVEL_WORLD_FOOD_TOUR = 6;
+export const UNLOCK_LEVEL_WORLD_FOOD_TOUR = 10;
 export const WORLD_FOOD_HOME_ICON_PATH =
   'subpackages/gacha_assets/assets/images/home_v2/home_world_food_btn_v1.png';
 export const WORLD_FOOD_HOME_ICON_KEY = 'home_v2_world_food_btn';

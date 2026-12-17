@@ -46,6 +46,7 @@ import {
   getTotalWorldClears,
   getWorldHomeStatusHint,
   hasClaimableWorldMilestone,
+  isWorldFoodTourUnlocked,
 } from '@/game/WorldFoodTourState';
 import { CoinBar, COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH } from '@/gameobjects/CoinBar';
 import { HomeHeroStage } from '@/gameobjects/HomeHeroStage';
@@ -1362,7 +1363,7 @@ export class HomeScene implements Scene {
   }
 
   private isWorldFoodModeUnlocked(): boolean {
-    return this.highestReachedBowlLevel() >= UNLOCK_LEVEL_WORLD_FOOD_TOUR || getTotalWorldClears() > 0;
+    return isWorldFoodTourUnlocked();
   }
 
   private bouncePlayHeroCta(): void {
@@ -1570,14 +1571,16 @@ export class HomeScene implements Scene {
     this.worldFoodEntryBadgeDot.visible = claimable;
     this.worldFoodPulseActive = claimable;
     this.worldFoodEntryHint.text = '吃遍世界';
-    this.worldFoodEntrySub.text = unlocked ? getWorldHomeStatusHint() : `${UNLOCK_LEVEL_WORLD_FOOD_TOUR}关解锁`;
-    (this.worldFoodEntrySub.style as PIXI.TextStyle).fill = unlocked ? 0xffe57f : 0xf5e5d0;
+    this.worldFoodEntrySub.text = unlocked
+      ? getWorldHomeStatusHint()
+      : `通关关卡${UNLOCK_LEVEL_WORLD_FOOD_TOUR}解锁`;
+    (this.worldFoodEntrySub.style as PIXI.TextStyle).fill = unlocked ? 0xffe57f : 0xfff1d6;
     destroyContainerChildren(this.worldFoodEntryGlow);
     this.worldFoodEntryGlow.addChild(
       createSoftWarmAuraSprite(
         claimable ? 236 : 204,
         0xfff0b2,
-        claimable ? 0.72 : (unlocked ? 0.46 : 0.24),
+        claimable ? 0.72 : (unlocked ? 0.46 : 0.22),
       ),
     );
   }
@@ -2175,7 +2178,7 @@ export class HomeScene implements Scene {
 
   private async enterWorldFoodMapWithLoading(): Promise<void> {
     if (!this.isWorldFoodModeUnlocked()) {
-      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_WORLD_FOOD_TOUR}关即可起飞吃遍世界！`);
+      this.showHomeToast(`通关关卡${UNLOCK_LEVEL_WORLD_FOOD_TOUR}即可解锁「吃遍世界」！`);
       this.bouncePlayHeroCta();
       return;
     }

@@ -2,6 +2,7 @@ import { analytics } from '@/analytics';
 import { WORLD_FOOD_TOUR_KEY } from '@/config/CloudConfig';
 import {
   getWorldCountryDef,
+  UNLOCK_LEVEL_WORLD_FOOD_TOUR,
   WORLD_COIN_TICKET_PRICE,
   WORLD_CROSS_MODE_CLEARS_PER_TICKET,
   WORLD_DAILY_AD_TICKET_CAP,
@@ -14,6 +15,10 @@ import {
   type WorldPassportMilestoneDef,
 } from '@/config/worldFoodTour';
 import { PersistService } from '@/core/PersistService';
+import {
+  getMaxUnlockedBowlBadgeLevelNumber,
+  getMaxUnlockedBowlLevelIndex,
+} from '@/game/BowlProgress';
 import { addStarTokens } from '@/game/CosmeticCollectionState';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
 import { addCoins, spendCoins } from '@/game/Wallet';
@@ -176,6 +181,16 @@ function readState(now: Date = new Date()): PersistedWorldFoodTourState {
 
 function writeState(state: PersistedWorldFoodTourState): void {
   PersistService.writeJSON(WORLD_FOOD_TOUR_KEY, state);
+}
+
+/** 返回主线已通关关数（用于判断「通关关卡10解锁」等副玩法准入） */
+export function getWorldFoodUnlockClearedCount(): number {
+  return Math.max(0, getMaxUnlockedBowlBadgeLevelNumber(), getMaxUnlockedBowlLevelIndex());
+}
+
+/** 严格准入：必须真实通关闯关模式第 10 关（cleared >= 10）才开放「吃遍世界」 */
+export function isWorldFoodTourUnlocked(): boolean {
+  return getWorldFoodUnlockClearedCount() >= UNLOCK_LEVEL_WORLD_FOOD_TOUR;
 }
 
 export function getCountryClearedStages(countryId: WorldCountryId): number {
@@ -513,11 +528,20 @@ export function buyWorldTicketWithCoins(
   return { ok: true, remaining, coinRemaining };
 }
 
-/** 跨玩法联动赚机票：在主线/每日限定/果茶店/果切累计完成每 3 局自动送 1 张机票（每日上限 2 张） */
+/** 跨玩法联动赚机票：仅在解锁「吃遍世界」后生效，每完成 3 局自动送 1 张机票（每日上限 2 张） */
 export function recordCrossModeClearForWorldTicket(
   source: WorldCrossModeSource,
   now: Date = new Date(),
 ): CrossModeTicketProgressResult {
+  if (!isWorldFoodTourUnlocked()) {
+    return {
+      grantedTicket: false,
+      totalTickets: 0,
+      clearsInCycle: 0,
+      clearsPerTicket: WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+      cappedToday: false,
+    };
+  }
   const s = readState(now);
   if (s.dailyCrossModeTicketsEarned >= WORLD_DAILY_CROSS_MODE_TICKET_CAP) {
     return {

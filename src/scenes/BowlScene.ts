@@ -46,6 +46,7 @@ import {
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { FRUIT_MAP, type FruitConfig, type FruitId } from '@/config/fruits';
 import {
+  UNLOCK_LEVEL_WORLD_FOOD_TOUR,
   WORLD_FOOD_PROP_BOARDING_PASS,
   WORLD_FOOD_PROP_CHEESE_LID,
   WORLD_FOOD_PROP_STEAM_CLOUD,
@@ -5531,6 +5532,10 @@ export class BowlScene implements Scene {
           levelId: clearedLevelNum,
           extra: { is_master: false, base_coins: coinReward.totalCoins, cap_remaining: clearDoubleStatus.remaining },
         });
+      }
+      const unlockedWorldJustNow = isFirstClear && clearedLevelNum === UNLOCK_LEVEL_WORLD_FOOD_TOUR;
+      if (unlockedWorldJustNow) {
+        this.toast('恭喜解锁「吃遍世界」，回首页开启环球美食之旅！');
       }
       this.levelClearOverlay.show({
         newFruitIds: introduced,
