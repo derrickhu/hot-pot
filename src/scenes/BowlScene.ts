@@ -217,6 +217,14 @@ import {
 } from '@/utils/tutorialState';
 
 const BOWL_TOOL_SHEET_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_tool_buttons.png`;
+const BOWL_HUD_TITLE_PLAQUE_KEY = 'bowl_hud_title_plaque';
+const BOWL_HUD_TITLE_PLAQUE_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_title_plaque.png`;
+const BOWL_HUD_PROGRESS_TRACK_KEY = 'bowl_hud_progress_track';
+const BOWL_HUD_PROGRESS_TRACK_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_progress_track.png`;
+const BOWL_HUD_PROGRESS_FILL_KEY = 'bowl_hud_progress_fill';
+const BOWL_HUD_PROGRESS_FILL_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_progress_fill.png`;
+const BOWL_HUD_BADGE_FRAME_KEY = 'bowl_hud_badge_frame';
+const BOWL_HUD_BADGE_FRAME_ASSET = `${BOWL_IMAGES_ROOT}/bowl_hud_badge_frame.png`;
 const BOWL_TOOL_PANELS_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_tool_panels.png`;
 const UI_PANEL_FREE_BTN_TEXTURE = `${BOWL_IMAGES_ROOT}/ui_panel_free_btn.png`;
 const BOWL_PLATES_TEXTURE = `${BOWL_IMAGES_ROOT}/bowl_plates.png`;
@@ -445,9 +453,10 @@ const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
 const BUFFER_STRIP_PAD = 10;
 const BUFFER_STRIP_GAP_BASE = 6;
 const ORDER_PROGRESS_TICK_COUNT = 6;
-const ORDER_PROGRESS_TRACK_W = 500;
-const ORDER_PROGRESS_BADGE_SIZE = 72;
-const ORDER_PROGRESS_BADGE_GAP = 28;
+const ORDER_PROGRESS_TRACK_W = 520;
+const ORDER_PROGRESS_TRACK_H = 56;
+const ORDER_PROGRESS_BADGE_SIZE = 74;
+const ORDER_PROGRESS_BADGE_GAP = 16;
 
 function orderProgressRootX(logicWidth: number): number {
   return Math.round((logicWidth - (ORDER_PROGRESS_TRACK_W + ORDER_PROGRESS_BADGE_GAP + ORDER_PROGRESS_BADGE_SIZE)) / 2);
@@ -597,9 +606,9 @@ const BOWL_CENTER_Y_SHIFT = -80;
 const TOOL_LABELS = ['加菜碟', '移除', '打乱'] as const;
 const TOOL_FALLBACK_COLORS = [0xd85e4d, 0xde6b3f, 0x73ac4a] as const;
 
-/** 底部三钮较长边在逻辑坐标下的目标长度（曾用 100，与 designWidth 成比便于读与点） */
+/** 底部三钮较长边在逻辑坐标下的目标长度（与暖木瓷碟手绘方形钮黄金比例对齐） */
 function toolButtonDisplayTarget(): number {
-  return Math.round(Game.logicWidth * 0.22);
+  return Math.round(Game.logicWidth * 0.208);
 }
 
 interface OrderBubbleView {
@@ -718,12 +727,20 @@ export class BowlScene implements Scene {
   private readonly orderProgressRoot = new PIXI.Container();
   private readonly orderProgressTrack = new PIXI.Graphics();
   private readonly orderProgressFill = new PIXI.Graphics();
+  private readonly orderProgressTrackSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly orderProgressFillSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly orderProgressFillMask = new PIXI.Graphics();
+  private readonly orderProgressBadgeFrameSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly orderProgressTicks: PIXI.Graphics[] = [];
   private readonly orderProgressBadgeRoot = new PIXI.Container();
   private readonly orderProgressText = new PIXI.Text('', {
-    fontSize: 18,
-    fill: 0x6f533c,
-    fontWeight: '800',
+    fontFamily: STORYBOOK_FONT_FAMILY,
+    fontSize: 18.5,
+    fill: 0x4d250d,
+    fontWeight: '900',
+    stroke: 0xfffaf0,
+    strokeThickness: 4.5,
+    lineJoin: 'round',
   });
   private readonly orderViews: OrderBubbleView[] = [];
   /** 底部暂存槽：子节点 [背景, 水果挂载点] */
@@ -803,6 +820,7 @@ export class BowlScene implements Scene {
   private readonly themeHeaderDecor = new PIXI.Graphics();
   private readonly themeBoard = new PIXI.Graphics();
   private hudPillBg!: PIXI.Graphics;
+  private readonly hudTitlePlaqueSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private hudLevelText!: PIXI.Text;
   /** 餐盖图标，与参考图一致放在关卡与剩余订单数之间 */
   private hudCloche = new PIXI.Container();
@@ -810,9 +828,10 @@ export class BowlScene implements Scene {
   private readonly levelPassRateHintRoot = new PIXI.Container();
   private levelPassRateHintTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** 底部三工具槽（预加载后可能换为雪碧条贴图） */
+  /** 底部三工具槽（手绘暖木瓷碟按钮 + 清晰中文木牌标 + 单一智能角标） */
   private readonly toolSlots: PIXI.Container[] = [];
   private readonly toolInventoryBadges: PIXI.Container[] = [];
+  private readonly toolInventoryBadgeBgs: PIXI.Graphics[] = [];
   private readonly toolInventoryBadgeTexts: PIXI.Text[] = [];
 
   /**
@@ -1306,7 +1325,7 @@ export class BowlScene implements Scene {
     this.container.addChild(this.themeBg, this.themeBackdropSprite, this.themeHeaderDecor);
     this.paintSceneTheme(this.currentTheme);
 
-    this.settingsBtnRoot.position.set(58, Game.safeTop + 42);
+    this.settingsBtnRoot.position.set(52, Game.safeTop + 42);
     this.settingsBtnRoot.eventMode = 'static';
     this.settingsBtnRoot.cursor = 'pointer';
     this.mountGameplaySettingsButton();
@@ -1328,26 +1347,31 @@ export class BowlScene implements Scene {
     });
     this.container.addChild(this.settingsBtnRoot);
 
-    this.coinBar.scale.set(0.88);
-    this.coinBar.position.set(106, Game.safeTop + 42);
+    this.coinBar.scale.set(0.84);
+    this.coinBar.position.set(114, Game.safeTop + 42);
     this.container.addChild(this.coinBar);
 
     this.syncGmButtonVisibility();
 
     this.hudPillBg = new PIXI.Graphics();
-    this.container.addChild(this.hudPillBg);
+    this.hudTitlePlaqueSprite.anchor.set(0.5);
+    this.hudTitlePlaqueSprite.visible = false;
+    this.container.addChild(this.hudPillBg, this.hudTitlePlaqueSprite);
 
     const levelText = new PIXI.Text('第1关', {
-      fontSize: 26,
-      fill: 0xffe58a,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 23,
+      fill: 0x4d250d,
       fontWeight: '900',
-      letterSpacing: 1.2,
-      stroke: 0x4b2e19,
-      strokeThickness: 3,
+      letterSpacing: 1,
+      stroke: 0xfffaf0,
+      strokeThickness: 3.5,
+      lineJoin: 'round',
       // 真机 Canvas 对 PIXI.Text 阴影合成不稳定，容易把按钮文字染出黑边。
       dropShadow: false,
     });
     levelText.anchor.set(0.5);
+    levelText.resolution = 2;
     this.container.addChild(levelText);
     this.hudLevelText = levelText;
 
@@ -1589,6 +1613,7 @@ export class BowlScene implements Scene {
       const inventoryBadge = this.createToolInventoryBadge();
       inventoryBadge.visible = false;
       this.toolInventoryBadges.push(inventoryBadge);
+      this.toolInventoryBadgeBgs.push(inventoryBadge.getChildAt(0) as PIXI.Graphics);
       this.toolInventoryBadgeTexts.push(inventoryBadge.getChildAt(1) as PIXI.Text);
       slot.visible = false;
       this.toolSlots.push(slot);
@@ -1661,9 +1686,10 @@ export class BowlScene implements Scene {
     const themeKey = this.levelDef.themeKey ?? getBowlThemeKeyForLevel(this.levelDef.levelNumber);
     this.currentTheme = getBowlTheme(themeKey);
     this.paintSceneTheme(this.currentTheme);
-    this.hudLevelText.style.fill = this.currentTheme.hudText;
-    this.hudLevelText.style.stroke = this.currentTheme.hudOuter;
-    this.hudRemainderText.style.fill = this.currentTheme.hudText;
+    // 顶部暖木奶油手绘招牌配深焦糖巧克力墨字，跨所有关卡主题保持高对比统一质感
+    this.hudLevelText.style.fill = 0x4d250d;
+    this.hudLevelText.style.stroke = 0xfffaf0;
+    this.hudRemainderText.style.fill = 0x4d250d;
   }
 
   private paintSceneTheme(theme: BowlThemeDef): void {
@@ -1742,17 +1768,25 @@ export class BowlScene implements Scene {
 
   private mountOrderProgressDisplay(): void {
     this.orderProgressRoot.removeChildren();
-    this.orderProgressRoot.addChild(this.orderProgressTrack, this.orderProgressFill);
     this.orderProgressTicks.length = 0;
 
-    for (let i = 0; i < ORDER_PROGRESS_TICK_COUNT; i += 1) {
-      const tick = new PIXI.Graphics();
-      this.orderProgressTicks.push(tick);
-      this.orderProgressRoot.addChild(tick);
-    }
+    this.orderProgressTrackSprite.anchor.set(0, 0.5);
+    this.orderProgressFillSprite.anchor.set(0, 0.5);
+    this.orderProgressFillSprite.mask = this.orderProgressFillMask;
+    this.orderProgressBadgeFrameSprite.anchor.set(0.5);
+    this.orderProgressText.anchor.set(0.5);
+    this.orderProgressText.resolution = 2;
 
-    this.orderProgressBadgeRoot.position.set(ORDER_PROGRESS_TRACK_W + ORDER_PROGRESS_BADGE_GAP, -7);
-    this.orderProgressRoot.addChild(this.orderProgressBadgeRoot, this.orderProgressText);
+    this.orderProgressRoot.addChild(
+      this.orderProgressTrack,
+      this.orderProgressFill,
+      this.orderProgressTrackSprite,
+      this.orderProgressFillSprite,
+      this.orderProgressFillMask,
+      this.orderProgressBadgeFrameSprite,
+      this.orderProgressBadgeRoot,
+      this.orderProgressText,
+    );
   }
 
   private refreshOrderProgressDisplay(): void {
@@ -1760,46 +1794,102 @@ export class BowlScene implements Scene {
     const completed = Math.max(0, Math.min(total, total - this.ordersRemaining));
     const ratio = this.totalOrdersForProgress > 0 ? completed / total : this.totalRemainingInLevel() <= 0 ? 1 : 0;
     const trackW = ORDER_PROGRESS_TRACK_W;
-    const segmentCount = ORDER_PROGRESS_TICK_COUNT;
-    const segmentGap = 16;
-    const segmentH = 22;
-    const segmentY = 18;
-    const segmentW = Math.floor((trackW - segmentGap * (segmentCount - 1)) / segmentCount);
-    const activeSegments = completed <= 0 ? 0 : Math.min(segmentCount, Math.ceil(ratio * segmentCount));
+    const trackH = ORDER_PROGRESS_TRACK_H;
+    const centerY = 24;
+
+    const trackTex = TextureCache.get(BOWL_HUD_PROGRESS_TRACK_KEY);
+    const fillTex = TextureCache.get(BOWL_HUD_PROGRESS_FILL_KEY);
+    const frameTex = TextureCache.get(BOWL_HUD_BADGE_FRAME_KEY);
 
     this.orderProgressTrack.clear();
     this.orderProgressFill.clear();
+    this.orderProgressFillMask.clear();
 
-    for (let i = 0; i < segmentCount; i += 1) {
-      const tick = this.orderProgressTicks[i]!;
-      const x = i * (segmentW + segmentGap);
-      const active = i < activeSegments;
-      tick.clear();
-      tick.lineStyle(0);
-      tick.beginFill(active ? 0x69d465 : 0xe5e0d5, 1);
-      tick.drawRoundedRect(x, segmentY, segmentW, segmentH, segmentH / 2);
-      tick.endFill();
+    if (trackTex && trackTex !== PIXI.Texture.EMPTY && trackTex.width > 16) {
+      this.orderProgressTrackSprite.visible = true;
+      this.orderProgressTrackSprite.texture = trackTex;
+      this.orderProgressTrackSprite.width = trackW;
+      this.orderProgressTrackSprite.height = trackH;
+      this.orderProgressTrackSprite.position.set(0, centerY);
+
+      // 精确对齐木质进度槽内腔（实测 580x89 内凹槽 x=[0.069..0.931], y=[0.337..0.719]）
+      const innerX = Math.round(trackW * 0.069);
+      const innerW = Math.round(trackW * 0.862);
+      const innerH = Math.round(trackH * 0.42);
+      const innerCenterY = centerY + Math.round(trackH * 0.025);
+
+      if (fillTex && fillTex !== PIXI.Texture.EMPTY && fillTex.width > 16 && completed > 0) {
+        this.orderProgressFillSprite.visible = true;
+        this.orderProgressFillSprite.texture = fillTex;
+        this.orderProgressFillSprite.width = innerW;
+        this.orderProgressFillSprite.height = innerH;
+        this.orderProgressFillSprite.position.set(innerX, innerCenterY);
+
+        const fillW = Math.max(innerH, Math.min(innerW, Math.round(innerW * ratio)));
+        this.orderProgressFillMask.beginFill(0xffffff, 1);
+        this.orderProgressFillMask.drawRoundedRect(
+          innerX,
+          innerCenterY - innerH / 2,
+          fillW,
+          innerH,
+          innerH / 2,
+        );
+        this.orderProgressFillMask.endFill();
+      } else {
+        this.orderProgressFillSprite.visible = false;
+      }
+    } else {
+      // 极简兜底（贴图尚未就绪前）
+      this.orderProgressTrackSprite.visible = false;
+      this.orderProgressFillSprite.visible = false;
+      this.orderProgressTrack.beginFill(0xf6ebd6, 1);
+      this.orderProgressTrack.lineStyle(3, 0x6b3d1e, 1);
+      this.orderProgressTrack.drawRoundedRect(0, centerY - 13, trackW, 26, 13);
+      this.orderProgressTrack.endFill();
+      if (completed > 0) {
+        const fw = Math.max(22, Math.round((trackW - 8) * ratio));
+        this.orderProgressFill.beginFill(0x52c468, 1);
+        this.orderProgressFill.drawRoundedRect(4, centerY - 9, fw, 18, 9);
+        this.orderProgressFill.endFill();
+      }
     }
 
+    const badgeCenterX = trackW + ORDER_PROGRESS_BADGE_GAP + ORDER_PROGRESS_BADGE_SIZE / 2;
+    const badgeCenterY = centerY;
+    if (frameTex && frameTex !== PIXI.Texture.EMPTY && frameTex.width > 8) {
+      this.orderProgressBadgeFrameSprite.visible = true;
+      this.orderProgressBadgeFrameSprite.texture = frameTex;
+      const frameScale = (ORDER_PROGRESS_BADGE_SIZE + 4) / Math.max(frameTex.width, frameTex.height);
+      this.orderProgressBadgeFrameSprite.scale.set(frameScale);
+      this.orderProgressBadgeFrameSprite.position.set(badgeCenterX, badgeCenterY);
+    } else {
+      this.orderProgressBadgeFrameSprite.visible = false;
+    }
+
+    const innerBadgeSize = 50;
+    this.orderProgressBadgeRoot.position.set(
+      Math.round(badgeCenterX - innerBadgeSize / 2),
+      Math.round(badgeCenterY - innerBadgeSize / 2),
+    );
     if (this.activeWorldCtx) {
       this.orderProgressBadgeRoot.removeChildren();
       const pinTex = TextureCache.get(`wf_pin_${this.activeWorldCtx.country.id}`);
       if (pinTex && pinTex.width > 4) {
         const sp = new PIXI.Sprite(pinTex);
         sp.anchor.set(0.5);
-        const sc = (ORDER_PROGRESS_BADGE_SIZE * 1.05) / Math.max(pinTex.width, pinTex.height);
+        const sc = (innerBadgeSize * 1.06) / Math.max(pinTex.width, pinTex.height);
         sp.scale.set(sc);
-        sp.position.set(ORDER_PROGRESS_BADGE_SIZE / 2, ORDER_PROGRESS_BADGE_SIZE / 2);
+        sp.position.set(innerBadgeSize / 2, innerBadgeSize / 2);
         this.orderProgressBadgeRoot.addChild(sp);
       }
     } else {
       const badge = getBowlBadgeDef(this.levelDef?.levelNumber ?? 1);
       const tex = TextureCache.get(`bowl_badge_${badge.levelNumber}`);
-      mountBowlBadgeIcon(this.orderProgressBadgeRoot, badge, tex, ORDER_PROGRESS_BADGE_SIZE, { locked: true });
+      mountBowlBadgeIcon(this.orderProgressBadgeRoot, badge, tex, innerBadgeSize, { locked: true });
     }
 
     this.orderProgressText.text = `${completed}/${total}`;
-    this.orderProgressText.position.set(0, 50);
+    this.orderProgressText.position.set(Math.round(trackW / 2), centerY + 1);
   }
 
   private async preloadTextures(): Promise<void> {
@@ -1811,6 +1901,10 @@ export class BowlScene implements Scene {
     ]);
     const jobs: Promise<unknown>[] = [];
     jobs.push(TextureCache.load('bowl_tool_sheet', BOWL_TOOL_SHEET_TEXTURE));
+    jobs.push(TextureCache.load(BOWL_HUD_TITLE_PLAQUE_KEY, BOWL_HUD_TITLE_PLAQUE_ASSET));
+    jobs.push(TextureCache.load(BOWL_HUD_PROGRESS_TRACK_KEY, BOWL_HUD_PROGRESS_TRACK_ASSET));
+    jobs.push(TextureCache.load(BOWL_HUD_PROGRESS_FILL_KEY, BOWL_HUD_PROGRESS_FILL_ASSET));
+    jobs.push(TextureCache.load(BOWL_HUD_BADGE_FRAME_KEY, BOWL_HUD_BADGE_FRAME_ASSET));
     jobs.push(TextureCache.load('bowl_tool_panels', BOWL_TOOL_PANELS_TEXTURE));
     jobs.push(TextureCache.load('ui_panel_free_btn', UI_PANEL_FREE_BTN_TEXTURE));
     jobs.push(TextureCache.load('bowl_plates', BOWL_PLATES_TEXTURE));
@@ -1939,7 +2033,7 @@ export class BowlScene implements Scene {
   }
 
   private mountGameplaySettingsButton(): void {
-    mountPauseEntryButtonSprite(this.settingsBtnRoot, TextureCache.get(PAUSE_ENTRY_BTN_TEXTURE_KEY), 82);
+    mountPauseEntryButtonSprite(this.settingsBtnRoot, TextureCache.get(PAUSE_ENTRY_BTN_TEXTURE_KEY), 72);
   }
 
   private applyBowlArtTextures(): void {
@@ -2891,9 +2985,10 @@ export class BowlScene implements Scene {
     this.showWinOverlay();
   }
 
-  /** 雪碧条三列：左加菜碟、中移除、右打乱；失败则保留矢量兜底 */
+  /** 雪碧条三列（暖木瓷碟手绘方形钮）：左加菜碟、中移除、右打乱；底唇叠渲染锐利中文名 + 右上角单一智能角标 */
   private mountToolButtons(): void {
     const sheet = TextureCache.get('bowl_tool_sheet');
+    const target = toolButtonDisplayTarget();
     for (let i = 0; i < 3; i += 1) {
       const slot = this.toolSlots[i];
       slot.removeChildren();
@@ -2907,20 +3002,38 @@ export class BowlScene implements Scene {
         const sp = new PIXI.Sprite(sub);
         sp.eventMode = 'none';
         sp.anchor.set(0.5);
-        const target = toolButtonDisplayTarget();
         const sc = target / Math.max(w, sheet.height);
         sp.scale.set(sc);
         slot.addChild(sp);
+
+        // 精准落在暖木底部铭牌唇上的清晰手绘文字（无模糊烘焙字！）
+        const labelTxt = new PIXI.Text(TOOL_LABELS[i], {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: Math.round(target * 0.155),
+          fill: 0xfff9ea,
+          fontWeight: '900',
+          stroke: 0x4a210a,
+          strokeThickness: 4.5,
+          lineJoin: 'round',
+        });
+        labelTxt.anchor.set(0.5);
+        labelTxt.resolution = 2;
+        labelTxt.eventMode = 'none';
+        labelTxt.position.set(0, Math.round(target * 0.272));
+        slot.addChild(labelTxt);
+
         const dw = w * sc;
         const dh = sheet.height * sc;
         slot.hitArea = new PIXI.Rectangle(-dw / 2, -dh / 2, dw, dh);
       } else {
         slot.visible = false;
         slot.addChild(this.createToolButtonFallback(TOOL_LABELS[i], TOOL_FALLBACK_COLORS[i]));
-        const r = toolButtonDisplayTarget() * 0.58;
+        const r = target * 0.58;
         slot.hitArea = new PIXI.Circle(0, 8, r);
       }
-      slot.addChild(this.toolInventoryBadges[i]!);
+      const badge = this.toolInventoryBadges[i]!;
+      badge.position.set(Math.round(target * 0.39), -Math.round(target * 0.39));
+      slot.addChild(badge);
     }
     this.refreshToolInventoryBadges();
   }
@@ -6344,41 +6457,48 @@ export class BowlScene implements Scene {
   }
 
   private layoutHudHeaderPill(): void {
-    const pillTop = Game.safeTop + 19;
-    const pillH = 52;
-    const pillCenterX = Game.logicWidth / 2 + 18;
-    const pillCenterY = pillTop + pillH / 2;
-    const maxTextW = 248;
+    const pillCenterY = Game.safeTop + 42;
+    const pillCenterX = Game.logicWidth / 2 + 22;
     this.hudCloche.visible = false;
     this.hudRemainderText.visible = false;
 
+    const plaqueTex = TextureCache.get(BOWL_HUD_TITLE_PLAQUE_KEY);
+    if (plaqueTex && plaqueTex !== PIXI.Texture.EMPTY && plaqueTex.width > 16) {
+      this.hudPillBg.clear();
+      this.hudTitlePlaqueSprite.visible = true;
+      this.hudTitlePlaqueSprite.texture = plaqueTex;
+      const targetW = 282;
+      const targetH = Math.round(targetW * (plaqueTex.height / plaqueTex.width));
+      this.hudTitlePlaqueSprite.width = targetW;
+      this.hudTitlePlaqueSprite.height = targetH;
+      this.hudTitlePlaqueSprite.position.set(pillCenterX, pillCenterY);
+
+      const maxTextW = 216;
+      this.hudLevelText.scale.set(1);
+      if (this.hudLevelText.width > maxTextW) {
+        this.hudLevelText.scale.set(maxTextW / this.hudLevelText.width);
+      }
+      this.hudLevelText.position.set(pillCenterX, pillCenterY + 1);
+      return;
+    }
+
+    // 贴图加载前的柔和暖木兜底
+    this.hudTitlePlaqueSprite.visible = false;
+    const pillTop = Game.safeTop + 17;
+    const pillH = 50;
+    const maxTextW = 230;
     this.hudLevelText.scale.set(1);
     if (this.hudLevelText.width > maxTextW) {
       this.hudLevelText.scale.set(maxTextW / this.hudLevelText.width);
     }
-    this.hudLevelText.position.set(pillCenterX, pillCenterY - 1);
+    this.hudLevelText.position.set(pillCenterX, pillCenterY);
 
-    const pillW = Math.max(246, Math.min(296, this.hudLevelText.width + 64));
+    const pillW = Math.max(236, Math.min(278, this.hudLevelText.width + 52));
     const pillLeft = Math.round(pillCenterX - pillW / 2);
     this.hudPillBg.clear();
-    this.hudPillBg.beginFill(this.currentTheme.hudOuter, 0.22);
-    this.hudPillBg.drawRoundedRect(pillLeft + 3, pillTop + 5, pillW, pillH, 22);
-    this.hudPillBg.endFill();
-    this.hudPillBg.beginFill(this.currentTheme.hudOuter, 0.96);
-    this.hudPillBg.drawRoundedRect(pillLeft, pillTop, pillW, pillH, 22);
-    this.hudPillBg.endFill();
-    this.hudPillBg.beginFill(this.currentTheme.hudInner, 0.92);
-    this.hudPillBg.drawRoundedRect(pillLeft + 5, pillTop + 5, pillW - 10, pillH - 10, 17);
-    this.hudPillBg.endFill();
-    this.hudPillBg.lineStyle(2.5, this.currentTheme.hudStroke, 0.95);
-    this.hudPillBg.drawRoundedRect(pillLeft + 2, pillTop + 2, pillW - 4, pillH - 4, 20);
-    this.hudPillBg.lineStyle(1.5, this.currentTheme.hudStroke, 0.42);
-    this.hudPillBg.moveTo(pillLeft + 34, pillTop + 12);
-    this.hudPillBg.lineTo(pillLeft + pillW - 34, pillTop + 12);
-    this.hudPillBg.lineStyle(0);
-    this.hudPillBg.beginFill(this.currentTheme.hudStroke, 0.9);
-    this.hudPillBg.drawCircle(pillLeft + 24, pillCenterY, 4);
-    this.hudPillBg.drawCircle(pillLeft + pillW - 24, pillCenterY, 4);
+    this.hudPillBg.beginFill(0xfff6e2, 0.96);
+    this.hudPillBg.lineStyle(3.5, 0x6b3d1e, 1);
+    this.hudPillBg.drawRoundedRect(pillLeft, pillTop, pillW, pillH, 16);
     this.hudPillBg.endFill();
   }
 
@@ -7413,20 +7533,19 @@ export class BowlScene implements Scene {
   private createToolInventoryBadge(): PIXI.Container {
     const root = new PIXI.Container();
     root.eventMode = 'none';
-    root.position.set(38, -48);
+    root.position.set(58, -58);
     const bg = new PIXI.Graphics();
-    bg.beginFill(0xff4f43, 1);
-    bg.lineStyle(3, 0xffffff, 1);
-    bg.drawCircle(0, 0, 19);
-    bg.endFill();
     const text = new PIXI.Text('', {
-      fontSize: 18,
-      fill: 0xffffff,
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: 0xfffef8,
       fontWeight: '900',
-      stroke: 0x8b241e,
-      strokeThickness: 3,
+      stroke: 0x3b1f0d,
+      strokeThickness: 3.5,
+      lineJoin: 'round',
     });
     text.anchor.set(0.5);
+    text.resolution = 2;
     root.addChild(bg, text);
     return root;
   }
@@ -7436,9 +7555,37 @@ export class BowlScene implements Scene {
       const kind = toolKindForIndex(i);
       const count = getToolCount(kind);
       const badge = this.toolInventoryBadges[i]!;
+      const bg = this.toolInventoryBadgeBgs[i]!;
       const text = this.toolInventoryBadgeTexts[i]!;
-      badge.visible = count > 0;
-      text.text = count > 9 ? '9+' : String(count);
+      badge.visible = true;
+
+      bg.clear();
+      const r = 19;
+      // 轻盈接触底影
+      bg.beginFill(0x3b1e0c, 0.24);
+      bg.drawCircle(0, 2.5, r + 1);
+      bg.endFill();
+      if (count > 0) {
+        // 持有库存：清新翡翠绿手绘角标（取代旧版刺眼双红点）
+        bg.beginFill(0x3ab859, 1);
+        bg.lineStyle(3, 0xfff8e6, 1);
+        bg.drawCircle(0, 0, r);
+        bg.endFill();
+        bg.lineStyle(2, 0x255e30, 0.95);
+        bg.drawCircle(0, 0, r + 1.5);
+        text.text = count > 9 ? '9+' : String(count);
+        text.position.set(0, -0.5);
+      } else {
+        // 库存为 0：暖蜂蜜橙「+」补给提示（清晰区分可用广告/券补领）
+        bg.beginFill(0xf0902b, 1);
+        bg.lineStyle(3, 0xfff8e6, 1);
+        bg.drawCircle(0, 0, r);
+        bg.endFill();
+        bg.lineStyle(2, 0x6b320b, 0.95);
+        bg.drawCircle(0, 0, r + 1.5);
+        text.text = '+';
+        text.position.set(0, -1.5);
+      }
     }
   }
 
