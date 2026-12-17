@@ -231,26 +231,30 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
       this.boardFallback.endFill();
     }
 
-    // 3. 顶部惊喜丝带「✦ 发现新机制 ✦」 + 大号水润机制名称（如「冻果」「冰块」）
+    // 3. 顶部惊喜丝带「✦ 发现新机制 ✦」 + 大号水润机制名称（冻果 / 冰块 / 厚奶盖云 / 糖葫芦双拼串）
     const rawName = content.title.replace(/^新机制[：:]\s*/, '').trim() || content.title;
     const isFrozen = rawName.includes('冻果');
     const isIce = rawName.includes('冰块');
+    const isCreamLid = rawName.includes('奶盖');
+    const isLinkedPair = rawName.includes('双拼') || rawName.includes('糖葫芦');
 
     const ribbon = createStorybookRibbonBadge('✦ 发现新机制 ✦', Math.min(panelW * 0.56, 268), 44, 19);
     ribbon.position.set(0, Math.round(-panelH * 0.355));
     this.contentLayer.addChild(ribbon);
 
+    const titleColor = isCreamLid ? 0xb55b16 : isLinkedPair ? 0xc22b26 : 0x1c75a8;
+    const titleShadowColor = isCreamLid ? 0xf5b762 : isLinkedPair ? 0xf58c7a : 0x68c4ea;
     const nameTitle = new PIXI.Text(rawName, {
       fontFamily: STORYBOOK_FONT_FAMILY,
-      fontSize: isCompact ? 38 : 44,
-      fill: 0x1c75a8,
+      fontSize: rawName.length >= 6 ? (isCompact ? 32 : 36) : isCompact ? 38 : 44,
+      fill: titleColor,
       fontWeight: '900',
       stroke: 0xffffff,
       strokeThickness: 7,
       lineJoin: 'round',
-      letterSpacing: 4,
+      letterSpacing: rawName.length >= 6 ? 2 : 4,
       dropShadow: true,
-      dropShadowColor: 0x68c4ea,
+      dropShadowColor: titleShadowColor,
       dropShadowAlpha: 0.45,
       dropShadowDistance: 3,
       dropShadowBlur: 2,
@@ -347,6 +351,22 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
         { icon: 'cube', lead: '不可交单', leadColor: 0x16628c },
         { icon: 'warn', lead: '勿入暂存碟', leadColor: 0xc4361a },
       );
+    } else if (isCreamLid) {
+      this.mountCleanRuleHighlights(
+        innerW,
+        rulesY,
+        '蓬松奶盖云会盖住碗面鲜果视野',
+        { icon: 'cloud', lead: '轻点', leadColor: 0xb55b16, tail: '啵唧撇开', tailColor: 0x5c3c22 },
+        { icon: 'bolt', lead: '交单', leadColor: 0x1772ab, tail: '吹散一朵', tailColor: 0x6b4624 },
+      );
+    } else if (isLinkedPair) {
+      this.mountCleanRuleHighlights(
+        innerW,
+        rulesY,
+        '同一根竹签串着两颗鲜果甜品',
+        { icon: 'skewer', lead: '点1颗', leadColor: 0xc22b26, tail: '双连捞起', tailColor: 0x5c3c22 },
+        { icon: 'bolt', lead: '巧配', leadColor: 0x1772ab, tail: '双倍消单', tailColor: 0x6b4624 },
+      );
     } else {
       const bodyTxt = new PIXI.Text(content.body, {
         fontFamily: STORYBOOK_FONT_FAMILY,
@@ -380,7 +400,7 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     this.contentLayer.addChild(confirmBtn);
   }
 
-  private drawRuleFeatureIcon(kind: 'frost' | 'bolt' | 'cube' | 'warn'): PIXI.Graphics {
+  private drawRuleFeatureIcon(kind: 'frost' | 'bolt' | 'cube' | 'warn' | 'cloud' | 'skewer'): PIXI.Graphics {
     const g = new PIXI.Graphics();
     if (kind === 'frost') {
       g.lineStyle(2.6, 0x1d8bc4, 1);
@@ -410,6 +430,26 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
       g.beginFill(0xffffff, 0.88);
       g.drawRoundedRect(-5.8, -6.2, 6.2, 3.2, 1.4);
       g.endFill();
+    } else if (kind === 'cloud') {
+      g.beginFill(0xfff5e4, 1);
+      g.lineStyle(2.2, 0xb8763c, 1);
+      g.drawCircle(-5.5, 2, 6);
+      g.drawCircle(5.5, 2, 5.5);
+      g.drawCircle(0, -3.5, 7);
+      g.endFill();
+      g.lineStyle(0);
+      g.beginFill(0xfff5e4, 1);
+      g.drawRoundedRect(-6, -1, 12, 7.5, 3);
+      g.endFill();
+    } else if (kind === 'skewer') {
+      g.lineStyle(2.6, 0x8f5624, 1);
+      g.moveTo(-10, 9);
+      g.lineTo(10, -9);
+      g.lineStyle(1.8, 0x6e1a14, 1);
+      g.beginFill(0xf05044, 1);
+      g.drawCircle(-3.8, 3.4, 4.6);
+      g.drawCircle(3.8, -3.4, 4.6);
+      g.endFill();
     } else {
       g.beginFill(0xf26744, 1);
       g.lineStyle(2, 0x94240d, 1);
@@ -428,8 +468,8 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     innerW: number,
     centerY: number,
     subtitle: string,
-    left: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; lead: string; leadColor: number; tail?: string; tailColor?: number },
-    right: { icon: 'frost' | 'bolt' | 'cube' | 'warn'; lead: string; leadColor: number; tail?: string; tailColor?: number },
+    left: { icon: 'frost' | 'bolt' | 'cube' | 'warn' | 'cloud' | 'skewer'; lead: string; leadColor: number; tail?: string; tailColor?: number },
+    right: { icon: 'frost' | 'bolt' | 'cube' | 'warn' | 'cloud' | 'skewer'; lead: string; leadColor: number; tail?: string; tailColor?: number },
   ): void {
     // 1. 清晰主短句（直接落在水晶画布上，无冗余边框）
     const sub = new PIXI.Text(subtitle, {

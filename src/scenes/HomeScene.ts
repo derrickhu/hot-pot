@@ -5,7 +5,13 @@ import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
 import { BOWL_LEVEL_COUNT } from '@/config/bowlLevels';
-import { getMasterChallengeDef, getMasterTourStage, isMasterTourUnlocked } from '@/config/masterChallenge';
+import {
+  getMasterChallengeDef,
+  getMasterTourStage,
+  hasVeteranMasterTourShortcut,
+  isMasterTourUnlocked,
+  setPendingMasterTourOverride,
+} from '@/config/masterChallenge';
 import { MILK_TEA_DEMO_ENTRY_ENABLED } from '@/config/featureFlags';
 import { getDailyLimitedLevelForDate } from '@/config/dailyLimitedLevels';
 import {
@@ -248,6 +254,8 @@ export class HomeScene implements Scene {
 
   /** L1 黄金拇指区唯一超大主行动 CTA */
   private readonly playEntryRoot = new PIXI.Container();
+  /** 老玩家（已通 L40 尚未通 L70）专属常驻「大师巡回」橡木吧台快捷木牌（与右侧「换装 ✦」对称零遮挡） */
+  private readonly veteranMasterPillRoot = new PIXI.Container();
   private readonly playCtaWrap = new PIXI.Container();
   private readonly playCtaSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
   private readonly playCtaFallback = new PIXI.Graphics();
@@ -608,6 +616,7 @@ export class HomeScene implements Scene {
     this.teaCard.root.zIndex = 10;
 
     this.playEntryRoot.zIndex = 12;
+    this.veteranMasterPillRoot.zIndex = 11;
 
     this.footerNavBg.zIndex = 14;
     this.leaderboardEntryRoot.zIndex = 15;
@@ -657,8 +666,9 @@ export class HomeScene implements Scene {
     this.buildCrossPromoEntry();
     this.buildWorldFoodEntry();
 
-    // L1 黄金拇指区超大翡翠绿主行动 CTA
+    // L1 黄金拇指区超大翡翠绿主行动 CTA + 老玩家专属「大师巡回」快捷木牌
     this.buildHeroPlayCta();
+    this.buildVeteranMasterPill();
 
     // 底部 5 格手绘导航底栏
     this.buildFooterNavSlots();
@@ -678,6 +688,7 @@ export class HomeScene implements Scene {
       this.dailyCard.root,
       this.sliceCard.root,
       this.teaCard.root,
+      this.veteranMasterPillRoot,
       this.playEntryRoot,
       this.footerNavBg,
       this.leaderboardEntryRoot,
@@ -863,6 +874,11 @@ export class HomeScene implements Scene {
     const bearBottomY = windowSillY + Math.round(38 * bgScale);
     const bowlY = windowSillY + Math.round(bowlSize * 0.47);
     this.heroStage.layoutStage(Math.round(W / 2), bearBottomY, bearH, bowlY, bowlSize);
+    this.veteranMasterPillRoot.position.set(
+      Math.round(W / 2 - bowlSize * 0.50 - 78),
+      Math.round(bowlY + bowlSize * 0.25),
+    );
+    this.refreshVeteranMasterPill();
 
     // 4. 左右对称双翼挂件 + 店长右上晴空「吃遍世界」想象云气泡（小云尾自然指向店长头顶！）
     const wingY = Math.round(windowSillY - bearH * 0.52);
@@ -1039,8 +1055,81 @@ export class HomeScene implements Scene {
     attachStorybookPressScale(this.playEntryRoot, 1);
     this.playEntryRoot.on('pointertap', () => {
       AudioManager.playButtonSound();
-      void this.enterBowlWithLoading();
+      void this.enterBowlWithLoading(false);
     });
+  }
+
+  private buildVeteranMasterPill(): void {
+    this.veteranMasterPillRoot.eventMode = 'static';
+    this.veteranMasterPillRoot.cursor = 'pointer';
+    this.veteranMasterPillRoot.visible = false;
+    attachStorybookPressScale(this.veteranMasterPillRoot, 1);
+    this.veteranMasterPillRoot.on('pointertap', () => {
+      AudioManager.playButtonSound();
+      void this.enterBowlWithLoading(true);
+    });
+  }
+
+  private refreshVeteranMasterPill(): void {
+    const show = hasVeteranMasterTourShortcut();
+    this.veteranMasterPillRoot.visible = show;
+    destroyContainerChildren(this.veteranMasterPillRoot);
+    if (!show) return;
+
+    const w = 136;
+    const h = 42;
+    const shadow = new PIXI.Graphics();
+    shadow.beginFill(0x4a2208, 0.24);
+    shadow.drawRoundedRect(-w / 2 + 1, -h / 2 + 3, w, h, h / 2);
+    shadow.endFill();
+    this.veteranMasterPillRoot.addChild(shadow);
+
+    const pillTex = getStorybookModalV2Tex('ctaOrange') ?? getStorybookModalV2Tex('tabActive');
+    if (pillTex) {
+      const sp = new PIXI.Sprite(pillTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      this.veteranMasterPillRoot.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(0xf59d2a, 0.98);
+      g.lineStyle(2.5, 0x6b320d, 1);
+      g.drawRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      g.endFill();
+      this.veteranMasterPillRoot.addChild(g);
+    }
+
+    const starTex = getStorybookModalV2Tex('starLit');
+    let textOffsetX = 0;
+    if (starTex && starTex.width > 2) {
+      const starBack = new PIXI.Graphics();
+      starBack.beginFill(0x6b2f0b, 0.72);
+      starBack.drawCircle(-w / 2 + 23, 0, 12.5);
+      starBack.endFill();
+      this.veteranMasterPillRoot.addChild(starBack);
+      const ic = new PIXI.Sprite(starTex);
+      ic.anchor.set(0.5);
+      ic.scale.set(22 / Math.max(starTex.width, starTex.height));
+      ic.position.set(-w / 2 + 23, -0.5);
+      this.veteranMasterPillRoot.addChild(ic);
+      textOffsetX = 12;
+    }
+
+    const lbl = new PIXI.Text('大师巡回', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 16.5,
+      fill: 0xfffef5,
+      fontWeight: '900',
+      stroke: 0x6b2f0b,
+      strokeThickness: 4,
+      lineJoin: 'round',
+    });
+    lbl.anchor.set(0.5);
+    lbl.resolution = 2;
+    lbl.position.set(textOffsetX, -0.5);
+    this.veteranMasterPillRoot.addChild(lbl);
+    this.veteranMasterPillRoot.hitArea = new PIXI.Rectangle(-w / 2 - 8, -h / 2 - 8, w + 16, h + 16);
   }
 
   private applyHeroPlayCtaArt(): void {
@@ -1248,6 +1337,7 @@ export class HomeScene implements Scene {
 
   private refreshHomeProgressViews(): void {
     this.refreshHeroCtaLabels();
+    this.refreshVeteranMasterPill();
     this.refreshSideModeCardStates();
     this.homeCoinBar.refresh();
     this.refreshTopStatusPills();
@@ -2020,13 +2110,15 @@ export class HomeScene implements Scene {
     this.milestoneGiftRewardOverlay.show(toMilestoneGiftOverlayDef(res.tier));
   }
 
-  private async enterBowlWithLoading(): Promise<void> {
+  private async enterBowlWithLoading(forceMasterTour = false): Promise<void> {
     if (this.enteringBowl) return;
     this.enteringBowl = true;
     this.gameClubWelfareOverlay.close();
     this.crossPromoOverlay.close();
+    setPendingMasterTourOverride(forceMasterTour);
     try {
-      const displayTitle = isMasterTourUnlocked()
+      const enterMaster = forceMasterTour || isMasterTourUnlocked();
+      const displayTitle = enterMaster
         ? `大师巡回 · 第${getMasterTourStage()}战`
         : `第 ${getBowlLevelIndex() + 1} 关 · 鲜果上桌`;
       await runGameplayTransition(

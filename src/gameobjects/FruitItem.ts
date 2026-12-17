@@ -52,6 +52,8 @@ export class FruitItem extends PIXI.Container {
   picked = false;
   /** 仅在碗内漂移时参与物理与叠放排序 */
   phase: FruitPhase = 'bowl';
+  /** 鸳鸯/分区器皿归属池索引（0=左池 1=右池；防止物理漂移越过隔断墙） */
+  containerZone?: number;
   /** 在暂存槽内时为槽索引，否则为 null */
   bufferSlotIndex: number | null = null;
   /** 下层储备：暂时不可点击，随订单推进逐步浮出。 */

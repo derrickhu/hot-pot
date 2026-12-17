@@ -7,6 +7,7 @@ import {
   getBearHatCosmeticDef,
   getShopkeeperMascotDef,
 } from '@/config/cosmetics';
+import { BOWL_LEVEL_COUNT } from '@/config/bowlLevels';
 import { FRUIT_MAP, type FruitId } from '@/config/fruits';
 import type { BowlSkinUnlock } from '@/config/bowlSkins';
 import { getEquippedBearHatId, getEquippedShopkeeperId } from '@/game/CosmeticCollectionState';
@@ -386,7 +387,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
     }
 
     const titleLabel = isAllClear
-      ? '40关全清达成！'
+      ? `${BOWL_LEVEL_COUNT}关全清达成！`
       : masterInfo
         ? `大师第 ${masterInfo.clearedStage} 战告捷！`
         : options.clearedLevelNumber && options.clearedLevelNumber > 0
@@ -837,7 +838,7 @@ export class BowlLevelClearOverlay extends PIXI.Container {
       wrap.addChild(aura, sp);
     }
 
-    const desc = new PIXI.Text('全部 40 关满分征服！\n「大师巡回赛」现已解锁，挑战无限词条冲击榜首！', {
+    const desc = new PIXI.Text(`全部 ${BOWL_LEVEL_COUNT} 关满分征服！\n「大师巡回赛」现已解锁，挑战无限词条冲击榜首！`, {
       fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize: 20,
       fill: 0x6b3a18,

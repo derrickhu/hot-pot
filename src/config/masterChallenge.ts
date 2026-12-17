@@ -68,6 +68,27 @@ const MASTER_VIBRANT_FRUITS: readonly FruitId[] = [
   'papaya',
   'wax_apple',
   'apricot',
+  // L41–L70 珍稀鲜果与烘焙甜品全系加入大师巡回池
+  'white_strawberry',
+  'blood_orange',
+  'golden_kiwi',
+  'rambutan',
+  'sugar_apple',
+  'yellow_dragonfruit',
+  'finger_lime',
+  'black_plum',
+  'shine_muscat',
+  'jabuticaba',
+  'macaron',
+  'strawberry_daifuku',
+  'glazed_donut',
+  'creme_brulee',
+  'belgian_waffle',
+  'matcha_roll',
+  'mango_crepe',
+  'bear_cookie',
+  'taiyaki',
+  'dorayaki',
 ];
 
 const MASTER_AFFIX_CYCLE: readonly MasterAffixDef[] = [
@@ -174,8 +195,30 @@ function writePersisted(): void {
   PersistService.writeJSON(MASTER_TOUR_STATE_KEY, masterState);
 }
 
+/** 旧版 40 关已通关老玩家常驻大师巡回快捷入口阈值（扩关后不剥夺老玩家大师巡回权益） */
+export const LEGACY_MASTER_TOUR_UNLOCK_LEVEL = 40;
+
+let pendingMasterTourOverride = false;
+
+export function setPendingMasterTourOverride(active: boolean): void {
+  pendingMasterTourOverride = active;
+}
+
+export function isPendingMasterTourOverride(): boolean {
+  return pendingMasterTourOverride;
+}
+
 export function isMasterTourUnlocked(): boolean {
   return getMaxUnlockedBowlBadgeLevelNumber() >= BOWL_LEVEL_COUNT;
+}
+
+/** 已通关过 L40 或已有大师巡回通关记录的老玩家，在推进 L41–L70 期间仍可从首页快捷入口切入大师巡回 */
+export function hasVeteranMasterTourShortcut(): boolean {
+  if (isMasterTourUnlocked()) return false;
+  return (
+    getMaxUnlockedBowlBadgeLevelNumber() >= LEGACY_MASTER_TOUR_UNLOCK_LEVEL ||
+    masterState.totalClears > 0
+  );
 }
 
 export function getMasterTourStage(): number {
@@ -300,6 +343,10 @@ export function getMasterChallengeDef(stageInput: number): MasterChallengeLevelD
 
   // 随巡回赛深入小幅微调同种拷贝（第 15 战起盛典关单种 9 颗），始终为 3 的整数倍且单局控制在 90~135 颗以内
   const extraCopies = stage >= 15 && affix.id === 'golden_festival' ? 9 : affix.copiesPerFruit;
+  const masterShapes = ['circle', 'rounded_square', 'dual_split'] as const;
+  const containerShape = masterShapes[(stage - 1) % masterShapes.length]!;
+  const creamLidCount = stage % 2 === 0 ? 3 : 0;
+  const linkedPairCount = stage % 3 === 0 ? 3 : 0;
 
   return {
     isMasterChallenge: true,
@@ -326,5 +373,8 @@ export function getMasterChallengeDef(stageInput: number): MasterChallengeLevelD
     themeKey,
     soupKey,
     bowlKey,
+    containerShape,
+    creamLidCount: creamLidCount > 0 ? creamLidCount : undefined,
+    linkedPairCount: linkedPairCount > 0 ? linkedPairCount : undefined,
   };
 }

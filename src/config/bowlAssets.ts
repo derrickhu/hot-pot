@@ -11,3 +11,11 @@ export const DAILY_LIMITED_IMAGES_ROOT = 'subpackages/daily_limited/assets/image
 export const DAILY_RECIPE_IMAGES_ROOT = 'subpackages/daily_recipes/assets/images/daily_limited/recipes';
 export const FRUIT_SLICE_IMAGES_ROOT = 'subpackages/fruit_slice/assets/images/fruit_slice';
 export const GACHA_IMAGES_ROOT = 'subpackages/gacha_assets/assets/images/gacha';
+
+/** 主线 L41+ 扩展包 CDN 根目录（不进微信本地 30MB 包体，按需走 RemoteAssetLoader 落盘缓存） */
+export const BOWL_EXPANSION_CDN_ROOT = 'cdn_assets/bowl_expansion';
+export const BOWL_EXPANSION_FRUITS_ROOT = `${BOWL_EXPANSION_CDN_ROOT}/fruits`;
+export const BOWL_EXPANSION_BADGES_ROOT = `${BOWL_EXPANSION_CDN_ROOT}/badges`;
+export const BOWL_CONTAINER_SQUARE_HINOKI_ASSET = `${BOWL_EXPANSION_CDN_ROOT}/containers/square_hinoki_box.png`;
+export const BOWL_CONTAINER_DUAL_SPLIT_ASSET = `${BOWL_EXPANSION_CDN_ROOT}/containers/dual_split_bowl.png`;
+export const BOWL_PROP_CREAM_CLOUD_ASSET = `${BOWL_EXPANSION_CDN_ROOT}/props/cream_cloud_lid.png`;

@@ -82,7 +82,7 @@ export function resetFirstLevelTutorial(): void {
  *   - frozen：首次进入有冻果的关卡时弹一次
  * 与新手引导一样仅本机存储，不进云存储。
  */
-export type MechanicIntroKind = 'ice' | 'frozen';
+export type MechanicIntroKind = 'ice' | 'frozen' | 'cream_lid' | 'linked_pair';
 
 function mechanicIntroStorageKey(kind: MechanicIntroKind): string {
   return `${GAME_KEY}_intro_${kind}`;
@@ -111,6 +111,8 @@ export const ALL_TUTORIAL_STORAGE_KEYS: readonly string[] = [
   DAILY_LIMITED_TUTORIAL_KEY,
   mechanicIntroStorageKey('ice'),
   mechanicIntroStorageKey('frozen'),
+  mechanicIntroStorageKey('cream_lid'),
+  mechanicIntroStorageKey('linked_pair'),
 ];
 
 /** GM 清档专用：重置全部本机新手与机制说明引导标记 */

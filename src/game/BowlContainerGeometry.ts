@@ -31,7 +31,7 @@ export interface ContainerClampResult {
 }
 
 const DEFAULT_SQUARE_CORNER_RATIO = 0.2;
-const DUAL_SPLIT_DIVIDER_HALF_W = 14;
+const DUAL_SPLIT_DIVIDER_HALF_W = 18;
 
 /**
  * 在指定器皿形态内部均匀撒点，避免开局与打乱时扎堆或越出异形角。

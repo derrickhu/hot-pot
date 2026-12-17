@@ -20,6 +20,8 @@ export interface BowlPhysicsBody {
   radius: number;
   /** 是否为狭长/偏大异形食材 */
   elongated: boolean;
+  /** 鸳鸯/分区器皿归属池索引（0=左池 1=右池），约束物理不跨隔断墙 */
+  containerZone?: number;
 }
 
 export interface BowlPhysicsConfig {
@@ -47,6 +49,11 @@ const ELONGATED_FRUIT_IDS = new Set<FruitId>([
   'papaya',
   'yangjiaomi_melon',
   'starfruit',
+  'yellow_dragonfruit',
+  'finger_lime',
+  'belgian_waffle',
+  'mango_crepe',
+  'taiyaki',
 ]);
 
 export function isElongatedBowlFruit(fruitId: FruitId): boolean {
@@ -220,6 +227,7 @@ export function stepBowlFluidRigidPhysics(
         hx,
         hy,
         rimClearance: cfg.rimClearance,
+        preferredZone: b.containerZone,
       });
       if (!res.clamped) {
         continue;

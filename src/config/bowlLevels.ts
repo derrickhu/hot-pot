@@ -40,6 +40,10 @@ export interface BowlLevelDef {
   themeKey?: BowlThemeKey;
   /** 器皿几何形态（默认经典圆碗，主线 L41+ 与吃遍世界可配置方盒/鸳鸯/八角/四宫格） */
   containerShape?: BowlContainerShape;
+  /** 厚奶盖云件数（L45 首发）：碗面漂浮奶盖半遮食材，点一下“啵唧”撇开，任意交单自动吹散 1 朵 */
+  creamLidCount?: number;
+  /** 糖葫芦双拼串对数（L65 首发）：竹签串联两颗食材，点一颗两颗同时入碟 */
+  linkedPairCount?: number;
 }
 
 const allTools = { allowAddDish: true, allowRemove: true, allowShuffle: true } as const;
@@ -89,6 +93,42 @@ const UNLOCK_GROUPS = [
   ['papaya'],
   ['fig'],
   ['apricot'],
+  // 第 9 章（L41–L45）方盒初雪篇：珍稀鲜果首发
+  ['white_strawberry', 'blood_orange'],
+  ['golden_kiwi'],
+  [],
+  ['rambutan'],
+  [],
+  // 第 10 章（L46–L50）珍果秘境篇
+  ['sugar_apple'],
+  [],
+  ['yellow_dragonfruit'],
+  [],
+  ['finger_lime'],
+  // 第 11 章（L51–L55）晶露盛筵篇
+  ['black_plum'],
+  [],
+  ['shine_muscat'],
+  [],
+  ['jabuticaba'],
+  // 第 12 章（L56–L60）鸳鸯甜品屋：甜品烘焙系列首发
+  ['macaron', 'strawberry_daifuku'],
+  [],
+  ['glazed_donut'],
+  [],
+  ['creme_brulee'],
+  // 第 13 章（L61–L65）烘焙茶歇篇
+  ['belgian_waffle'],
+  [],
+  ['matcha_roll'],
+  ['mango_crepe'],
+  [],
+  // 第 14 章（L66–L70）双拼狂想终章
+  ['bear_cookie'],
+  [],
+  ['taiyaki'],
+  [],
+  ['dorayaki'],
 ] as const satisfies readonly (readonly FruitId[])[];
 
 /** 图鉴只展示关卡体系内真正可获得的食材，避免通关后仍出现永远无法解锁的占位。 */
@@ -122,6 +162,51 @@ const VIBRANT_ANCHOR_FRUITS: readonly FruitId[] = [
   'guava',
   'papaya',
   'wax_apple',
+  // L41–L70 珍稀鲜果与烘焙甜品全系进入高饱和主力池
+  'white_strawberry',
+  'blood_orange',
+  'golden_kiwi',
+  'rambutan',
+  'sugar_apple',
+  'yellow_dragonfruit',
+  'finger_lime',
+  'black_plum',
+  'shine_muscat',
+  'jabuticaba',
+  'macaron',
+  'strawberry_daifuku',
+  'glazed_donut',
+  'creme_brulee',
+  'belgian_waffle',
+  'matcha_roll',
+  'mango_crepe',
+  'bear_cookie',
+  'taiyaki',
+  'dorayaki',
+];
+
+/** L41–L70 新章节主打食材池（确保新章节每碗都浓郁呈现珍果/烘焙新品，而非混回老果盘） */
+const EXPANSION_FEATURED_FRUITS: readonly FruitId[] = [
+  'white_strawberry',
+  'blood_orange',
+  'golden_kiwi',
+  'rambutan',
+  'sugar_apple',
+  'yellow_dragonfruit',
+  'finger_lime',
+  'black_plum',
+  'shine_muscat',
+  'jabuticaba',
+  'macaron',
+  'strawberry_daifuku',
+  'glazed_donut',
+  'creme_brulee',
+  'belgian_waffle',
+  'matcha_roll',
+  'mango_crepe',
+  'bear_cookie',
+  'taiyaki',
+  'dorayaki',
 ];
 
 /** 灰褐/米白低饱和小料集合：非本关/上关新解锁时限制同场数量，保持汤面清爽诱人 */
@@ -164,6 +249,12 @@ const HERO_LARGE_FRUITS: readonly FruitId[] = [
   'papaya',
   'grapefruit',
   'yangjiaomi_melon',
+  'yellow_dragonfruit',
+  'belgian_waffle',
+  'taiyaki',
+  'dorayaki',
+  'shine_muscat',
+  'blood_orange',
 ];
 
 /** 精致鲜亮小果池（Tier 4 娇俏浆果，和大果形成大/中/小层次节奏） */
@@ -181,6 +272,11 @@ const PETITE_BRIGHT_FRUITS: readonly FruitId[] = [
   'raspberry',
   'kumquat',
   'hawthorn',
+  'white_strawberry',
+  'macaron',
+  'jabuticaba',
+  'bear_cookie',
+  'finger_lime',
 ];
 
 /** 同场视觉易混淆食材对（回填非本关受保护食材时自动避开冲突，降低误点挫败） */
@@ -199,6 +295,14 @@ const CONFUSING_FRUIT_PAIRS: ReadonlyArray<readonly [FruitId, FruitId]> = [
   ['apple', 'hawthorn'],
   ['orange', 'mandarin'],
   ['black_rice', 'blackberry'],
+  ['white_strawberry', 'strawberry'],
+  ['blood_orange', 'orange'],
+  ['golden_kiwi', 'kiwi'],
+  ['shine_muscat', 'grape_green'],
+  ['black_plum', 'plum'],
+  ['jabuticaba', 'blueberry'],
+  ['yellow_dragonfruit', 'dragonfruit'],
+  ['finger_lime', 'lime'],
 ];
 
 const HERO_LARGE_SET = new Set<FruitId>(HERO_LARGE_FRUITS);
@@ -234,6 +338,27 @@ function buildCuratedLevelFruits(levelNumber: number, targetTypes: number): Frui
   for (const id of UNLOCK_GROUPS[idx]!) {
     if (selected.size < targetTypes) {
       selected.add(id);
+    }
+  }
+
+  // 1b. L41+ 扩展章节优先纳入已解锁的新珍果 / 甜品烘焙主角，让新章节每一关视觉焕然一新
+  if (levelNumber >= 41) {
+    const unlockedExp = EXPANSION_FEATURED_FRUITS.filter((id) => unlockedSet.has(id) && !selected.has(id));
+    // L56+ 甜品章节优先展示已解锁的烘焙甜品，让甜品屋氛围一眼拉满
+    const orderedExp = levelNumber >= 56
+      ? [...unlockedExp.slice().reverse()]
+      : unlockedExp;
+    const expQuota = Math.min(orderedExp.length, levelNumber >= 56 ? 9 : 7);
+    let addedExp = 0;
+    for (const id of orderedExp) {
+      if (selected.size >= targetTypes || addedExp >= expQuota) {
+        break;
+      }
+      if (hasConfusingConflict(id, selected)) {
+        continue;
+      }
+      selected.add(id);
+      addedExp += 1;
     }
   }
 
@@ -353,6 +478,9 @@ interface LevelBlueprint {
   frozen: number;
   visible: number;
   reveal: number;
+  containerShape?: BowlContainerShape;
+  creamLids?: number;
+  linkedPairs?: number;
 }
 
 /**
@@ -417,6 +545,48 @@ const LEVEL_BLUEPRINTS: readonly LevelBlueprint[] = [
   { name: '第38关 木瓜暖盅', paceTag: 'hard', types: 20, copies: 6, lanes: 2, ice: 6, frozen: 8, visible: 66, reveal: 9 },
   { name: '第39关 无花蜜宴', paceTag: 'relief', types: 16, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 60, reveal: 10 },
   { name: '第40关 杏光终宴', paceTag: 'boss', types: 21, copies: 6, lanes: 3, ice: 6, frozen: 8, visible: 68, reveal: 10 },
+
+  // 第 9 章（L41–L45）：方盒初雪篇（L41 日式方木盒首发 + 白草莓/血橙/金心奇异果；L45 厚奶盖云首发）
+  { name: '第41关 方盒初雪', paceTag: 'normal', types: 15, copies: 6, lanes: 3, ice: 2, frozen: 2, visible: 58, reveal: 8, containerShape: 'rounded_square' },
+  { name: '第42关 金心果匣', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 3, frozen: 3, visible: 60, reveal: 8, containerShape: 'rounded_square' },
+  { name: '第43关 血橙冰格', paceTag: 'hard', types: 17, copies: 6, lanes: 2, ice: 4, frozen: 5, visible: 62, reveal: 8, containerShape: 'rounded_square' },
+  { name: '第44关 红毛甜盏', paceTag: 'relief', types: 14, copies: 6, lanes: 4, ice: 1, frozen: 1, visible: 56, reveal: 9, containerShape: 'circle' },
+  { name: '第45关 云顶奶盖宴', paceTag: 'boss', types: 17, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 62, reveal: 9, containerShape: 'rounded_square', creamLids: 3 },
+
+  // 第 10 章（L46–L50）：珍果秘境篇（释迦果 / 黄龙果 / 手指柠檬 + 方盒与圆碗交错 + 厚奶盖云）
+  { name: '第46关 释迦雪盒', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 3, frozen: 3, visible: 60, reveal: 8, containerShape: 'rounded_square', creamLids: 2 },
+  { name: '第47关 密林果露', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 62, reveal: 8, containerShape: 'circle', creamLids: 2 },
+  { name: '第48关 黄龙晶匣', paceTag: 'hard', types: 18, copies: 6, lanes: 2, ice: 4, frozen: 5, visible: 64, reveal: 8, containerShape: 'rounded_square', creamLids: 3 },
+  { name: '第49关 爆珠青柠宴', paceTag: 'relief', types: 15, copies: 6, lanes: 4, ice: 1, frozen: 2, visible: 58, reveal: 9, containerShape: 'circle', creamLids: 2 },
+  { name: '第50关 珍果秘境王', paceTag: 'boss', types: 18, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 64, reveal: 9, containerShape: 'rounded_square', creamLids: 3 },
+
+  // 第 11 章（L51–L55）：晶露盛筵篇（黑布林 / 阳光玫瑰 / 嘉宝果）
+  { name: '第51关 紫露方盒', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 62, reveal: 9, containerShape: 'rounded_square', creamLids: 2 },
+  { name: '第52关 冰霜果廊', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 62, reveal: 9, containerShape: 'circle', creamLids: 3 },
+  { name: '第53关 翡翠青提阵', paceTag: 'hard', types: 19, copies: 6, lanes: 2, ice: 5, frozen: 6, visible: 64, reveal: 9, containerShape: 'rounded_square', creamLids: 3 },
+  { name: '第54关 晴空鲜果席', paceTag: 'relief', types: 15, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 58, reveal: 10, containerShape: 'rounded_square', creamLids: 2 },
+  { name: '第55关 嘉宝晶露宴', paceTag: 'boss', types: 19, copies: 6, lanes: 3, ice: 4, frozen: 6, visible: 66, reveal: 9, containerShape: 'rounded_square', creamLids: 4 },
+
+  // 第 12 章（L56–L60）：鸳鸯甜品屋（L56 鸳鸯双拼碗 + 甜品烘焙系列重磅首发！）
+  { name: '第56关 鸳鸯甜品屋', paceTag: 'normal', types: 15, copies: 6, lanes: 3, ice: 2, frozen: 2, visible: 58, reveal: 8, containerShape: 'dual_split' },
+  { name: '第57关 粉樱马卡龙', paceTag: 'normal', types: 16, copies: 6, lanes: 3, ice: 3, frozen: 3, visible: 60, reveal: 8, containerShape: 'dual_split', creamLids: 2 },
+  { name: '第58关 甜甜圈双拼', paceTag: 'hard', types: 18, copies: 6, lanes: 2, ice: 4, frozen: 5, visible: 62, reveal: 8, containerShape: 'dual_split', creamLids: 2 },
+  { name: '第59关 大福茶歇席', paceTag: 'relief', types: 15, copies: 6, lanes: 4, ice: 1, frozen: 1, visible: 58, reveal: 9, containerShape: 'rounded_square', creamLids: 2 },
+  { name: '第60关 焦糖布蕾宴', paceTag: 'boss', types: 18, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 64, reveal: 9, containerShape: 'dual_split', creamLids: 3 },
+
+  // 第 13 章（L61–L65）：烘焙茶歇篇（华夫饼 / 抹茶卷 / 芒果班戟；L65 糖葫芦双拼串首发！）
+  { name: '第61关 蜂蜜华夫盒', paceTag: 'normal', types: 17, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 62, reveal: 9, containerShape: 'rounded_square', creamLids: 2 },
+  { name: '第62关 抹茶双拼盅', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 64, reveal: 9, containerShape: 'dual_split', creamLids: 2 },
+  { name: '第63关 抹茶瑞士卷', paceTag: 'hard', types: 19, copies: 6, lanes: 2, ice: 5, frozen: 6, visible: 64, reveal: 9, containerShape: 'dual_split', creamLids: 3 },
+  { name: '第64关 芒果班戟席', paceTag: 'relief', types: 15, copies: 6, lanes: 4, ice: 1, frozen: 2, visible: 58, reveal: 10, containerShape: 'circle', creamLids: 2 },
+  { name: '第65关 糖葫芦双拼宴', paceTag: 'boss', types: 18, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 64, reveal: 9, containerShape: 'rounded_square', linkedPairs: 3 },
+
+  // 第 14 章（L66–L70）：双拼狂想终章（小熊曲奇 / 鲷鱼烧 / 铜锣烧，方盒+鸳鸯+奶盖+双拼串集大成！）
+  { name: '第66关 小熊曲奇盒', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 3, frozen: 4, visible: 64, reveal: 9, containerShape: 'rounded_square', linkedPairs: 2, creamLids: 2 },
+  { name: '第67关 抹茶粉莓拼', paceTag: 'normal', types: 18, copies: 6, lanes: 3, ice: 4, frozen: 5, visible: 64, reveal: 9, containerShape: 'dual_split', linkedPairs: 2, creamLids: 2 },
+  { name: '第68关 鲷鱼烧挑战', paceTag: 'hard', types: 20, copies: 6, lanes: 2, ice: 5, frozen: 6, visible: 66, reveal: 9, containerShape: 'dual_split', linkedPairs: 3, creamLids: 3 },
+  { name: '第69关 甜品狂欢夜', paceTag: 'relief', types: 16, copies: 6, lanes: 4, ice: 2, frozen: 2, visible: 60, reveal: 10, containerShape: 'rounded_square', linkedPairs: 3 },
+  { name: '第70关 皇家双拼终宴', paceTag: 'boss', types: 21, copies: 6, lanes: 3, ice: 4, frozen: 6, visible: 68, reveal: 10, containerShape: 'dual_split', linkedPairs: 3, creamLids: 3 },
 ];
 
 export const BOWL_LEVELS: BowlLevelDef[] = LEVEL_BLUEPRINTS.map((bp, idx) => {
@@ -434,6 +604,9 @@ export const BOWL_LEVELS: BowlLevelDef[] = LEVEL_BLUEPRINTS.map((bp, idx) => {
     initialVisibleCount: bp.visible,
     revealPerOrderComplete: bp.reveal,
     plateLanesInitial: bp.lanes,
+    containerShape: bp.containerShape,
+    creamLidCount: bp.creamLids && bp.creamLids > 0 ? bp.creamLids : undefined,
+    linkedPairCount: bp.linkedPairs && bp.linkedPairs > 0 ? bp.linkedPairs : undefined,
     ...allTools,
   };
 });

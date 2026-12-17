@@ -1,4 +1,4 @@
-import { BOWL_BADGE_IMAGES_ROOT } from '@/config/bowlAssets';
+import { BOWL_BADGE_IMAGES_ROOT, BOWL_EXPANSION_BADGES_ROOT } from '@/config/bowlAssets';
 
 export interface BowlBadgeDef {
   levelNumber: number;
@@ -22,7 +22,7 @@ const badge = (
 ): BowlBadgeDef => ({
   levelNumber,
   title,
-  asset: `${BOWL_BADGE_IMAGES_ROOT}/bowl_badge_${String(levelNumber).padStart(2, '0')}.png`,
+  asset: `${levelNumber > 40 ? BOWL_EXPANSION_BADGES_ROOT : BOWL_BADGE_IMAGES_ROOT}/bowl_badge_${String(levelNumber).padStart(2, '0')}.png`,
   vessel,
   drinkColor,
   accentColor,
@@ -71,9 +71,43 @@ export const BOWL_BADGES: BowlBadgeDef[] = [
   badge(38, '木瓜暖奶碗', 'bowl', 0xffb15a, 0xffefd1, [0xff8f2e, 0xffcf67, 0xffffff], 0x67c35d),
   badge(39, '无花果蜜宴碗', 'bowl', 0xb85a93, 0xffc76f, [0x7d3a8c, 0xd96f9f, 0xffe08a], 0x6bc064),
   badge(40, '杏光沙滩终宴', 'bowl', 0xffb55a, 0xffe077, [0xff9c3d, 0xffd06a, 0xfff2c0, 0x63d966], 0x58c06a),
+  // L42–L70 高阶珍果与甜品烘焙勋章（每 2 关解锁 1 枚，全走 CDN）
+  badge(42, '淡雪白莓芭菲', 'cup', 0xfff3ef, 0xffc6d4, [0xfff6f2, 0xff7b94, 0xffd78a], 0x68c468),
+  badge(44, '宝石血橙气泡', 'cup', 0xe64535, 0xffc17a, [0xc92a22, 0xff7538, 0xfff1dc], 0x5dc164),
+  badge(46, '金心奇异绵绵冰', 'bowl', 0xffde68, 0xfff4bc, [0xf5be2e, 0xffe888, 0x8cc252], 0x60c264),
+  badge(48, '红毛丹晶露杯', 'cup', 0xffa6b8, 0xfff0f4, [0xe63c46, 0xfff9f5, 0xffd07a], 0x64c268),
+  badge(50, '燕窝黄龙果圣代', 'cup', 0xffe054, 0xfff8cf, [0xffcc2e, 0xffffff, 0xffa638], 0x66c462),
+  badge(52, '紫晶黑布林冰盏', 'bowl', 0x994894, 0xffcf78, [0x68246e, 0xd85a72, 0xffe49c], 0x63bc64),
+  badge(54, '阳光玫瑰青提茶', 'cup', 0xb6e86c, 0xe8ffd0, [0x82c940, 0xc8f284, 0xffffff], 0x52b85e),
+  badge(56, '抹茶草莓鸳鸯碗', 'bowl', 0xffe3ea, 0xbce090, [0x8cc268, 0xf27c98, 0xfffaf0], 0x5ebc60),
+  badge(58, '粉樱马卡龙芭菲', 'cup', 0xffc8d8, 0xfff0f5, [0xff8eb0, 0xfff5f8, 0xb8e6c0], 0x67c26d),
+  badge(60, '雪糯草莓大福碗', 'bowl', 0xffedf0, 0xffb8c6, [0xffffff, 0xe83b4a, 0x70342e], 0x60c164),
+  badge(62, '焦糖蜂蜜华夫盘', 'bowl', 0xefc070, 0xfff2c2, [0xd48e36, 0xfff8de, 0xff5a6e], 0x64bf62),
+  badge(64, '抹茶瑞士卷茶盏', 'cup', 0x9ed478, 0xfff3de, [0x6ea848, 0xffffff, 0x6e3a28], 0x5ab85c),
+  badge(66, '小熊曲奇焦糖奶昔', 'cup', 0xe8ba82, 0xfff2d8, [0xc98a4a, 0xfff8eb, 0x8c5228], 0x66be60),
+  badge(68, '鲷鱼烧红豆浮冰', 'cup', 0xf2cb8e, 0xffe8c2, [0xd48842, 0x7a2e2e, 0xfff9ee], 0x62bd60),
+  badge(70, '皇家鲜果烘焙王冠碗', 'bowl', 0xffd978, 0xfff4cc, [0xff88a8, 0xf4c236, 0xfff6f2, 0x7ec958], 0x58be64),
 ];
 
+const BADGE_BY_LEVEL = new Map<number, BowlBadgeDef>(
+  BOWL_BADGES.map((entry) => [entry.levelNumber, entry]),
+);
+
+/** 精确查找某关是否绑定专属勋章（L1–L40 逐关，L42–L70 每 2 关一枚） */
+export function findBowlBadgeDef(levelNumber: number): BowlBadgeDef | null {
+  return BADGE_BY_LEVEL.get(Math.floor(levelNumber)) ?? null;
+}
+
 export function getBowlBadgeDef(levelNumber: number): BowlBadgeDef {
-  const clamped = Math.max(1, Math.min(levelNumber, BOWL_BADGES.length));
-  return BOWL_BADGES[clamped - 1]!;
+  const exact = findBowlBadgeDef(levelNumber);
+  if (exact) {
+    return exact;
+  }
+  const target = Math.floor(levelNumber);
+  for (let i = BOWL_BADGES.length - 1; i >= 0; i -= 1) {
+    if (BOWL_BADGES[i]!.levelNumber <= target) {
+      return BOWL_BADGES[i]!;
+    }
+  }
+  return BOWL_BADGES[0]!;
 }

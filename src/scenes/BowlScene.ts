@@ -11,13 +11,15 @@ import {
 } from '@/utils/JuicyVfxKit';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
-import { BOWL_BADGES, getBowlBadgeDef } from '@/config/bowlBadges';
+import { BOWL_BADGES, findBowlBadgeDef, getBowlBadgeDef } from '@/config/bowlBadges';
 import { BOWL_LEVEL_COUNT, getBowlLevelDef, getNewFruitsIntroducedInLevel, type BowlLevelDef } from '@/config/bowlLevels';
 import {
   advanceMasterTourStage,
   getMasterChallengeDef,
   getMasterTourStage,
   isMasterTourUnlocked,
+  isPendingMasterTourOverride,
+  setPendingMasterTourOverride,
   type MasterChallengeLevelDef,
 } from '@/config/masterChallenge';
 import {
@@ -43,7 +45,12 @@ import {
   getBowlThemeKeyForLevel,
   type BowlThemeDef,
 } from '@/config/bowlThemes';
-import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
+import {
+  BOWL_CONTAINER_DUAL_SPLIT_ASSET,
+  BOWL_CONTAINER_SQUARE_HINOKI_ASSET,
+  BOWL_IMAGES_ROOT,
+  BOWL_PROP_CREAM_CLOUD_ASSET,
+} from '@/config/bowlAssets';
 import { FRUIT_MAP, type FruitConfig, type FruitId } from '@/config/fruits';
 import {
   UNLOCK_LEVEL_WORLD_FOOD_TOUR,
@@ -59,6 +66,7 @@ import {
   randomContainerPoint,
   sampleContainerPoints,
   type BowlContainerShape,
+  type ContainerPoint,
 } from '@/game/BowlContainerGeometry';
 import {
   consumeWorldBoardingPass,
@@ -326,8 +334,13 @@ const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
   dragonfruit: 1.34,
   mango: 1.34,
   grapefruit: 1.32,
+  yellow_dragonfruit: 1.38,
+  belgian_waffle: 1.38,
+  taiyaki: 1.36,
+  dorayaki: 1.34,
+  shine_muscat: 1.34,
 
-  // Tier 2: Medium-Large (1.16 ~ 1.22)
+  // Tier 2: Medium-Large (1.16 ~ 1.24)
   apple: 1.22,
   pear: 1.22,
   avocado: 1.22,
@@ -342,8 +355,13 @@ const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
   starfruit: 1.18,
   cucumber: 1.16,
   lotus_root: 1.16,
+  blood_orange: 1.24,
+  sugar_apple: 1.22,
+  mango_crepe: 1.22,
+  glazed_donut: 1.20,
+  matcha_roll: 1.18,
 
-  // Tier 3: Standard Medium (1.00 ~ 1.08)
+  // Tier 3: Standard Medium (1.00 ~ 1.12)
   kiwi: 1.08,
   lemon: 1.06,
   mangosteen: 1.06,
@@ -360,8 +378,18 @@ const BOWL_FRUIT_SIZE_MULTIPLIER: Partial<Record<FruitId, number>> = {
   lime: 1.0,
   taro_dice: 1.0,
   grass_jelly: 1.0,
+  golden_kiwi: 1.10,
+  rambutan: 1.08,
+  black_plum: 1.06,
+  strawberry_daifuku: 1.08,
+  creme_brulee: 1.10,
 
-  // Tier 4: Petite Berries & Bite-size (0.78 ~ 0.90)
+  // Tier 4: Petite Berries & Bite-size (0.78 ~ 0.94)
+  white_strawberry: 0.94,
+  macaron: 0.92,
+  bear_cookie: 0.92,
+  finger_lime: 0.88,
+  jabuticaba: 0.86,
   strawberry: 0.9,
   lychee: 0.88,
   lily_bulb: 0.88,
@@ -966,7 +994,22 @@ export class BowlScene implements Scene {
     this.worldTicketRefillOverlay.close();
     if (this.isWorldPotMode) {
       this.activeWorldCtx = null;
+    } else {
+      setPendingMasterTourOverride(false);
     }
+  }
+
+  /** 主线 / 大师巡回是否处于新器皿（日式方木盒 / 抹茶×草莓鸳鸯双拼碗）模式 */
+  private isMainCustomContainer(): boolean {
+    return (
+      !this.activeWorldCtx
+      && (this.activeContainerShape === 'rounded_square' || this.activeContainerShape === 'dual_split')
+    );
+  }
+
+  /** 当前是否应进入大师巡回赛（已通全主线，或老玩家从首页快捷木牌主动进入） */
+  private isUsingMasterMode(): boolean {
+    return isMasterTourUnlocked() || isPendingMasterTourOverride();
   }
 
   private cancelAllPlateTransitions(): void {
@@ -1088,6 +1131,7 @@ export class BowlScene implements Scene {
         isSurface: fruit.parent === this.surfaceFruitLayer,
         radius: this.getFruitCollisionRadius(fruit),
         elongated: isElongatedBowlFruit(fruit.fruitId),
+        containerZone: fruit.containerZone,
       });
     }
 
@@ -1103,7 +1147,7 @@ export class BowlScene implements Scene {
       shuffleProgress,
       containerShape: this.activeContainerShape,
     });
-    if (this.isWorldPotMode) {
+    if (this.worldFlavorCtrl.hasActiveMechanics()) {
       this.worldFlavorCtrl.update(dt, this.fruits, this.bowlCenter, hx, hy);
     }
 
@@ -1838,8 +1882,18 @@ export class BowlScene implements Scene {
       jobs.push(TextureCache.load(`bowl_rim_${rimKey}`, BOWL_RIM_ASSETS[rimKey]));
       jobs.push(TextureCache.load(`bowl_theme_${theme.key}`, theme.backdropAsset));
 
-      const badge = getBowlBadgeDef(levelNumber);
-      jobs.push(TextureCache.load(`bowl_badge_${badge.levelNumber}`, badge.asset));
+      // 主线 L41+ / 大师巡回：按需从 CDN 拉取异形器皿与厚奶盖云贴图
+      if (def.containerShape === 'rounded_square') {
+        jobs.push(TextureCache.load('bowl_container_square_hinoki', BOWL_CONTAINER_SQUARE_HINOKI_ASSET));
+      } else if (def.containerShape === 'dual_split') {
+        jobs.push(TextureCache.load('bowl_container_dual_split', BOWL_CONTAINER_DUAL_SPLIT_ASSET));
+      }
+      if ((def.creamLidCount ?? 0) > 0) {
+        jobs.push(TextureCache.load('bowl_prop_cream_cloud', BOWL_PROP_CREAM_CLOUD_ASSET));
+      }
+
+      const progressBadge = getBowlBadgeDef(levelNumber);
+      jobs.push(TextureCache.load(`bowl_badge_${progressBadge.levelNumber}`, progressBadge.asset));
       for (const unlock of getBowlSkinUnlocksInLevel(levelNumber + 1)) {
         if (unlock.kind === 'soup') {
           const key = unlock.key as BowlSoupKey;
@@ -1871,7 +1925,7 @@ export class BowlScene implements Scene {
       addByDef(def, nextNew);
     };
 
-    if (isMasterTourUnlocked()) {
+    if (this.isUsingMasterMode()) {
       const stage = getMasterTourStage();
       addByDef(getMasterChallengeDef(stage));
       addByDef(getMasterChallengeDef(stage + 1));
@@ -1927,6 +1981,45 @@ export class BowlScene implements Scene {
       }
       this.redrawSoupOverlay();
       return;
+    }
+
+    // 主线 L41+ / 大师巡回一体手绘异形器皿（日式桧木方冰盒 / 抹茶×草莓鸳鸯双拼碗）
+    if (this.isMainCustomContainer()) {
+      const levelNumber = this.levelDef?.levelNumber ?? 41;
+      const soupKey = resolveEffectiveBowlSoupKey(levelNumber, this.levelDef?.soupKey);
+      const rimKey = resolveEffectiveBowlRimKey(levelNumber, this.levelDef?.bowlKey);
+      this.currentSoupKey = soupKey;
+      const isSquare = this.activeContainerShape === 'rounded_square';
+      const customTex = TextureCache.get(
+        isSquare ? 'bowl_container_square_hinoki' : 'bowl_container_dual_split',
+      );
+      if (customTex && customTex.width > 16) {
+        const targetSize = isSquare
+          ? Math.min(Game.logicWidth * 0.96, this.bowlAvailHeight * 0.96)
+          : Math.min(Game.logicWidth * 0.98, this.bowlAvailHeight * 0.97);
+        const scale = targetSize / Math.max(customTex.width, customTex.height);
+        this.rimSprite.visible = false;
+        this.soupSprite.texture = customTex;
+        this.soupSprite.scale.set(scale);
+        this.soupSprite.visible = true;
+        this.mountSoupFlowFrames(customTex, scale);
+        this.bowlStack.visible = true;
+        this.soupProcedural.visible = false;
+        this.bowlOuterLayer.visible = false;
+        const { hx, hy } = this.getSoupVisualHalfExtents();
+        this.redrawBowlGroundingShadow(hx * (isSquare ? 1.24 : 1.14), hy * (isSquare ? 1.24 : 1.14));
+        this.redrawSoupInnerRimShadow(hx, hy);
+        this.bowlStarAura.position.set(this.bowlCenter.x, this.bowlCenter.y);
+        this.bowlStarAura.configure({
+          mode: 'bowl',
+          star: getBowlCosmeticStar(rimKey, soupKey),
+          width: hx * 2.24,
+          height: hy * 2.24,
+          centerY: 0,
+        });
+        this.redrawSoupOverlay();
+        return;
+      }
     }
 
     const levelNumber = this.levelDef?.levelNumber ?? 1;
@@ -2171,13 +2264,20 @@ export class BowlScene implements Scene {
     );
     this.bowlContentMask.endFill();
 
-    // 全模式统一启用多形态活态浓汤引擎：圆碗与吃遍世界 5 国圆/方锅均呈现真实流动汤纹 + 沿锅壁明显起伏的拍岸浪线
+    // 全模式统一启用多形态活态浓汤引擎：圆碗、方木盒、鸳鸯双拼碗与吃遍世界 5 国锅均呈现真实流动汤纹 + 起伏岸浪
     this.liquidFlow.deepFlowLayer.visible = true;
     this.liquidFlow.surfaceCausticLayer.visible = true;
+    const isCustomMain = this.isMainCustomContainer();
     const activeSoupTexture = this.activeWorldCtx
       ? (TextureCache.get(`wf_pot_${this.activeWorldCtx.country.id}`) ?? null)
-      : soupTexture;
+      : isCustomMain
+        ? (this.soupSprite.texture !== PIXI.Texture.EMPTY ? this.soupSprite.texture : soupTexture)
+        : soupTexture;
     const worldRatios = this.activeWorldCtx ? this.getWorldPotBrothRatios() : null;
+    const customMainUvRect: [number, number, number, number] =
+      this.activeContainerShape === 'rounded_square'
+        ? [0.155, 0.155, 0.69, 0.69]
+        : [0.085, 0.085, 0.83, 0.83];
     this.liquidFlow.configure(
       this.bowlCenter.x,
       this.bowlCenter.y,
@@ -2186,25 +2286,31 @@ export class BowlScene implements Scene {
       this.getLiquidFlowPalette(),
       activeSoupTexture,
       {
-        shape: this.activeContainerShape,
-        worldOverlay: Boolean(this.activeWorldCtx),
+        shape: this.activeContainerShape === 'dual_split' ? 'circle' : this.activeContainerShape,
+        worldOverlay: Boolean(this.activeWorldCtx) || isCustomMain,
         soupUvRect: worldRatios
           ? [0.5 - worldRatios.rx, 0.5 - worldRatios.ry, worldRatios.rx * 2, worldRatios.ry * 2]
-          : [0, 0, 1, 1],
+          : isCustomMain
+            ? customMainUvRect
+            : [0, 0, 1, 1],
         warpScale: this.activeWorldCtx
           ? this.activeWorldCtx.country.id === 'sichuan'
             ? 0.0046
             : 0.0115
-          : 0.0155,
+          : isCustomMain
+            ? this.activeContainerShape === 'rounded_square'
+              ? 0.0105
+              : 0.0052
+            : 0.0155,
       },
     );
 
-    // 第一层丰润汤釉（夹在深汤底层与中层之间，alpha=0.14 复刻参考图中水下西兰花浸在浓汤里的半透纵深）
+    // 第一层丰润汤釉（夹在深汤底层与中层之间；主线异形器皿保持极轻透明釉以保留原画双色/桧木质感）
     const flowPalette = this.getLiquidFlowPalette();
     this.deepBrothGlaze.clear();
     this.deepBrothGlaze.beginFill(
       this.activeWorldCtx ? this.activeWorldCtx.country.brothTint : flowPalette.midHex,
-      this.activeWorldCtx ? 0.11 : 0.14,
+      this.activeWorldCtx ? 0.11 : isCustomMain ? 0.045 : 0.14,
     );
     drawContainerShapePath(this.deepBrothGlaze, this.activeContainerShape, this.bowlCenter.x, this.bowlCenter.y, hx, hy);
     this.deepBrothGlaze.endFill();
@@ -2214,8 +2320,8 @@ export class BowlScene implements Scene {
 
     const wash = new PIXI.Graphics();
     wash.beginFill(
-      this.activeWorldCtx ? this.activeWorldCtx.country.brothTint : overlay.washColor,
-      this.activeWorldCtx ? 0.05 : overlay.washAlpha,
+      this.activeWorldCtx ? this.activeWorldCtx.country.brothTint : isCustomMain ? flowPalette.midHex : overlay.washColor,
+      this.activeWorldCtx ? 0.05 : isCustomMain ? 0.02 : overlay.washAlpha,
     );
     drawContainerShapePath(wash, this.activeContainerShape, this.bowlCenter.x, this.bowlCenter.y, hx, hy);
     wash.endFill();
@@ -2251,9 +2357,14 @@ export class BowlScene implements Scene {
   ): void {
     const g = this.soupDepthVeil;
     g.clear();
+    const isCustomMain = this.isMainCustomContainer();
     g.beginFill(
-      this.activeWorldCtx ? this.activeWorldCtx.country.brothTint : overlay.depthVeilColor,
-      this.activeWorldCtx ? 0.045 : overlay.depthVeilAlpha,
+      this.activeWorldCtx
+        ? this.activeWorldCtx.country.brothTint
+        : isCustomMain
+          ? this.getLiquidFlowPalette().midHex
+          : overlay.depthVeilColor,
+      this.activeWorldCtx ? 0.045 : isCustomMain ? 0.025 : overlay.depthVeilAlpha,
     );
     drawContainerShapePath(g, this.activeContainerShape, this.bowlCenter.x, this.bowlCenter.y, hx * 0.98, hy * 0.98);
     g.endFill();
@@ -2321,6 +2432,28 @@ export class BowlScene implements Scene {
   }
 
   private getLiquidFlowPalette(): BowlLiquidFlowPalette {
+    if (this.isMainCustomContainer()) {
+      if (this.activeContainerShape === 'rounded_square') {
+        return {
+          deepHex: 0xd99b88,
+          midHex: 0xf7d8cf,
+          swirlHex: 0xfff2ec,
+          glowHex: 0xfffcf8,
+          waveletHex: 0xffffff,
+          swirlAlpha: 0.56,
+          fruitSoftShadowHex: 0xc28a7c,
+        };
+      }
+      return {
+        deepHex: 0xc8c0b4,
+        midHex: 0xebe4da,
+        swirlHex: 0xfffaf2,
+        glowHex: 0xffffff,
+        waveletHex: 0xffffff,
+        swirlAlpha: 0.46,
+        fruitSoftShadowHex: 0x8f8278,
+      };
+    }
     if (this.activeWorldCtx) {
       switch (this.activeWorldCtx.country.id) {
         case 'sichuan':
@@ -3538,6 +3671,7 @@ export class BowlScene implements Scene {
     const shufflePoints = this.spreadBowlPoints(shuffleTargets.length);
     shuffleTargets.forEach((fruit, index) => {
       const p = shufflePoints[index] ?? this.randomBowlPoint();
+      fruit.containerZone = p.zone;
       fruit.velocityX = this.randomInRange(-8, 8);
       fruit.velocityY = this.randomInRange(-6, 6);
       const depthJitter = (fruit.depthJitter - 0.0005) * 0.06;
@@ -3799,7 +3933,7 @@ export class BowlScene implements Scene {
       this.activeMasterChallenge = null;
       this.levelDef = this.activeWorldCtx.levelDef;
       this.activeContainerShape = this.activeWorldCtx.country.containerShape;
-    } else if (isMasterTourUnlocked()) {
+    } else if (this.isUsingMasterMode()) {
       this.activeWorldCtx = null;
       this.activeMasterChallenge = getMasterChallengeDef(getMasterTourStage());
       this.levelDef = this.activeMasterChallenge;
@@ -3867,6 +4001,7 @@ export class BowlScene implements Scene {
       const fruit = new FruitItem(config, texture);
       const point = spawnPoints[index] ?? this.randomBowlPoint();
       fruit.position.set(point.x, point.y);
+      fruit.containerZone = point.zone;
       fruit.setBowlBaseScale(this.randomBowlFruitScale(fruit.fruitId));
       fruit.rotation = Math.random() * Math.PI * 2;
       fruit.angularVel = this.randomInRange(-0.18, 0.18);
@@ -3933,6 +4068,25 @@ export class BowlScene implements Scene {
         2.6,
       );
     } else {
+      const creamLidCount = this.levelDef.creamLidCount ?? 0;
+      const linkedPairCount = this.levelDef.linkedPairCount ?? 0;
+      if (creamLidCount > 0 || linkedPairCount > 0) {
+        const { hx, hy } = this.getFruitSoupHalfExtents();
+        this.worldFlavorCtrl.setupForMainBowlRound(
+          {
+            creamLidCount,
+            linkedPairCount,
+            containerShape: this.activeContainerShape,
+          },
+          this.fruits,
+          this.bowlCenter,
+          hx,
+          hy,
+          (px, py) => {
+            this.bowlVfxLayer.playTapRipple(px, py, 'order', 0xfff5e4);
+          },
+        );
+      }
       this.queueMechanicIntrosForLevel();
       this.runNextMechanicIntroOrTutorial();
     }
@@ -4077,6 +4231,12 @@ export class BowlScene implements Scene {
     if ((this.levelDef.frozenCount ?? 0) > 0 && !isMechanicIntroSeen('frozen')) {
       this.pendingMechanicIntros.push('frozen');
     }
+    if ((this.levelDef.creamLidCount ?? 0) > 0 && !isMechanicIntroSeen('cream_lid')) {
+      this.pendingMechanicIntros.push('cream_lid');
+    }
+    if ((this.levelDef.linkedPairCount ?? 0) > 0 && !isMechanicIntroSeen('linked_pair')) {
+      this.pendingMechanicIntros.push('linked_pair');
+    }
   }
 
   /**
@@ -4138,6 +4298,58 @@ export class BowlScene implements Scene {
             frostTexture,
             fallbackFill: 0xffd1a1,
           }),
+      };
+    }
+    if (kind === 'cream_lid') {
+      const cloudTexture = TextureCache.get('bowl_prop_cream_cloud') ?? null;
+      return {
+        title: '新机制：厚奶盖云',
+        body: '蓬松奶盖云会盖住碗面视野。\n轻点啵唧撇开，每交 1 盘订单也会自动吹散 1 朵！',
+        iconBuilder: () =>
+          buildIntroIcon({
+            texture: cloudTexture,
+            fallbackFill: 0xfff3de,
+          }),
+      };
+    }
+    if (kind === 'linked_pair') {
+      const idA = this.orderFruitIds[0];
+      const idB = this.orderFruitIds[1] ?? idA;
+      const texA = idA ? TextureCache.get(idA) ?? null : null;
+      const texB = idB ? TextureCache.get(idB) ?? null : null;
+      return {
+        title: '新机制：糖葫芦双拼串',
+        body: '同一根竹签串着两颗鲜果甜品。\n轻点任意一颗即可双连捞起，巧配订单效率翻倍！',
+        iconBuilder: () => {
+          const wrap = new PIXI.Container();
+          const stick = new PIXI.Graphics();
+          stick.lineStyle(9, 0x5c3214, 0.95);
+          stick.moveTo(-54, 46);
+          stick.lineTo(54, -46);
+          stick.lineStyle(5, 0xf2cb7c, 1);
+          stick.moveTo(-52, 44);
+          stick.lineTo(52, -44);
+          wrap.addChild(stick);
+          const mountBall = (tex: PIXI.Texture | null, x: number, y: number, tint: number): void => {
+            if (tex && tex !== PIXI.Texture.EMPTY && tex.width > 4) {
+              const sp = new PIXI.Sprite(tex);
+              sp.anchor.set(0.5);
+              sp.scale.set(66 / Math.max(tex.width, tex.height));
+              sp.position.set(x, y);
+              wrap.addChild(sp);
+            } else {
+              const g = new PIXI.Graphics();
+              g.beginFill(tint);
+              g.lineStyle(3, 0x4a2210, 1);
+              g.drawCircle(x, y, 24);
+              g.endFill();
+              wrap.addChild(g);
+            }
+          };
+          mountBall(texA, -22, 18, 0xf7798e);
+          mountBall(texB, 22, -18, 0xffbe55);
+          return wrap;
+        },
       };
     }
     return null;
@@ -4841,7 +5053,7 @@ export class BowlScene implements Scene {
     AudioManager.playOrderCompleteSound();
     this.playOrderCompleteFeedback(plateIdx);
     this.chipFrozenBufferOnOrderComplete();
-    if (this.isWorldPotMode) {
+    if (this.worldFlavorCtrl.hasActiveMechanics()) {
       this.worldFlavorCtrl.blowAwayOneCoverOnOrderComplete();
     }
     this.playOrderPlateCompleteTransition(plateIdx, () => {
@@ -5548,7 +5760,7 @@ export class BowlScene implements Scene {
         },
         onShare: () => {
           if (shareGame({
-            title: '40关全清！卡皮巴拉亲授捞果王冠，来挑战我的手速',
+            title: `${BOWL_LEVEL_COUNT}关全清！卡皮巴拉亲授捞果王冠，来挑战我的手速`,
             imageUrl: 'assets/images/share_card.jpg',
             query: 'from=share&entry=bowl_all_clear',
           })) {
@@ -5559,26 +5771,31 @@ export class BowlScene implements Scene {
         },
       });
     };
-    const badge = getBowlBadgeDef(this.levelDef.levelNumber);
+    const clearedBadgeLevel = this.levelDef.levelNumber;
+    const milestoneBadge = findBowlBadgeDef(clearedBadgeLevel);
     if (!isLast) {
       setBowlLevelIndex(idx + 1);
     }
-    recordBowlBadgeUnlocked(badge.levelNumber);
+    recordBowlBadgeUnlocked(clearedBadgeLevel);
     // 通关一次就上报最新进度；服务端按 (level, badgeLevel) 去重，已存在更高进度则会自动跳过
     submitCurrentBowlProgressRank();
     void preloadGachaRewardIconTextures();
+    if (!milestoneBadge) {
+      showLevelClear();
+      return;
+    }
     this.badgeUnlockOverlay.show({
-      badge,
-      texture: TextureCache.get(`bowl_badge_${badge.levelNumber}`),
+      badge: milestoneBadge,
+      texture: TextureCache.get(`bowl_badge_${milestoneBadge.levelNumber}`),
       shareReward: {
         rewardLabel: '万能道具券',
         iconTexture: this.getUniversalTicketIconTexture(),
         canClaim: canClaimDailyShareTicketReward(),
         ownedCount: getUniversalToolTicketCount(),
         onShare: async () => {
-          const cardImageUrl = await createBadgeShareCard({ badge });
+          const cardImageUrl = await createBadgeShareCard({ badge: milestoneBadge });
           const shareResult = await shareGameForReward({
-            title: `欧气拉满！刚解锁「${badge.title}」勋章，卡皮巴拉邀你来炫一碗`,
+            title: `欧气拉满！刚解锁「${milestoneBadge.title}」勋章，卡皮巴拉邀你来炫一碗`,
             imageUrl: cardImageUrl ?? undefined,
           });
           if (shareResult === 'unavailable') {
@@ -6959,9 +7176,9 @@ export class BowlScene implements Scene {
     });
   }
 
-  /** 吃遍世界（东京关东煮双拼串）：捞起竹签一端时，顺带把另一端搭档也丝滑捞起（绝不造成恶意满盘判负） */
+  /** 吃遍世界（东京关东煮双拼串）与主线 L65+（糖葫芦双拼串）：捞起竹签一端时，顺带把另一端搭档也丝滑捞起 */
   private tryScoopLinkedWorldPartner(pickedFruit: FruitItem): void {
-    if (!this.isWorldPotMode) return;
+    if (!this.worldFlavorCtrl.hasActiveMechanics()) return;
     const partner = this.worldFlavorCtrl.takeLinkedPartner(pickedFruit);
     if (!partner) return;
     setTimeout(() => {
@@ -6979,7 +7196,7 @@ export class BowlScene implements Scene {
   }
 
   /** 开局 / 打乱：按当前器皿形态均匀撒点（圆碗 / 方形木盒 / 鸳鸯双拼 / 八角 / 四宫格） */
-  private spreadBowlPoints(count: number): PIXI.IPointData[] {
+  private spreadBowlPoints(count: number): ContainerPoint[] {
     const { hx, hy } = this.getFruitSoupHalfExtents();
     return sampleContainerPoints({
       shape: this.activeContainerShape,
@@ -6994,7 +7211,7 @@ export class BowlScene implements Scene {
     });
   }
 
-  private randomBowlPoint(): PIXI.IPointData {
+  private randomBowlPoint(): ContainerPoint {
     const { hx, hy } = this.getFruitSoupHalfExtents();
     return randomContainerPoint({
       shape: this.activeContainerShape,
@@ -7117,7 +7334,7 @@ export class BowlScene implements Scene {
     }
   }
 
-  /** 汤面遮罩范围：经典圆碗贴合汤贴图，吃遍世界锅具按实测净汤腔精准对齐内壁。 */
+  /** 汤面遮罩范围：经典圆碗贴合汤贴图，主线异形器皿与吃遍世界锅具按实测净汤腔精准对齐内壁。 */
   private getSoupVisualHalfExtents(): { hx: number; hy: number } {
     if (this.soupSprite.visible && this.soupSprite.width > 16 && this.soupSprite.height > 16) {
       if (this.activeWorldCtx) {
@@ -7125,6 +7342,13 @@ export class BowlScene implements Scene {
         return {
           hx: this.soupSprite.width * rx,
           hy: this.soupSprite.height * ry,
+        };
+      }
+      if (this.isMainCustomContainer()) {
+        const ratio = this.activeContainerShape === 'rounded_square' ? 0.345 : 0.415;
+        return {
+          hx: this.soupSprite.width * ratio,
+          hy: this.soupSprite.height * ratio,
         };
       }
       return {

@@ -3,7 +3,7 @@
  *   subpackages/bowl_core/assets/images/bowl/<fruitId>_1.png
  *   subpackages/bowl_core/assets/images/bowl/<fruitId>_2.png
  */
-import { BOWL_CORE_IMAGES_ROOT } from '@/config/bowlAssets';
+import { BOWL_CORE_IMAGES_ROOT, BOWL_EXPANSION_FRUITS_ROOT } from '@/config/bowlAssets';
 
 export const FRUIT_IDS = [
   'almond_slice',
@@ -93,6 +93,28 @@ export const FRUIT_IDS = [
   'wax_apple',
   'yangjiaomi_melon',
   'young_coconut',
+  // L41–L70 主线大扩展：珍稀高颜值鲜果（+10，全走 CDN）
+  'white_strawberry',
+  'blood_orange',
+  'golden_kiwi',
+  'rambutan',
+  'sugar_apple',
+  'yellow_dragonfruit',
+  'finger_lime',
+  'black_plum',
+  'shine_muscat',
+  'jabuticaba',
+  // L56–L70 主线大扩展：甜品烘焙萌物（+10，全走 CDN）
+  'macaron',
+  'strawberry_daifuku',
+  'glazed_donut',
+  'creme_brulee',
+  'belgian_waffle',
+  'matcha_roll',
+  'mango_crepe',
+  'bear_cookie',
+  'taiyaki',
+  'dorayaki',
   'ice_cube',
 ] as const;
 
@@ -109,6 +131,7 @@ export interface FruitConfig {
 }
 
 const bowl = (id: FruitId, slot: 1 | 2) => `${BOWL_CORE_IMAGES_ROOT}/bowl/${id}_${slot}.png`;
+const expBowl = (id: FruitId, slot: 1 | 2) => `${BOWL_EXPANSION_FRUITS_ROOT}/${id}_${slot}.png`;
 
 export const FRUIT_CONFIGS: FruitConfig[] = [
   { id: 'almond_slice', label: '杏仁片', color: 0xa66a2c, asset: bowl('almond_slice', 1), bowlAsset2: bowl('almond_slice', 2) },
@@ -198,6 +221,28 @@ export const FRUIT_CONFIGS: FruitConfig[] = [
   { id: 'wax_apple', label: '莲雾', color: 0xd32f2f, asset: bowl('wax_apple', 1), bowlAsset2: bowl('wax_apple', 2) },
   { id: 'yangjiaomi_melon', label: '羊角蜜', color: 0x8bc34a, asset: bowl('yangjiaomi_melon', 1), bowlAsset2: bowl('yangjiaomi_melon', 2) },
   { id: 'young_coconut', label: '椰青块', color: 0x43a047, asset: bowl('young_coconut', 1), bowlAsset2: bowl('young_coconut', 2) },
+  // L41–L55 珍稀高颜值鲜果（CDN 按需缓存）
+  { id: 'white_strawberry', label: '白草莓', color: 0xfbe5dd, asset: expBowl('white_strawberry', 1), bowlAsset2: expBowl('white_strawberry', 2) },
+  { id: 'blood_orange', label: '血橙', color: 0xd93829, asset: expBowl('blood_orange', 1), bowlAsset2: expBowl('blood_orange', 2) },
+  { id: 'golden_kiwi', label: '金心奇异果', color: 0xf4c236, asset: expBowl('golden_kiwi', 1), bowlAsset2: expBowl('golden_kiwi', 2) },
+  { id: 'rambutan', label: '红毛丹', color: 0xe33d3a, asset: expBowl('rambutan', 1), bowlAsset2: expBowl('rambutan', 2) },
+  { id: 'sugar_apple', label: '释迦果', color: 0x8cc874, asset: expBowl('sugar_apple', 1), bowlAsset2: expBowl('sugar_apple', 2) },
+  { id: 'yellow_dragonfruit', label: '黄龙果', color: 0xfad238, asset: expBowl('yellow_dragonfruit', 1), bowlAsset2: expBowl('yellow_dragonfruit', 2) },
+  { id: 'finger_lime', label: '手指柠檬', color: 0x7bc244, asset: expBowl('finger_lime', 1), bowlAsset2: expBowl('finger_lime', 2) },
+  { id: 'black_plum', label: '黑布林', color: 0x7e285c, asset: expBowl('black_plum', 1), bowlAsset2: expBowl('black_plum', 2) },
+  { id: 'shine_muscat', label: '阳光玫瑰', color: 0x9bd652, asset: expBowl('shine_muscat', 1), bowlAsset2: expBowl('shine_muscat', 2) },
+  { id: 'jabuticaba', label: '嘉宝果', color: 0x4d336e, asset: expBowl('jabuticaba', 1), bowlAsset2: expBowl('jabuticaba', 2) },
+  // L56–L70 甜品烘焙萌物（CDN 按需缓存）
+  { id: 'macaron', label: '粉樱马卡龙', color: 0xf7a4b8, asset: expBowl('macaron', 1), bowlAsset2: expBowl('macaron', 2) },
+  { id: 'strawberry_daifuku', label: '草莓大福', color: 0xfff0f2, asset: expBowl('strawberry_daifuku', 1), bowlAsset2: expBowl('strawberry_daifuku', 2) },
+  { id: 'glazed_donut', label: '糖霜甜甜圈', color: 0xf584ab, asset: expBowl('glazed_donut', 1), bowlAsset2: expBowl('glazed_donut', 2) },
+  { id: 'creme_brulee', label: '焦糖布蕾', color: 0xe6a13c, asset: expBowl('creme_brulee', 1), bowlAsset2: expBowl('creme_brulee', 2) },
+  { id: 'belgian_waffle', label: '格子华夫饼', color: 0xdda24b, asset: expBowl('belgian_waffle', 1), bowlAsset2: expBowl('belgian_waffle', 2) },
+  { id: 'matcha_roll', label: '抹茶瑞士卷', color: 0x7eb856, asset: expBowl('matcha_roll', 1), bowlAsset2: expBowl('matcha_roll', 2) },
+  { id: 'mango_crepe', label: '芒果班戟', color: 0xffc745, asset: expBowl('mango_crepe', 1), bowlAsset2: expBowl('mango_crepe', 2) },
+  { id: 'bear_cookie', label: '小熊曲奇', color: 0xd99e5b, asset: expBowl('bear_cookie', 1), bowlAsset2: expBowl('bear_cookie', 2) },
+  { id: 'taiyaki', label: '红豆鲷鱼烧', color: 0xd48e46, asset: expBowl('taiyaki', 1), bowlAsset2: expBowl('taiyaki', 2) },
+  { id: 'dorayaki', label: '铜锣烧', color: 0xc9823c, asset: expBowl('dorayaki', 1), bowlAsset2: expBowl('dorayaki', 2) },
   { id: 'ice_cube', label: '冰块', color: 0x9adcf2, asset: bowl('ice_cube', 1), bowlAsset2: bowl('ice_cube', 2) },
 ];
 

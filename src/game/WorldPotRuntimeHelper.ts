@@ -1,6 +1,8 @@
 import * as PIXI from 'pixi.js';
+import { BOWL_PROP_CREAM_CLOUD_ASSET } from '@/config/bowlAssets';
 import type { BowlLevelDef } from '@/config/bowlLevels';
 import type { FruitConfig, FruitId } from '@/config/fruits';
+import type { BowlContainerShape } from '@/game/BowlContainerGeometry';
 import {
   getWorldCountryDef,
   WORLD_FOOD_PROP_CHEESE_LID,
@@ -115,6 +117,7 @@ export class WorldFlavorMechanicController {
   readonly bubbleLayer = new PIXI.Container();
 
   private activeContext: WorldPotRoundContext | null = null;
+  private mainRoundActive = false;
   private covers: ActiveCoverLid[] = [];
   private bubbles: SimmerBubble[] = [];
   private linkedPairs = new Map<FruitItem, FruitItem>();
@@ -128,6 +131,7 @@ export class WorldFlavorMechanicController {
 
   clear(): void {
     this.activeContext = null;
+    this.mainRoundActive = false;
     this.covers.length = 0;
     this.bubbles.length = 0;
     this.linkedPairs.clear();
@@ -135,6 +139,112 @@ export class WorldFlavorMechanicController {
     this.coverLayer.removeChildren();
     this.bubbleLayer.removeChildren();
     this.skewerLayer.clear();
+  }
+
+  hasActiveMechanics(): boolean {
+    return this.activeContext !== null || this.mainRoundActive;
+  }
+
+  /**
+   * 主线 L41+ 与高阶大师巡回赛专属互动机制：
+   * - `creamLidCount`（厚奶盖云）：漂浮柔绵奶盖轻遮食材，轻点“啵唧”撇开，每完成 1 盘订单自动吹散 1 朵；
+   * - `linkedPairCount`（糖葫芦双拼串）：暖棕竹签串联两颗同池食材，点击一次两颗同时入碟（鸳鸯碗严格同池不跨墙）。
+   */
+  setupForMainBowlRound(
+    opts: {
+      creamLidCount: number;
+      linkedPairCount: number;
+      containerShape: BowlContainerShape;
+    },
+    fruits: readonly FruitItem[],
+    bowlCenter: PIXI.IPointData,
+    hx: number,
+    hy: number,
+    onCoverPeeled?: (x: number, y: number) => void,
+  ): void {
+    this.clear();
+    if (opts.creamLidCount <= 0 && opts.linkedPairCount <= 0) {
+      return;
+    }
+    this.mainRoundActive = true;
+
+    // 1. 厚奶盖云（cream_cloud_lid.png）
+    if (opts.creamLidCount > 0) {
+      const tex = TextureCache.get('bowl_prop_cream_cloud') ?? TextureCache.get(BOWL_PROP_CREAM_CLOUD_ASSET);
+      if (tex && tex.width > 4) {
+        for (let i = 0; i < opts.creamLidCount; i += 1) {
+          const angle = (Math.PI * 2 * i) / opts.creamLidCount + 0.52;
+          const dist = Math.min(hx, hy) * (0.35 + (i % 2) * 0.16);
+          let px = bowlCenter.x + Math.cos(angle) * dist;
+          const py = bowlCenter.y + Math.sin(angle) * dist;
+          if (opts.containerShape === 'dual_split') {
+            const side = i % 2 === 0 ? -1 : 1;
+            px = bowlCenter.x + side * Math.max(76, hx * 0.48);
+          }
+          const sp = new PIXI.Sprite(tex);
+          sp.anchor.set(0.5);
+          const baseScale = 166 / Math.max(tex.width, tex.height);
+          sp.scale.set(baseScale);
+          sp.alpha = 0.94;
+          sp.position.set(px, py);
+          sp.eventMode = 'static';
+          sp.cursor = 'pointer';
+
+          const entry: ActiveCoverLid = {
+            sprite: sp,
+            vx: (Math.random() - 0.5) * 16,
+            vy: (Math.random() - 0.5) * 13,
+            bobPhase: Math.random() * Math.PI * 2,
+            baseScale,
+            peeling: false,
+            peelElapsed: 0,
+          };
+          sp.on('pointertap', () => {
+            if (entry.peeling) return;
+            entry.peeling = true;
+            sp.eventMode = 'none';
+            AudioManager.playScoopSound();
+            onCoverPeeled?.(sp.x, sp.y);
+          });
+          this.coverLayer.addChild(sp);
+          this.covers.push(entry);
+        }
+      }
+    }
+
+    // 2. 糖葫芦双拼串（鸳鸯双拼碗仅配对同一池内相邻两颗，绝不穿墙！）
+    if (opts.linkedPairCount > 0) {
+      const visible = fruits.filter(
+        (f) => f.phase === 'bowl' && !f.picked && !f.hiddenReserve && !f.frozen && f.fruitId !== 'ice_cube',
+      );
+      const used = new Set<FruitItem>();
+      let paired = 0;
+      for (let i = 0; i < visible.length && paired < opts.linkedPairCount; i += 1) {
+        const a = visible[i]!;
+        if (used.has(a)) continue;
+        let best: FruitItem | null = null;
+        let bestDist = Infinity;
+        for (let j = i + 1; j < visible.length; j += 1) {
+          const b = visible[j]!;
+          if (used.has(b)) continue;
+          if (opts.containerShape === 'dual_split' && a.containerZone !== b.containerZone) {
+            continue;
+          }
+          const d = Math.hypot(b.x - a.x, b.y - a.y);
+          if (d >= 48 && d <= 178 && d < bestDist) {
+            bestDist = d;
+            best = b;
+          }
+        }
+        if (best) {
+          used.add(a);
+          used.add(best);
+          this.linkedPairs.set(a, best);
+          this.linkedPairs.set(best, a);
+          paired += 1;
+        }
+      }
+    }
   }
 
   setupForRound(
@@ -251,8 +361,9 @@ export class WorldFlavorMechanicController {
     hx: number,
     hy: number,
   ): void {
-    if (!this.activeContext) return;
-    const { country, stage } = this.activeContext;
+    if (!this.activeContext && !this.mainRoundActive) return;
+    const country = this.activeContext?.country ?? null;
+    const stage = this.activeContext?.stage ?? null;
 
     // 1. 更新芝士盖/蒸汽云漂移与揭盖动画
     const maxRx = Math.max(40, hx - 74);
@@ -316,28 +427,41 @@ export class WorldFlavorMechanicController {
           b.x -= nx * pull;
           b.y -= ny * pull;
         }
-        // 画一根手绘暖棕描边竹签贯穿两颗关东煮 + 中间小金结
-        const ext = 16;
+        // 画一根手绘暖棕描边竹签贯穿两颗双拼食材：前端探出尖签 + 后端探出手柄与朱红糖衣结，一眼清晰辨认连携关系
+        const extFront = 52;
+        const extBack = 64;
         const ux = dx / dist;
         const uy = dy / dist;
-        this.skewerLayer.lineStyle(8, 0x5c3419, 0.92);
-        this.skewerLayer.moveTo(a.x - ux * ext, a.y - uy * ext);
-        this.skewerLayer.lineTo(b.x + ux * ext, b.y + uy * ext);
-        this.skewerLayer.lineStyle(4, 0xf2d18a, 0.98);
-        this.skewerLayer.moveTo(a.x - ux * ext, a.y - uy * ext);
-        this.skewerLayer.lineTo(b.x + ux * ext, b.y + uy * ext);
+        const x1 = a.x - ux * extFront;
+        const y1 = a.y - uy * extFront;
+        const x2 = b.x + ux * extBack;
+        const y2 = b.y + uy * extBack;
+        this.skewerLayer.lineStyle(9.5, 0x4d2710, 0.96);
+        this.skewerLayer.moveTo(x1, y1);
+        this.skewerLayer.lineTo(x2, y2);
+        this.skewerLayer.lineStyle(5, 0xf5d489, 1);
+        this.skewerLayer.moveTo(x1, y1);
+        this.skewerLayer.lineTo(x2, y2);
+
+        // 手柄端暖红糖葫芦丝带小结（露出食材外缘，玩家扫一眼即识双拼串）
+        const handleKnotX = b.x + ux * (extBack - 12);
+        const handleKnotY = b.y + uy * (extBack - 12);
+        this.skewerLayer.lineStyle(2.5, 0x5c1a12, 0.96);
+        this.skewerLayer.beginFill(0xe84a3c, 1);
+        this.skewerLayer.drawCircle(handleKnotX, handleKnotY, 7.5);
+        this.skewerLayer.endFill();
 
         const mx = (a.x + b.x) * 0.5;
         const my = (a.y + b.y) * 0.5;
         this.skewerLayer.lineStyle(2.5, 0x5c3419, 0.95);
         this.skewerLayer.beginFill(0xffd25a, 1);
-        this.skewerLayer.drawCircle(mx, my, 8);
+        this.skewerLayer.drawCircle(mx, my, 8.5);
         this.skewerLayer.endFill();
       }
     }
 
     // 3. 川渝九宫格「红油翻滚」：定时冒泡并助推底层好菜上浮
-    if (stage.enableSimmerBubble && country.flavorMechanic === 'simmer_bubble') {
+    if (stage?.enableSimmerBubble && country?.flavorMechanic === 'simmer_bubble') {
       this.simmerTimerSec += dt;
       if (this.simmerTimerSec >= 4.4) {
         this.simmerTimerSec = 0;
