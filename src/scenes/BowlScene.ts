@@ -46,9 +46,11 @@ import {
 import { BOWL_IMAGES_ROOT } from '@/config/bowlAssets';
 import { FRUIT_MAP, type FruitConfig, type FruitId } from '@/config/fruits';
 import {
+  WORLD_FOOD_PROP_BOARDING_PASS,
   WORLD_FOOD_PROP_CHEESE_LID,
   WORLD_FOOD_PROP_STEAM_CLOUD,
   WORLD_FOOD_PROP_WAX_SEAL,
+  type WorldCountryId,
 } from '@/config/worldFoodTour';
 import {
   drawContainerShapePath,
@@ -57,7 +59,12 @@ import {
   sampleContainerPoints,
   type BowlContainerShape,
 } from '@/game/BowlContainerGeometry';
-import { recordWorldStageClear } from '@/game/WorldFoodTourState';
+import {
+  consumeWorldBoardingPass,
+  isCountryUnlocked,
+  recordCrossModeClearForWorldTicket,
+  recordWorldStageClear,
+} from '@/game/WorldFoodTourState';
 import {
   buildWorldPotRoundContext,
   getPendingWorldPotSession,
@@ -69,6 +76,7 @@ import {
   getNextWorldPotSessionTarget,
   WorldPotVictoryOverlay,
 } from '@/gameobjects/WorldPotVictoryOverlay';
+import { WorldTicketRefillOverlay } from '@/gameobjects/WorldTicketRefillOverlay';
 import {
   getBowlLevelIndex,
   getMaxUnlockedBowlBadgeLevelNumber,
@@ -610,6 +618,7 @@ export class BowlScene implements Scene {
   private activeWorldCtx: WorldPotRoundContext | null = null;
   private readonly worldFlavorCtrl = new WorldFlavorMechanicController();
   private readonly worldVictoryOverlay = new WorldPotVictoryOverlay();
+  private readonly worldTicketRefillOverlay = new WorldTicketRefillOverlay();
 
   private readonly failSettlementOverlay = new BowlFailSettlementOverlay(Game.logicWidth, Game.logicHeight);
   private readonly badgeUnlockOverlay = new BowlBadgeUnlockOverlay(Game.logicWidth, Game.logicHeight);
@@ -873,10 +882,19 @@ export class BowlScene implements Scene {
     this.isWorldPotMode = sceneName === 'world_pot';
     this.settingsOverlay = new SettingsPauseOverlay(Game.logicWidth, Game.logicHeight, {
       onReplay: () => {
-        if (!this.isWorldPotMode) {
-          resetBowlClearStreak();
-        }
         this.hideToolHelpPanel();
+        if (this.isWorldPotMode && this.activeWorldCtx) {
+          this.launchAnotherWorldPotWithTicket(
+            this.activeWorldCtx.country.id,
+            this.activeWorldCtx.stage.stageNumber,
+            'pause_replay',
+            () => {
+              this.fruitLayer.eventMode = 'static';
+            },
+          );
+          return;
+        }
+        resetBowlClearStreak();
         this.fruitLayer.eventMode = 'static';
         this.startRound();
       },
@@ -913,6 +931,7 @@ export class BowlScene implements Scene {
       this.reviveOverlay.visible ||
       this.levelClearOverlay.visible ||
       this.worldVictoryOverlay.visible ||
+      this.worldTicketRefillOverlay.visible ||
       this.settingsOverlay.visible ||
       this.mechanicIntroOverlay.visible ||
       Boolean(this.unlockPlateConfirmOverlay)
@@ -922,6 +941,7 @@ export class BowlScene implements Scene {
   onEnter(): void {
     this.returningHome = false;
     this.worldVictoryOverlay.hide();
+    this.worldTicketRefillOverlay.close();
     warmupRewardedAd();
     void preloadStorybookModalBoardsV2();
     this.syncGmButtonVisibility();
@@ -948,6 +968,7 @@ export class BowlScene implements Scene {
   onExit(): void {
     this.worldFlavorCtrl.clear();
     this.worldVictoryOverlay.hide();
+    this.worldTicketRefillOverlay.close();
     if (this.isWorldPotMode) {
       this.activeWorldCtx = null;
     }
@@ -1570,6 +1591,7 @@ export class BowlScene implements Scene {
     this.container.addChild(this.reviveOverlay);
     this.container.addChild(this.levelClearOverlay);
     this.container.addChild(this.worldVictoryOverlay);
+    this.container.addChild(this.worldTicketRefillOverlay);
     this.buildToolHelpOverlay();
     this.levelPassRateHintRoot.visible = false;
     this.levelPassRateHintRoot.eventMode = 'none';
@@ -1797,6 +1819,7 @@ export class BowlScene implements Scene {
       TextureCache.load(`wf_bg_${country.id}`, country.bgAsset),
       TextureCache.load(`wf_pin_${country.id}`, country.pinAsset),
       TextureCache.load('wf_prop_wax_seal', WORLD_FOOD_PROP_WAX_SEAL),
+      TextureCache.load('wf_prop_boarding_pass', WORLD_FOOD_PROP_BOARDING_PASS),
       TextureCache.load(ICE_CUBE_ID, FRUIT_MAP[ICE_CUBE_ID].asset),
       TextureCache.load(`${ICE_CUBE_ID}__b2`, FRUIT_MAP[ICE_CUBE_ID].bowlAsset2),
     ];
@@ -4731,6 +4754,17 @@ export class BowlScene implements Scene {
       ordersRemaining: this.ordersRemaining,
       onRetry: () => {
         this.failSettlementOverlay.hide();
+        if (this.isWorldPotMode && this.activeWorldCtx) {
+          this.launchAnotherWorldPotWithTicket(
+            this.activeWorldCtx.country.id,
+            this.activeWorldCtx.stage.stageNumber,
+            'retry',
+            () => {
+              this.navigateToHome();
+            },
+          );
+          return;
+        }
         this.fruitLayer.eventMode = 'static';
         this.startRound();
       },
@@ -5233,14 +5267,18 @@ export class BowlScene implements Scene {
           this.navigateToHome();
         },
         onNext: () => {
-          setPendingWorldPotSession(nextTarget.countryId, nextTarget.stageNumber);
-          void this.ensureWorldTexturesForPending()
-            .then(() => {
-              this.startRound();
-            })
-            .catch((err) => {
-              console.error('Failed to load next world pot textures', err);
-            });
+          if (!isCountryUnlocked(country.id)) {
+            this.navigateToHome();
+            return;
+          }
+          this.launchAnotherWorldPotWithTicket(
+            nextTarget.countryId,
+            nextTarget.stageNumber,
+            'next',
+            () => {
+              this.navigateToHome();
+            },
+          );
         },
         onSharePassport: () => {
           if (
@@ -5278,6 +5316,10 @@ export class BowlScene implements Scene {
       addCoins(coinReward.totalCoins);
       this.coinBar.refresh();
       this.coinBar.bump();
+      const masterTicket = recordCrossModeClearForWorldTicket('bowl');
+      if (masterTicket.grantedTicket) {
+        this.toast('跨玩法满3局，获赠「环球机票」×1！');
+      }
 
       const masterLevelId = BOWL_LEVEL_COUNT + masterRound.masterStage;
       const masterDoubleStatus = getDailyClearDoubleStatus();
@@ -5363,6 +5405,10 @@ export class BowlScene implements Scene {
     addCoins(coinReward.totalCoins);
     this.coinBar.refresh();
     this.coinBar.bump();
+    const bowlTicket = recordCrossModeClearForWorldTicket('bowl');
+    if (bowlTicket.grantedTicket) {
+      this.toast('跨玩法满3局，获赠「环球机票」×1！');
+    }
 
     const clearedLevelNum = this.levelDef.levelNumber;
     const clearDoubleStatus = getDailyClearDoubleStatus();
@@ -5560,8 +5606,19 @@ export class BowlScene implements Scene {
         });
       },
       onRetry: () => {
-        resetBowlClearStreak();
         this.reviveOverlay.hide();
+        if (this.isWorldPotMode && this.activeWorldCtx) {
+          this.launchAnotherWorldPotWithTicket(
+            this.activeWorldCtx.country.id,
+            this.activeWorldCtx.stage.stageNumber,
+            'retry',
+            () => {
+              this.navigateToHome();
+            },
+          );
+          return;
+        }
+        resetBowlClearStreak();
         this.fruitLayer.eventMode = 'static';
         this.startRound();
       },
@@ -6727,6 +6784,51 @@ export class BowlScene implements Scene {
     fruit.position.copyFrom(local);
     this.resetFruitStandaloneVisual(fruit);
     this.flyingFruitLayer.addChild(fruit);
+  }
+
+  /** 吃遍世界开启新一局（下一关 / 重挑 / 暂停重开）时统一扣 1 张机票；无票时直弹补票框，失败看视频复活绝不走此方法 */
+  private launchAnotherWorldPotWithTicket(
+    countryId: WorldCountryId,
+    stageNumber: 1 | 2 | 3,
+    source: 'next' | 'retry' | 'pause_replay',
+    onCancelFallback: () => void,
+  ): void {
+    if (!isCountryUnlocked(countryId)) {
+      this.toast('临时签证试吃已结束，返回世界地图继续旅程');
+      this.navigateToHome();
+      return;
+    }
+    const pass = consumeWorldBoardingPass({ countryId, stageNumber, source });
+    if (pass.ok) {
+      this.fruitLayer.eventMode = 'static';
+      setPendingWorldPotSession(countryId, stageNumber);
+      void this.ensureWorldTexturesForPending()
+        .then(() => {
+          this.startRound();
+        })
+        .catch((err) => {
+          console.error('Failed to load world pot textures', err);
+          this.navigateToHome();
+        });
+      return;
+    }
+    this.worldTicketRefillOverlay.open({
+      promptReason: '机票用完啦！补 1 张即可继续开锅',
+      onToast: (msg) => this.toast(msg),
+      onTicketGained: () => {
+        this.coinBar.refresh();
+        this.worldTicketRefillOverlay.close();
+        this.launchAnotherWorldPotWithTicket(countryId, stageNumber, source, onCancelFallback);
+      },
+      onGoMainBowl: () => {
+        void SceneManager.prepare('bowl').finally(() => {
+          SceneManager.switchTo('bowl');
+        });
+      },
+      onClose: () => {
+        onCancelFallback();
+      },
+    });
   }
 
   /** 吃遍世界（东京关东煮双拼串）：捞起竹签一端时，顺带把另一端搭档也丝滑捞起（绝不造成恶意满盘判负） */

@@ -29,6 +29,7 @@ import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { analytics } from '@/analytics';
 import { recordDailySideModePlay } from '@/game/DailyActivityState';
+import { recordCrossModeClearForWorldTicket } from '@/game/WorldFoodTourState';
 import {
   assessDailyDeadlock,
   computeDailyLimitedLayout,
@@ -4722,6 +4723,10 @@ export class DailyLimitedScene implements Scene {
     this.exitBufferPanic();
     if (reason !== 'back_home') {
       recordDailySideModePlay();
+      const ticketRes = recordCrossModeClearForWorldTicket('daily_limited');
+      if (ticketRes.grantedTicket) {
+        this.toast('跨玩法满3局，获赠「环球机票」×1！');
+      }
     }
     if (success) {
       if (!this.clearRewardGranted) {

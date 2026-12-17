@@ -7,6 +7,7 @@ import {
   WORLD_FOOD_COMING_SOON,
   WORLD_FOOD_COUNTRIES,
   WORLD_FOOD_MAP_BG_PATH,
+  WORLD_FOOD_PROP_BOARDING_PASS,
   WORLD_FOOD_PROP_MAP_BANNER,
   WORLD_FOOD_PROP_PAPER_PLANE,
   WORLD_FOOD_PROP_WAX_SEAL,
@@ -21,10 +22,13 @@ import { SceneManager } from '@/core/SceneManager';
 import { recordDailyAdMilestoneView } from '@/game/DailyAdMilestoneState';
 import {
   claimWorldPassportMilestone,
+  consumeTempVisaIfMatching,
+  consumeWorldBoardingPass,
   getCountryProgressList,
   getCurrentActiveWorldCountryId,
   getStampedCountryCount,
   getWorldPassportMilestonesView,
+  getWorldTicketSummary,
   grantTempVisaForCountry,
   hasActiveTempVisa,
   hasClaimableWorldMilestone,
@@ -33,6 +37,7 @@ import {
 } from '@/game/WorldFoodTourState';
 import { setPendingWorldPotSession } from '@/game/WorldPotRuntimeHelper';
 import { CoinBar } from '@/gameobjects/CoinBar';
+import { WorldTicketRefillOverlay } from '@/gameobjects/WorldTicketRefillOverlay';
 import { showGameplayRewardedAd, warmupRewardedAd } from '@/utils/rewardedAd';
 import { gameTopBarY } from '@/utils/gameTopBarLayout';
 import {
@@ -50,6 +55,7 @@ import {
   attachStorybookPressScale,
   createSoftWarmAuraSprite,
   createStorybookNineSlice,
+  getStorybookTexture,
   STORYBOOK_FONT_FAMILY,
 } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
@@ -71,7 +77,9 @@ export class WorldFoodMapScene implements Scene {
   private readonly backBtnWrap = new PIXI.Container();
   private readonly backBtnIconWrap = new PIXI.Container();
   private readonly passportBtnWrap = new PIXI.Container();
+  private readonly ticketBtnWrap = new PIXI.Container();
   private readonly modalLayer = new PIXI.Container();
+  private readonly ticketRefillOverlay = new WorldTicketRefillOverlay();
   private readonly toastLayer = new PIXI.Container();
   private readonly coinBar = new CoinBar();
 
@@ -109,6 +117,7 @@ export class WorldFoodMapScene implements Scene {
       this.hudLayer,
       this.bottomBarRoot,
       this.modalLayer,
+      this.ticketRefillOverlay,
       this.toastLayer,
     );
 
@@ -168,8 +177,8 @@ export class WorldFoodMapScene implements Scene {
     title.position.set(Math.min(W * 0.56, W - 268), headerY);
     this.hudLayer.addChild(title);
 
-    // 左上角副栏（顶条下方，100% 避让胶囊）：手绘《美食护照》浮标
-    this.passportBtnWrap.position.set(118, headerY + 72);
+    // 左上角副栏（顶条下方，100% 避让胶囊）：手绘《美食护照》浮标 + 手绘「环球机票」胶囊
+    this.passportBtnWrap.position.set(114, headerY + 72);
     this.passportBtnWrap.eventMode = 'static';
     this.passportBtnWrap.cursor = 'pointer';
     attachStorybookPressScale(this.passportBtnWrap, 1);
@@ -179,6 +188,17 @@ export class WorldFoodMapScene implements Scene {
     });
     this.hudLayer.addChild(this.passportBtnWrap);
     this.refreshPassportHud();
+
+    this.ticketBtnWrap.position.set(290, headerY + 72);
+    this.ticketBtnWrap.eventMode = 'static';
+    this.ticketBtnWrap.cursor = 'pointer';
+    attachStorybookPressScale(this.ticketBtnWrap, 1);
+    this.ticketBtnWrap.on('pointertap', () => {
+      AudioManager.playButtonSound();
+      this.openTicketRefillModal();
+    });
+    this.hudLayer.addChild(this.ticketBtnWrap);
+    this.refreshTicketHud();
   }
 
   private refreshBackButtonIcon(): void {
@@ -214,6 +234,7 @@ export class WorldFoodMapScene implements Scene {
         TextureCache.load('wf_prop_paper_plane', WORLD_FOOD_PROP_PAPER_PLANE),
         TextureCache.load('wf_prop_wax_seal', WORLD_FOOD_PROP_WAX_SEAL),
         TextureCache.load('wf_prop_map_banner', WORLD_FOOD_PROP_MAP_BANNER),
+        TextureCache.load('wf_prop_boarding_pass', WORLD_FOOD_PROP_BOARDING_PASS),
         ...WORLD_FOOD_COUNTRIES.map((c) => TextureCache.load(`wf_pin_${c.id}`, c.pinAsset)),
       ]);
       this.preloaded = true;
@@ -237,6 +258,7 @@ export class WorldFoodMapScene implements Scene {
       this.renderMapPinsAndRoutes();
       this.renderFlyingShopkeeperPlane();
       this.refreshPassportHud();
+      this.refreshTicketHud();
       this.renderBottomCountryBar();
       // 静默预热当前国家的锅具与菜品贴图，点击开锅秒进
       void RemoteAssetLoader.preloadPaths(getWorldCountryAssetPaths(this.selectedCountryId));
@@ -245,6 +267,7 @@ export class WorldFoodMapScene implements Scene {
 
   onExit(): void {
     this.closeModal();
+    this.ticketRefillOverlay.close();
     if (this.toastTimer) {
       clearTimeout(this.toastTimer);
       this.toastTimer = null;
@@ -563,6 +586,87 @@ export class WorldFoodMapScene implements Scene {
     this.passportBtnWrap.hitArea = new PIXI.Rectangle(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
   }
 
+  /** 左上角副栏手绘「环球机票」胶囊（复用 coinCapsule 手绘贴图 + 机票图标 + 绿色补票加号） */
+  private refreshTicketHud(): void {
+    this.ticketBtnWrap.removeChildren();
+    const summary = getWorldTicketSummary();
+    const w = 136;
+    const h = 48;
+
+    const capTex = getStorybookTexture('coinCapsule');
+    if (capTex && capTex.width > 4) {
+      const sp = new PIXI.Sprite(capTex);
+      sp.anchor.set(0.5);
+      sp.width = w;
+      sp.height = h;
+      this.ticketBtnWrap.addChild(sp);
+    }
+
+    const ticketTex = TextureCache.get('wf_prop_boarding_pass');
+    if (ticketTex && ticketTex.width > 4) {
+      const ic = new PIXI.Sprite(ticketTex);
+      ic.anchor.set(0.5);
+      ic.scale.set(42 / Math.max(ticketTex.width, ticketTex.height));
+      ic.position.set(-w / 2 + 24, 0);
+      this.ticketBtnWrap.addChild(ic);
+    }
+
+    const val = new PIXI.Text(`${summary.totalTickets}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 23,
+      fill: summary.totalTickets > 0 ? 0x6b3414 : 0xc63d28,
+      fontWeight: '900',
+    });
+    val.anchor.set(0.5);
+    val.resolution = 2;
+    val.position.set(4, 0);
+    this.ticketBtnWrap.addChild(val);
+
+    // 右侧小圆「+」按钮提示可点补票
+    const plusBg = new PIXI.Graphics();
+    plusBg.lineStyle(2.2, 0xfff8eb, 1);
+    plusBg.beginFill(summary.totalTickets > 0 ? 0x4db83a : 0xf08524, 1);
+    plusBg.drawCircle(w / 2 - 20, 0, 14);
+    plusBg.endFill();
+    const plusTxt = new PIXI.Text('+', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 20,
+      fill: 0xffffff,
+      fontWeight: '900',
+    });
+    plusTxt.anchor.set(0.5);
+    plusTxt.resolution = 2;
+    plusTxt.position.set(w / 2 - 20, -1);
+    this.ticketBtnWrap.addChild(plusBg, plusTxt);
+
+    this.ticketBtnWrap.hitArea = new PIXI.Rectangle(-w / 2 - 6, -h / 2 - 6, w + 12, h + 12);
+  }
+
+  private openTicketRefillModal(opts?: {
+    promptReason?: string;
+    pendingLaunch?: { countryId: WorldCountryId; stageNumber: 1 | 2 | 3 };
+  }): void {
+    this.ticketRefillOverlay.open({
+      promptReason: opts?.promptReason,
+      onToast: (msg) => this.showToast(msg),
+      onTicketGained: () => {
+        this.coinBar.refresh();
+        this.refreshTicketHud();
+        if (opts?.pendingLaunch) {
+          const target = opts.pendingLaunch;
+          this.ticketRefillOverlay.close();
+          void this.launchWorldPot(target.countryId, target.stageNumber);
+        }
+      },
+      onGoMainBowl: () => {
+        this.closeModal();
+        void SceneManager.prepare('bowl').finally(() => {
+          SceneManager.switchTo('bowl');
+        });
+      },
+    });
+  }
+
   /** 底部专属手绘复古胡桃木铜角航海牌匾（1:1 真实美术资产，零生硬绘制圆框！） */
   private renderBottomCountryBar(): void {
     this.bottomBarRoot.removeChildren();
@@ -838,13 +942,14 @@ export class WorldFoodMapScene implements Scene {
         body.addChild(note);
       }
     } else {
+      const tickets = getWorldTicketSummary();
       const tip = new PIXI.Text(
         unlocked
-          ? `✦ 通关第 3 关即可在《美食护照》盖下「${country.stampTitle}」邮戳`
-          : `✦ 临时旅游签证已生效，本局通关照常计入进度！`,
+          ? `✦ 每局消耗 1 张机票（当前剩余 ${tickets.totalTickets} 张）· 失败复活不扣票`
+          : `✦ 临时旅游签证已生效（免机票试吃 1 局），通关照常计入进度！`,
         {
           fontFamily: STORYBOOK_FONT_FAMILY,
-          fontSize: 16,
+          fontSize: 15.5,
           fill: 0x8b5d34,
           fontWeight: '800',
         },
@@ -881,6 +986,30 @@ export class WorldFoodMapScene implements Scene {
 
   private async launchWorldPot(countryId: WorldCountryId, stageNumber: 1 | 2 | 3): Promise<void> {
     if (this.launchingPot) return;
+    const unlocked = isCountryUnlocked(countryId);
+    const usingTempVisa = !unlocked && hasActiveTempVisa(countryId);
+
+    if (!unlocked && !usingTempVisa) {
+      this.openCountryDetailModal(getWorldCountryDef(countryId));
+      return;
+    }
+
+    // 方案 A：进局即扣 1 张机票（未解锁国用临时旅游签证试吃免机票，进局即核销本次签证防无限白嫖重开；局内看视频复活绝不再扣票）
+    if (usingTempVisa) {
+      consumeTempVisaIfMatching(countryId);
+      this.renderMapPinsAndRoutes();
+    } else {
+      const pass = consumeWorldBoardingPass({ countryId, stageNumber, source: 'world_map' });
+      if (!pass.ok) {
+        this.openTicketRefillModal({
+          promptReason: '机票用完啦！选一种方式补 1 张即可立即开锅',
+          pendingLaunch: { countryId, stageNumber },
+        });
+        return;
+      }
+      this.refreshTicketHud();
+    }
+
     this.launchingPot = true;
     this.closeModal();
     const country = getWorldCountryDef(countryId);

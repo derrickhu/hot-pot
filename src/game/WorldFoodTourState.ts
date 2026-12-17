@@ -2,6 +2,12 @@ import { analytics } from '@/analytics';
 import { WORLD_FOOD_TOUR_KEY } from '@/config/CloudConfig';
 import {
   getWorldCountryDef,
+  WORLD_COIN_TICKET_PRICE,
+  WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+  WORLD_DAILY_AD_TICKET_CAP,
+  WORLD_DAILY_COIN_TICKET_CAP,
+  WORLD_DAILY_CROSS_MODE_TICKET_CAP,
+  WORLD_DAILY_FREE_TICKETS,
   WORLD_FOOD_COUNTRIES,
   WORLD_PASSPORT_MILESTONES,
   type WorldCountryId,
@@ -10,7 +16,7 @@ import {
 import { PersistService } from '@/core/PersistService';
 import { addStarTokens } from '@/game/CosmeticCollectionState';
 import { addUniversalToolTickets } from '@/game/UniversalToolTickets';
-import { addCoins } from '@/game/Wallet';
+import { addCoins, spendCoins } from '@/game/Wallet';
 
 interface PersistedWorldFoodTourState {
   /** 每个国家已通关的最高关卡数（0..3），单调递增防回档 */
@@ -21,6 +27,50 @@ interface PersistedWorldFoodTourState {
   tempVisaCountryId: WorldCountryId | null;
   /** 累计环球通关次数 */
   totalWorldClears: number;
+  /** 环球机票每日刷新日期键 (YYYY-MM-DD) */
+  ticketDateKey: string;
+  /** 今日剩余免费机票（0..WORLD_DAILY_FREE_TICKETS，每日 0 点刷新为 2，不跨日叠加） */
+  dailyFreeTickets: number;
+  /** 额外获得的机票（跨玩法送票/激励视频/金币购票，跨日保留永不吞票） */
+  bonusTickets: number;
+  /** 今日主线/副玩法累计通关数（每满 3 局送 1 张，每日最多送 2 张） */
+  crossModeClearsToday: number;
+  /** 今日已通过跨玩法获得的机票张数 */
+  dailyCrossModeTicketsEarned: number;
+  /** 今日已通过看激励视频补充的机票张数 */
+  dailyAdTicketsClaimed: number;
+  /** 今日已通过金币购买的加急机票张数 */
+  dailyCoinTicketsBought: number;
+}
+
+export interface WorldTicketSummary {
+  readonly dateKey: string;
+  readonly totalTickets: number;
+  readonly dailyFreeTickets: number;
+  readonly dailyFreeMax: number;
+  readonly bonusTickets: number;
+  readonly crossModeClearsToday: number;
+  readonly clearsInCurrentCycle: number;
+  readonly clearsPerTicket: number;
+  readonly dailyCrossModeEarned: number;
+  readonly dailyCrossModeCap: number;
+  readonly adClaimedToday: number;
+  readonly adCap: number;
+  readonly adRemaining: number;
+  readonly coinBoughtToday: number;
+  readonly coinCap: number;
+  readonly coinRemaining: number;
+  readonly coinPrice: number;
+}
+
+export type WorldCrossModeSource = 'bowl' | 'daily_limited' | 'milk_tea' | 'fruit_slice';
+
+export interface CrossModeTicketProgressResult {
+  readonly grantedTicket: boolean;
+  readonly totalTickets: number;
+  readonly clearsInCycle: number;
+  readonly clearsPerTicket: number;
+  readonly cappedToday: boolean;
 }
 
 export interface WorldCountryProgressView {
@@ -54,7 +104,14 @@ export interface WorldMilestoneClaimResult {
 
 const VALID_COUNTRY_IDS = new Set<string>(WORLD_FOOD_COUNTRIES.map((c) => c.id));
 
-function readState(): PersistedWorldFoodTourState {
+function getLocalDateKey(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function readState(now: Date = new Date()): PersistedWorldFoodTourState {
   const raw = PersistService.readJSON<Partial<PersistedWorldFoodTourState>>(WORLD_FOOD_TOUR_KEY);
   const clearedStagesByCountry: Partial<Record<WorldCountryId, number>> = {};
   if (raw?.clearedStagesByCountry && typeof raw.clearedStagesByCountry === 'object') {
@@ -76,11 +133,44 @@ function readState(): PersistedWorldFoodTourState {
       ? Math.max(0, Math.floor(raw.totalWorldClears))
       : 0;
 
+  const todayKey = getLocalDateKey(now);
+  const isSameDay = typeof raw?.ticketDateKey === 'string' && raw.ticketDateKey === todayKey;
+
+  const bonusTickets =
+    typeof raw?.bonusTickets === 'number' && Number.isFinite(raw.bonusTickets)
+      ? Math.max(0, Math.floor(raw.bonusTickets))
+      : 0;
+  const dailyFreeTickets = isSameDay && typeof raw?.dailyFreeTickets === 'number' && Number.isFinite(raw.dailyFreeTickets)
+    ? Math.max(0, Math.min(WORLD_DAILY_FREE_TICKETS, Math.floor(raw.dailyFreeTickets)))
+    : WORLD_DAILY_FREE_TICKETS;
+  const crossModeClearsToday = isSameDay && typeof raw?.crossModeClearsToday === 'number' && Number.isFinite(raw.crossModeClearsToday)
+    ? Math.max(0, Math.floor(raw.crossModeClearsToday))
+    : 0;
+  const dailyCrossModeTicketsEarned =
+    isSameDay && typeof raw?.dailyCrossModeTicketsEarned === 'number' && Number.isFinite(raw.dailyCrossModeTicketsEarned)
+      ? Math.max(0, Math.min(WORLD_DAILY_CROSS_MODE_TICKET_CAP, Math.floor(raw.dailyCrossModeTicketsEarned)))
+      : 0;
+  const dailyAdTicketsClaimed =
+    isSameDay && typeof raw?.dailyAdTicketsClaimed === 'number' && Number.isFinite(raw.dailyAdTicketsClaimed)
+      ? Math.max(0, Math.min(WORLD_DAILY_AD_TICKET_CAP, Math.floor(raw.dailyAdTicketsClaimed)))
+      : 0;
+  const dailyCoinTicketsBought =
+    isSameDay && typeof raw?.dailyCoinTicketsBought === 'number' && Number.isFinite(raw.dailyCoinTicketsBought)
+      ? Math.max(0, Math.min(WORLD_DAILY_COIN_TICKET_CAP, Math.floor(raw.dailyCoinTicketsBought)))
+      : 0;
+
   return {
     clearedStagesByCountry,
     claimedMilestoneIds,
     tempVisaCountryId,
     totalWorldClears,
+    ticketDateKey: todayKey,
+    dailyFreeTickets,
+    bonusTickets,
+    crossModeClearsToday,
+    dailyCrossModeTicketsEarned,
+    dailyAdTicketsClaimed,
+    dailyCoinTicketsBought,
   };
 }
 
@@ -306,5 +396,162 @@ export function claimWorldPassportMilestone(milestoneId: string): WorldMilestone
     starTokensGranted: def.starTokens,
     ticketsGranted: def.universalTickets,
     summaryLabel: `${def.title}：${parts.join(' · ')}`,
+  };
+}
+
+// ==================== 方案 A：环球机票（登机牌）限次与跨玩法联动体系 ====================
+
+export function getWorldTicketSummary(now: Date = new Date()): WorldTicketSummary {
+  const s = readState(now);
+  const totalTickets = s.dailyFreeTickets + s.bonusTickets;
+  const capped = s.dailyCrossModeTicketsEarned >= WORLD_DAILY_CROSS_MODE_TICKET_CAP;
+  const clearsInCurrentCycle = capped
+    ? WORLD_CROSS_MODE_CLEARS_PER_TICKET
+    : s.crossModeClearsToday % WORLD_CROSS_MODE_CLEARS_PER_TICKET;
+  return {
+    dateKey: s.ticketDateKey,
+    totalTickets,
+    dailyFreeTickets: s.dailyFreeTickets,
+    dailyFreeMax: WORLD_DAILY_FREE_TICKETS,
+    bonusTickets: s.bonusTickets,
+    crossModeClearsToday: s.crossModeClearsToday,
+    clearsInCurrentCycle,
+    clearsPerTicket: WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+    dailyCrossModeEarned: s.dailyCrossModeTicketsEarned,
+    dailyCrossModeCap: WORLD_DAILY_CROSS_MODE_TICKET_CAP,
+    adClaimedToday: s.dailyAdTicketsClaimed,
+    adCap: WORLD_DAILY_AD_TICKET_CAP,
+    adRemaining: Math.max(0, WORLD_DAILY_AD_TICKET_CAP - s.dailyAdTicketsClaimed),
+    coinBoughtToday: s.dailyCoinTicketsBought,
+    coinCap: WORLD_DAILY_COIN_TICKET_CAP,
+    coinRemaining: Math.max(0, WORLD_DAILY_COIN_TICKET_CAP - s.dailyCoinTicketsBought),
+    coinPrice: WORLD_COIN_TICKET_PRICE,
+  };
+}
+
+/** 进局即扣 1 张环球机票（优先扣今日免费票，再扣额外机票；失败看广告复活绝不再次扣票） */
+export function consumeWorldBoardingPass(
+  meta?: { countryId?: WorldCountryId; stageNumber?: number; source?: string },
+  now: Date = new Date(),
+): { ok: boolean; remaining: number; usedFree: boolean } {
+  const s = readState(now);
+  let usedFree = false;
+  if (s.dailyFreeTickets > 0) {
+    s.dailyFreeTickets -= 1;
+    usedFree = true;
+  } else if (s.bonusTickets > 0) {
+    s.bonusTickets -= 1;
+  } else {
+    return { ok: false, remaining: 0, usedFree: false };
+  }
+  writeState(s);
+  const remaining = s.dailyFreeTickets + s.bonusTickets;
+  analytics.track('world_food_ticket_consume', {
+    country_id: meta?.countryId ?? 'unknown',
+    stage_number: meta?.stageNumber ?? 0,
+    source: meta?.source ?? 'enter',
+    used_free: usedFree,
+    remaining,
+  });
+  return { ok: true, remaining, usedFree };
+}
+
+/** 看激励视频补领 1 张机票（每日限 2 次） */
+export function grantWorldTicketByRewardedAd(
+  now: Date = new Date(),
+): { ok: boolean; remaining: number; adRemaining: number } {
+  const s = readState(now);
+  if (s.dailyAdTicketsClaimed >= WORLD_DAILY_AD_TICKET_CAP) {
+    return { ok: false, remaining: s.dailyFreeTickets + s.bonusTickets, adRemaining: 0 };
+  }
+  s.dailyAdTicketsClaimed += 1;
+  s.bonusTickets += 1;
+  writeState(s);
+  const remaining = s.dailyFreeTickets + s.bonusTickets;
+  const adRemaining = Math.max(0, WORLD_DAILY_AD_TICKET_CAP - s.dailyAdTicketsClaimed);
+  analytics.track('world_food_ticket_refill_ad', { remaining, ad_remaining: adRemaining });
+  return { ok: true, remaining, adRemaining };
+}
+
+/** 花 80 金币购 1 张加急机票（每日限购 1 张） */
+export function buyWorldTicketWithCoins(
+  now: Date = new Date(),
+): {
+  ok: boolean;
+  reason?: 'cap_reached' | 'insufficient_coins';
+  remaining: number;
+  coinRemaining: number;
+} {
+  const s = readState(now);
+  if (s.dailyCoinTicketsBought >= WORLD_DAILY_COIN_TICKET_CAP) {
+    return {
+      ok: false,
+      reason: 'cap_reached',
+      remaining: s.dailyFreeTickets + s.bonusTickets,
+      coinRemaining: 0,
+    };
+  }
+  const spend = spendCoins(WORLD_COIN_TICKET_PRICE);
+  if (!spend.ok) {
+    return {
+      ok: false,
+      reason: 'insufficient_coins',
+      remaining: s.dailyFreeTickets + s.bonusTickets,
+      coinRemaining: Math.max(0, WORLD_DAILY_COIN_TICKET_CAP - s.dailyCoinTicketsBought),
+    };
+  }
+  s.dailyCoinTicketsBought += 1;
+  s.bonusTickets += 1;
+  writeState(s);
+  const remaining = s.dailyFreeTickets + s.bonusTickets;
+  const coinRemaining = Math.max(0, WORLD_DAILY_COIN_TICKET_CAP - s.dailyCoinTicketsBought);
+  analytics.track('world_food_ticket_buy_coin', {
+    price: WORLD_COIN_TICKET_PRICE,
+    remaining,
+    coin_remaining: coinRemaining,
+  });
+  return { ok: true, remaining, coinRemaining };
+}
+
+/** 跨玩法联动赚机票：在主线/每日限定/果茶店/果切累计完成每 3 局自动送 1 张机票（每日上限 2 张） */
+export function recordCrossModeClearForWorldTicket(
+  source: WorldCrossModeSource,
+  now: Date = new Date(),
+): CrossModeTicketProgressResult {
+  const s = readState(now);
+  if (s.dailyCrossModeTicketsEarned >= WORLD_DAILY_CROSS_MODE_TICKET_CAP) {
+    return {
+      grantedTicket: false,
+      totalTickets: s.dailyFreeTickets + s.bonusTickets,
+      clearsInCycle: WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+      clearsPerTicket: WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+      cappedToday: true,
+    };
+  }
+  s.crossModeClearsToday += 1;
+  let grantedTicket = false;
+  if (s.crossModeClearsToday % WORLD_CROSS_MODE_CLEARS_PER_TICKET === 0) {
+    s.dailyCrossModeTicketsEarned += 1;
+    s.bonusTickets += 1;
+    grantedTicket = true;
+  }
+  writeState(s);
+  const totalTickets = s.dailyFreeTickets + s.bonusTickets;
+  const cappedToday = s.dailyCrossModeTicketsEarned >= WORLD_DAILY_CROSS_MODE_TICKET_CAP;
+  if (grantedTicket) {
+    analytics.track('world_food_ticket_cross_mode_grant', {
+      source,
+      earned_today: s.dailyCrossModeTicketsEarned,
+      total_tickets: totalTickets,
+    });
+  }
+  return {
+    grantedTicket,
+    totalTickets,
+    clearsInCycle: cappedToday
+      ? WORLD_CROSS_MODE_CLEARS_PER_TICKET
+      : s.crossModeClearsToday % WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+    clearsPerTicket: WORLD_CROSS_MODE_CLEARS_PER_TICKET,
+    cappedToday,
   };
 }

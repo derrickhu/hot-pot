@@ -36,6 +36,7 @@ import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
 import { BowlTutorialOverlay } from '@/gameobjects/BowlTutorialOverlay';
 import { recordDailySideModePlay } from '@/game/DailyActivityState';
+import { recordCrossModeClearForWorldTicket } from '@/game/WorldFoodTourState';
 import {
   getRemainingFruitSliceDailyCoins,
   grantFruitSliceInRoundGoldCoins,
@@ -2921,6 +2922,12 @@ export class FruitSliceEndlessScene implements Scene {
       failReason = 'abandon_revive';
     }
     if (this.score > 0) recordDailySideModePlay();
+    if (this.score >= 80) {
+      const ticketRes = recordCrossModeClearForWorldTicket('fruit_slice');
+      if (ticketRes.grantedTicket) {
+        this.spawnCenterBanner('跨玩法满3局 · 获赠「环球机票」×1！');
+      }
+    }
     this.lastCoinReward = settleFruitSliceCoinReward(this.score, this.roundInitialScore);
     const isNewBest = this.score > 0 ? recordFruitSliceRun(this.score) : false;
     this.bestScore = getFruitSliceBestScore();

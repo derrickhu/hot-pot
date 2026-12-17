@@ -1,6 +1,7 @@
 import { getMilkTeaShopLevelDef } from '@/config/milkTeaShopLevels';
 import { getMilkTeaShopMenuSynergy } from '@/game/CrossModeSynergy';
 import { recordDailyComboOrShopProgress } from '@/game/DailyActivityState';
+import { recordCrossModeClearForWorldTicket } from '@/game/WorldFoodTourState';
 import { addCoins } from '@/game/Wallet';
 import { applyMilkTeaShopClear, type MilkTeaShopProgressState } from '@/game/MilkTeaShopProgress';
 
@@ -36,8 +37,13 @@ export function settleMilkTeaShopRound(input: MilkTeaShopRoundRewardInput): Milk
   const synergyBonusCoins = Math.round(baseCoins * synergy.shopBonusRate) + (fullYieldRound ? Math.min(6, Math.floor(synergy.totalBonusCoins * 0.4)) : 0);
   const coins = baseCoins + synergyBonusCoins;
   const wallet = addCoins(coins);
-  // 通关 1 局果茶店直接完成今日「金牌店长」轻任务（3/3）
+  // 通关 1 局果茶店直接完成今日「金牌店长」轻任务（3/3），并累计吃遍世界跨玩法赚机票进度
   recordDailyComboOrShopProgress(3);
+  const worldTicket = recordCrossModeClearForWorldTicket('milk_tea');
+  if (worldTicket.grantedTicket) {
+    const api = (globalThis as { wx?: { showToast?: (opts: { title: string; icon?: string }) => void } }).wx;
+    api?.showToast?.({ title: '跨玩法满3局，获赠「环球机票」×1！', icon: 'none' });
+  }
   return {
     coins,
     baseCoins,

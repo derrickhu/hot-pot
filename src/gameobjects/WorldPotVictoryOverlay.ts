@@ -6,7 +6,11 @@ import {
 } from '@/config/worldFoodTour';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
-import type { WorldStageClearResult } from '@/game/WorldFoodTourState';
+import {
+  getWorldTicketSummary,
+  isCountryUnlocked,
+  type WorldStageClearResult,
+} from '@/game/WorldFoodTourState';
 import { COIN_ICON_TEXTURE_KEY } from '@/gameobjects/CoinBar';
 import {
   createStorybookCtaPill,
@@ -233,8 +237,9 @@ export class WorldPotVictoryOverlay extends PIXI.Container {
     backBtn.position.set(-rowSpanW / 2 + leftW / 2, bottomRowY);
     body.addChild(backBtn);
 
-    let nextLabel = '下一关 ▸';
-    if (opts.result.stageNumber >= 3) {
+    const nextTargetUnlocked = isCountryUnlocked(country.id);
+    let nextLabel = nextTargetUnlocked ? '下一关 ▸' : '返回地图 ▸';
+    if (nextTargetUnlocked && opts.result.stageNumber >= 3) {
       if (opts.result.newlyUnlockedCountryId) {
         const nextC = getWorldCountryDef(opts.result.newlyUnlockedCountryId);
         nextLabel = `飞往${nextC.shortBadge} ▸`;
@@ -274,6 +279,18 @@ export class WorldPotVictoryOverlay extends PIXI.Container {
         opts.onSharePassport?.();
       });
       body.addChild(shareText);
+    } else if (nextTargetUnlocked) {
+      const tickets = getWorldTicketSummary();
+      const ticketHint = new PIXI.Text(`✦ 剩余环球机票：${tickets.totalTickets} 张`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15.5,
+        fill: 0x8a5b32,
+        fontWeight: '800',
+      });
+      ticketHint.anchor.set(0.5);
+      ticketHint.resolution = 2;
+      ticketHint.position.set(0, bottomRowY + 46);
+      body.addChild(ticketHint);
     }
 
     this.visible = true;

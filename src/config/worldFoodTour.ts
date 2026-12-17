@@ -89,6 +89,15 @@ export const WORLD_FOOD_PROP_STEAM_CLOUD = `${WORLD_FOOD_CDN_ROOT}/props/prop_st
 export const WORLD_FOOD_PROP_PAPER_PLANE = `${WORLD_FOOD_CDN_ROOT}/props/prop_paper_plane.png`;
 export const WORLD_FOOD_PROP_WAX_SEAL = `${WORLD_FOOD_CDN_ROOT}/props/prop_wax_seal.png`;
 export const WORLD_FOOD_PROP_MAP_BANNER = `${WORLD_FOOD_CDN_ROOT}/props/world_map_bottom_banner.png`;
+export const WORLD_FOOD_PROP_BOARDING_PASS = `${WORLD_FOOD_CDN_ROOT}/props/prop_boarding_pass.png`;
+
+/** 「吃遍世界」环球机票经济参数（方案 A：每日 2 张免费 + 跨玩法每 3 局送 1 张 + 广告/80金币补票） */
+export const WORLD_DAILY_FREE_TICKETS = 2;
+export const WORLD_CROSS_MODE_CLEARS_PER_TICKET = 3;
+export const WORLD_DAILY_CROSS_MODE_TICKET_CAP = 2;
+export const WORLD_DAILY_AD_TICKET_CAP = 2;
+export const WORLD_DAILY_COIN_TICKET_CAP = 1;
+export const WORLD_COIN_TICKET_PRICE = 80;
 
 export const UNLOCK_LEVEL_WORLD_FOOD_TOUR = 6;
 export const WORLD_FOOD_HOME_ICON_PATH =
@@ -633,6 +642,7 @@ export function getWorldMapPreloadPaths(): string[] {
     WORLD_FOOD_PROP_PAPER_PLANE,
     WORLD_FOOD_PROP_WAX_SEAL,
     WORLD_FOOD_PROP_MAP_BANNER,
+    WORLD_FOOD_PROP_BOARDING_PASS,
     ...WORLD_FOOD_COUNTRIES.map((c) => c.pinAsset),
   ];
 }
