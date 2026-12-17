@@ -19,6 +19,7 @@ export class BowlVfxLayer extends PIXI.Container {
   constructor() {
     super();
     this.eventMode = 'none';
+    this.interactiveChildren = false;
     this.sortableChildren = true;
   }
 

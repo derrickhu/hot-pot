@@ -774,7 +774,11 @@ export class BowlScene implements Scene {
   private hasShownClearForRound = false;
   /** 本关开始时间戳（毫秒），通关 / 失败时计算时长上报 analytics */
   private roundStartTs = 0;
-  private orderTransitionBusy = false;
+  /** 正在执行「满盘庆贺 → 退场 → 新盘入座」单盘动画的盘位集合（仅锁对应单盘，绝不阻塞全锅连续点击！） */
+  private readonly transitioningPlates = new Set<PlateIdx>();
+  /** 仍处于旧盘退场中、尚未派发新订单的盘位集合（防止满槽瞬间误判失败） */
+  private readonly awaitingRefillPlates = new Set<PlateIdx>();
+  private readonly activePlateTransitionCleanups = new Map<PlateIdx, () => void>();
   private currentTheme: BowlThemeDef = getBowlTheme(DEFAULT_BOWL_THEME_KEY);
   private readonly themeBg = new PIXI.Graphics();
   private readonly themeBackdropSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
@@ -966,12 +970,23 @@ export class BowlScene implements Scene {
   }
 
   onExit(): void {
+    this.cancelAllPlateTransitions();
     this.worldFlavorCtrl.clear();
     this.worldVictoryOverlay.hide();
     this.worldTicketRefillOverlay.close();
     if (this.isWorldPotMode) {
       this.activeWorldCtx = null;
     }
+  }
+
+  private cancelAllPlateTransitions(): void {
+    const cleanups = Array.from(this.activePlateTransitionCleanups.values());
+    this.activePlateTransitionCleanups.clear();
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    this.transitioningPlates.clear();
+    this.awaitingRefillPlates.clear();
   }
 
   prepare(): Promise<void> {
@@ -1189,7 +1204,7 @@ export class BowlScene implements Scene {
       this.tutorialActive ||
       this.toolHelpOverlay.visible ||
       this.shuffleDepthSwapSec > 0 ||
-      this.orderTransitionBusy
+      this.transitioningPlates.size >= this.parallelPlateCount
     ) {
       this.idleOrderHintSec = 0;
       return;
@@ -1477,7 +1492,9 @@ export class BowlScene implements Scene {
     this.surfaceFruitLayer.mask = this.bowlContentMask;
     this.soupDetailLayer.mask = this.bowlContentMask;
     this.bowlVfxLayer.mask = this.bowlContentMask;
+    this.bowlVfxLayer.interactiveChildren = false;
     this.uiVfxLayer.eventMode = 'none';
+    this.uiVfxLayer.interactiveChildren = false;
 
     this.rimSprite.anchor.set(0.5);
     this.rimSprite.position.set(this.bowlCenter.x, this.bowlCenter.y);
@@ -2183,20 +2200,33 @@ export class BowlScene implements Scene {
     );
     this.bowlContentMask.endFill();
 
-    // 吃遍世界模式使用各国家真实手绘汤锅底图（含红油/关东煮高汤/冬阴功/部队锅），关闭圆形奶白果碗流动层防止方锅四角出现圆形光斑与汤色泛白
-    this.liquidFlow.deepFlowLayer.visible = !this.isWorldPotMode;
-    this.liquidFlow.surfaceCausticLayer.visible = !this.isWorldPotMode;
-    if (!this.isWorldPotMode) {
-      // 配置实时 mori 风格手绘活水引擎（双相位 Flowmap 轻盈水彩流云 + 飘动书法波光 + 扇贝呼吸碗沿白沫）
-      this.liquidFlow.configure(
-        this.bowlCenter.x,
-        this.bowlCenter.y,
-        hx,
-        hy,
-        this.getLiquidFlowPalette(),
-        soupTexture,
-      );
-    }
+    // 全模式统一启用多形态活态浓汤引擎：圆碗与吃遍世界 5 国圆/方锅均呈现真实流动汤纹 + 沿锅壁明显起伏的拍岸浪线
+    this.liquidFlow.deepFlowLayer.visible = true;
+    this.liquidFlow.surfaceCausticLayer.visible = true;
+    const activeSoupTexture = this.activeWorldCtx
+      ? (TextureCache.get(`wf_pot_${this.activeWorldCtx.country.id}`) ?? null)
+      : soupTexture;
+    const worldRatios = this.activeWorldCtx ? this.getWorldPotBrothRatios() : null;
+    this.liquidFlow.configure(
+      this.bowlCenter.x,
+      this.bowlCenter.y,
+      hx,
+      hy,
+      this.getLiquidFlowPalette(),
+      activeSoupTexture,
+      {
+        shape: this.activeContainerShape,
+        worldOverlay: Boolean(this.activeWorldCtx),
+        soupUvRect: worldRatios
+          ? [0.5 - worldRatios.rx, 0.5 - worldRatios.ry, worldRatios.rx * 2, worldRatios.ry * 2]
+          : [0, 0, 1, 1],
+        warpScale: this.activeWorldCtx
+          ? this.activeWorldCtx.country.id === 'sichuan'
+            ? 0.0046
+            : 0.0115
+          : 0.0155,
+      },
+    );
 
     // 第一层丰润汤釉（夹在深汤底层与中层之间，alpha=0.14 复刻参考图中水下西兰花浸在浓汤里的半透纵深）
     const flowPalette = this.getLiquidFlowPalette();
@@ -2320,6 +2350,61 @@ export class BowlScene implements Scene {
   }
 
   private getLiquidFlowPalette(): BowlLiquidFlowPalette {
+    if (this.activeWorldCtx) {
+      switch (this.activeWorldCtx.country.id) {
+        case 'sichuan':
+          return {
+            deepHex: 0x8f1a0a,
+            midHex: 0xd14b1c,
+            swirlHex: 0xff9f3c,
+            glowHex: 0xffe4a0,
+            waveletHex: 0xfff3cf,
+            swirlAlpha: 0.72,
+            fruitSoftShadowHex: 0x7d1a0a,
+          };
+        case 'tokyo':
+          return {
+            deepHex: 0x9c742e,
+            midHex: 0xd9b86c,
+            swirlHex: 0xf7df94,
+            glowHex: 0xfff8de,
+            waveletHex: 0xfffdf2,
+            swirlAlpha: 0.70,
+            fruitSoftShadowHex: 0x8c6828,
+          };
+        case 'bangkok':
+          return {
+            deepHex: 0xa83610,
+            midHex: 0xe36b24,
+            swirlHex: 0xffa64a,
+            glowHex: 0xffe9ae,
+            waveletHex: 0xfff7dc,
+            swirlAlpha: 0.72,
+            fruitSoftShadowHex: 0x943010,
+          };
+        case 'seoul':
+          return {
+            deepHex: 0xa62c12,
+            midHex: 0xde5c22,
+            swirlHex: 0xff9d3d,
+            glowHex: 0xffeab8,
+            waveletHex: 0xfff6dc,
+            swirlAlpha: 0.72,
+            fruitSoftShadowHex: 0x8f240e,
+          };
+        case 'italy':
+        default:
+          return {
+            deepHex: 0x9c2818,
+            midHex: 0xd95b3c,
+            swirlHex: 0xf79968,
+            glowHex: 0xffe7bd,
+            waveletHex: 0xfff7e2,
+            swirlAlpha: 0.72,
+            fruitSoftShadowHex: 0x852214,
+          };
+      }
+    }
     switch (this.currentSoupKey) {
       case 'berry_tomato':
         return {
@@ -2670,7 +2755,7 @@ export class BowlScene implements Scene {
     this.hideToolHelpPanel();
     this.failSettlementOverlay.hide();
     this.reviveOverlay.hide();
-    this.orderTransitionBusy = false;
+    this.cancelAllPlateTransitions();
     this.bufferFlightBusy = false;
     for (const id of this.orderFruitIds) {
       this.remainingCounts[id] = 0;
@@ -3712,7 +3797,7 @@ export class BowlScene implements Scene {
     this.reviveOverlay.hide();
     this.levelClearOverlay.hide();
     this.bufferFlightBusy = false;
-    this.orderTransitionBusy = false;
+    this.cancelAllPlateTransitions();
     this.submergedFruitLayer.removeChildren();
     this.midFruitLayer.removeChildren();
     this.surfaceFruitLayer.removeChildren();
@@ -4531,11 +4616,14 @@ export class BowlScene implements Scene {
     this.tryConsumeOrderFromBuffer();
   }
 
-  /** 可接收该水果的盘子；多盘同单时优先进度少的盘（再比左） */
+  /** 可接收该水果的盘子；多盘同单时优先进度少的盘（再比左），跳过旧盘正在退场的盘位 */
   private resolvePlateForFruitId(fruitId: FruitId): PlateIdx | null {
     const candidates: PlateIdx[] = [];
     for (let p = 0; p < this.parallelPlateCount; p += 1) {
       const plateIdx = p as PlateIdx;
+      if (this.awaitingRefillPlates.has(plateIdx)) {
+        continue;
+      }
       const o = this.parallelOrders[plateIdx];
       if (o && o.fruitId === fruitId && this.getOrderReservedProgress(plateIdx) < this.orderSize) {
         candidates.push(plateIdx);
@@ -4797,6 +4885,9 @@ export class BowlScene implements Scene {
         this.tryConsumeOrderFromBuffer();
       }
     });
+    if (!this.isBowlInteractionBlocked()) {
+      this.tryConsumeOrderFromBuffer();
+    }
   }
 
   /** 行动驱动破冰：每完成 1 盘订单，暂存碟内所有冻果立即削减 5 秒冰封时间 */
@@ -4835,17 +4926,18 @@ export class BowlScene implements Scene {
   }
 
   /**
-   * 订单盘 3/3 凑满专属三段式上菜剧场（取代生硬黄圈“完成”瞬飞）：
-   * 1. 满盘轻晃喜悦（0.30s）：瓷盘连同 3 颗鲜果左右轻晃 + 金瓷扫光 + 盘内水果同步轻跳；
-   * 2. 端盘优雅退场（0.26s）：微抬轻倾向左顺滑撤走；
-   * 3. 新盘轻盈入场（0.34s）：新瓷盘与新订单从右侧带轻微过冲滑入落座，新目标果同步放大闪亮！
+   * 订单盘 3/3 凑满专属三段式上菜剧场（仅锁定该单盘，彻底零阻塞全锅连点与其余盘位！）：
+   * 1. 满盘轻晃喜悦（0.20s）：瓷盘连同 3 颗鲜果左右轻晃 + 金瓷扫光 + 盘内水果同步轻跳；
+   * 2. 端盘优雅退场（0.18s）：微抬轻倾同列顺滑撤走；
+   * 3. 新盘轻盈入场（0.22s）：新订单立刻派发并从上方轻落入座，玩家见到新图标即可秒点，全程不断连！
    */
   private playOrderPlateCompleteTransition(plateIdx: PlateIdx, onDone: () => void): void {
-    if (this.orderTransitionBusy) {
-      onDone();
-      return;
+    const prevCleanup = this.activePlateTransitionCleanups.get(plateIdx);
+    if (prevCleanup) {
+      prevCleanup();
     }
-    this.orderTransitionBusy = true;
+    this.transitioningPlates.add(plateIdx);
+    this.awaitingRefillPlates.add(plateIdx);
 
     const pv = this.plateVisualHolders[plateIdx];
     const bubble = this.orderViews[plateIdx]?.container;
@@ -4856,7 +4948,7 @@ export class BowlScene implements Scene {
       x: node.x,
       y: node.y,
       rotation: node.rotation,
-      alpha: node.alpha,
+      alpha: 1,
       scaleX: node.scale.x,
       scaleY: node.scale.y,
     }));
@@ -4864,15 +4956,16 @@ export class BowlScene implements Scene {
     const iconLayer = pv?.iconLayer ?? null;
     const iconBaseY = iconLayer ? iconLayer.y : 0;
     if (pv?.holder && !pv.holder.destroyed) {
-      playPorcelainSheenSweep(pv.holder, pv.radius * 1.9, 0, 0, 0xfff5bd, 0.34);
+      playPorcelainSheenSweep(pv.holder, pv.radius * 1.9, 0, 0, 0xfff5bd, 0.30);
     }
 
     let elapsed = 0;
     let assigned = false;
-    const celebrateDur = 0.30;
-    const outDur = 0.26;
-    const gapDur = 0.06;
-    const inDur = 0.34;
+    let finished = false;
+    const celebrateDur = 0.20;
+    const outDur = 0.18;
+    const gapDur = 0.03;
+    const inDur = 0.22;
     const outEnd = celebrateDur + outDur;
     const inStart = outEnd + gapDur;
     const total = inStart + inDur;
@@ -4884,10 +4977,30 @@ export class BowlScene implements Scene {
       return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
     };
 
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      Game.ticker.remove(ticker);
+      this.activePlateTransitionCleanups.delete(plateIdx);
+      this.transitioningPlates.delete(plateIdx);
+      this.awaitingRefillPlates.delete(plateIdx);
+      if (iconLayer && !iconLayer.destroyed) {
+        iconLayer.y = iconBaseY;
+      }
+      const hasOrder = Boolean(this.parallelOrders[plateIdx]);
+      for (const item of original) {
+        if (item.node.destroyed) continue;
+        item.node.x = item.x;
+        item.node.y = item.y;
+        item.node.rotation = item.rotation;
+        item.node.alpha = item.node === bubble ? (hasOrder ? 1 : 0.55) : 1;
+        item.node.scale.set(item.scaleX, item.scaleY);
+      }
+    };
+
     const ticker = () => {
       if (this.container.destroyed) {
-        Game.ticker.remove(ticker);
-        this.orderTransitionBusy = false;
+        cleanup();
         return;
       }
       elapsed += Math.min(0.05, Game.ticker.deltaMS / 1000);
@@ -4921,7 +5034,7 @@ export class BowlScene implements Scene {
         for (const item of original) {
           if (item.node.destroyed) continue;
           item.node.x = item.x;
-          item.node.y = item.y - 58 * accel;
+          item.node.y = item.y - 54 * accel;
           item.node.rotation = item.rotation - 0.06 * accel;
           item.node.alpha = item.alpha * Math.max(0, 1 - p * 1.18);
           const sc = 1.04 - 0.24 * accel;
@@ -4930,9 +5043,10 @@ export class BowlScene implements Scene {
         return;
       }
 
-      // 切换新订单数据并把新盘就位于本列上方轻入位（全程不越界）
+      // 切换新订单数据并解除 awaitingRefillPlates，让新订单出现瞬间即可点击秒接单！
       if (!assigned) {
         assigned = true;
+        this.awaitingRefillPlates.delete(plateIdx);
         if (iconLayer && !iconLayer.destroyed) {
           iconLayer.y = iconBaseY;
         }
@@ -4940,10 +5054,10 @@ export class BowlScene implements Scene {
         for (const item of original) {
           if (item.node.destroyed) continue;
           item.node.x = item.x;
-          item.node.y = item.y - 26;
+          item.node.y = item.y - 24;
           item.node.rotation = item.rotation + 0.05;
           item.node.alpha = 0;
-          item.node.scale.set(item.scaleX * 0.78, item.scaleY * 0.78);
+          item.node.scale.set(item.scaleX * 0.80, item.scaleY * 0.80);
         }
       }
 
@@ -4955,41 +5069,35 @@ export class BowlScene implements Scene {
       const p = Math.min(1, (elapsed - inStart) / inDur);
       const slideT = easeOutBackSoft(p);
       const fadeT = Math.min(1, p / 0.42);
+      const targetAlpha = this.parallelOrders[plateIdx] ? 1 : 0.55;
       for (const item of original) {
         if (item.node.destroyed) continue;
         item.node.x = item.x;
-        item.node.y = item.y - 26 * (1 - slideT);
+        item.node.y = item.y - 24 * (1 - slideT);
         item.node.rotation = item.rotation + 0.05 * (1 - this.easeOutCubic(p));
-        item.node.alpha = item.alpha * fadeT;
-        const pop = 0.78 + 0.22 * slideT;
+        item.node.alpha = (item.node === bubble ? targetAlpha : 1) * fadeT;
+        const pop = 0.80 + 0.20 * slideT;
         item.node.scale.set(item.scaleX * pop, item.scaleY * pop);
       }
 
       if (elapsed >= total) {
-        Game.ticker.remove(ticker);
-        for (const item of original) {
-          if (item.node.destroyed) continue;
-          item.node.x = item.x;
-          item.node.y = item.y;
-          item.node.rotation = item.rotation;
-          item.node.alpha = item.alpha;
-          item.node.scale.set(item.scaleX, item.scaleY);
-        }
-        this.orderTransitionBusy = false;
+        cleanup();
         // 新盘到位瞬间：轻瓷落桌 + 釉面扫光 + 新订单水果图标闪亮提醒
         if (this.parallelOrders[plateIdx]) {
           AudioManager.playPlateClinkSound();
           if (pv?.holder && !pv.holder.destroyed) {
-            playPorcelainSheenSweep(pv.holder, pv.radius * 1.72, 0, 0, 0xfffef2, 0.3);
+            playPorcelainSheenSweep(pv.holder, pv.radius * 1.72, 0, 0, 0xfffef2, 0.26);
           }
           this.playOrderTargetAnticipation(plateIdx);
         }
         if (!this.isBowlInteractionBlocked()) {
           this.tryConsumeOrderFromBuffer();
         }
+        this.evaluateBufferPanicState();
       }
     };
 
+    this.activePlateTransitionCleanups.set(plateIdx, cleanup);
     Game.ticker.add(ticker);
   }
 
@@ -5002,7 +5110,7 @@ export class BowlScene implements Scene {
       const local = this.uiVfxLayer.toLocal(world);
       playTargetMatchFlash(view.iconSprite, this.uiVfxLayer, local.x, local.y, 0xfff4b0);
     }
-    if (pv?.holder && !pv.holder.destroyed && !this.orderTransitionBusy) {
+    if (pv?.holder && !pv.holder.destroyed && !this.transitioningPlates.has(plateIdx)) {
       playElasticSquashPop(pv.holder, 1.05, 0.96, 0.18);
     }
   }
@@ -5636,7 +5744,6 @@ export class BowlScene implements Scene {
       fruit.picked ||
       fruit.hiddenReserve ||
       fruit.phase !== 'bowl' ||
-      this.orderTransitionBusy ||
       this.isBowlInteractionBlocked()
     ) {
       return;
@@ -5687,6 +5794,11 @@ export class BowlScene implements Scene {
       this.spawnTapSoupRipples(fruit.x, fruit.y, 'invalid');
       this.soupDisturbanceSec = Math.max(this.soupDisturbanceSec, 0.3);
       this.soupEdgeWaveBoostSec = Math.max(this.soupEdgeWaveBoostSec, 0.38);
+      // 若此时有盘位刚完单正在换新单、或暂存果正在自动飞盘，宽容拒点而不误判满槽失败！
+      if (this.awaitingRefillPlates.size > 0 || this.bufferFlightBusy) {
+        Haptics.light();
+        return;
+      }
       Haptics.heavy();
       this.showLoseOverlay();
       return;
@@ -5817,7 +5929,7 @@ export class BowlScene implements Scene {
     if (this.isBowlInteractionBlocked()) {
       return;
     }
-    if (this.bufferFlightBusy || this.orderTransitionBusy) {
+    if (this.bufferFlightBusy) {
       return;
     }
 
@@ -5936,14 +6048,19 @@ export class BowlScene implements Scene {
       }
       view.container.visible = true;
       const o = this.parallelOrders[i as PlateIdx];
+      const isTransitioning = this.transitioningPlates.has(i as PlateIdx);
       if (o) {
         const almostDone = this.orderSize - o.progress === 1 && o.progress > 0;
         const label = o.progress > 0 ? `${o.progress}/${this.orderSize}` : `x${this.orderSize}`;
         this.paintOrderBubble(view, o.fruitId, label, almostDone);
-        view.container.alpha = 1;
+        if (!isTransitioning) {
+          view.container.alpha = 1;
+        }
       } else {
         this.paintOrderBubble(view, null, '—', false);
-        view.container.alpha = 0.55;
+        if (!isTransitioning) {
+          view.container.alpha = 0.55;
+        }
       }
     }
     this.refreshOrderPlateIcons();
@@ -6971,18 +7088,32 @@ export class BowlScene implements Scene {
     };
   }
 
-  /** 汤面遮罩范围：经典圆碗贴合汤贴图，吃遍世界锅具自动内缩避开铜锅沿/双耳手柄。 */
+  /** 吃遍世界 5 国实绘锅具内汤腔半宽/半高占比（逐张实测至锅壁内沿，确保起伏水岸紧贴真实铜/木/瓷壁不溢出） */
+  private getWorldPotBrothRatios(): { rx: number; ry: number } {
+    switch (this.activeWorldCtx?.country.id) {
+      case 'sichuan':
+        return { rx: 0.312, ry: 0.312 };
+      case 'tokyo':
+        return { rx: 0.354, ry: 0.354 };
+      case 'bangkok':
+        return { rx: 0.304, ry: 0.304 };
+      case 'seoul':
+        return { rx: 0.315, ry: 0.315 };
+      case 'italy':
+        return { rx: 0.304, ry: 0.304 };
+      default:
+        return { rx: 0.315, ry: 0.315 };
+    }
+  }
+
+  /** 汤面遮罩范围：经典圆碗贴合汤贴图，吃遍世界锅具按实测净汤腔精准对齐内壁。 */
   private getSoupVisualHalfExtents(): { hx: number; hy: number } {
     if (this.soupSprite.visible && this.soupSprite.width > 16 && this.soupSprite.height > 16) {
       if (this.activeWorldCtx) {
-        const shape = this.activeContainerShape;
-        const isSquare = shape === 'rounded_square' || shape === 'quad_grid';
-        // 川渝/东京方锅含双耳或厚木框，严格内收至锅内净汤腔；圆锅含双耳，内汤半径约占整图 35%
-        const ratioX = isSquare ? (this.activeWorldCtx.country.id === 'sichuan' ? 0.326 : 0.346) : 0.35;
-        const ratioY = isSquare ? (this.activeWorldCtx.country.id === 'sichuan' ? 0.340 : 0.346) : 0.352;
+        const { rx, ry } = this.getWorldPotBrothRatios();
         return {
-          hx: this.soupSprite.width * ratioX,
-          hy: this.soupSprite.height * ratioY,
+          hx: this.soupSprite.width * rx,
+          hy: this.soupSprite.height * ry,
         };
       }
       return {
