@@ -1,13 +1,9 @@
 import * as PIXI from 'pixi.js';
 import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
-import { spawnFlyingCoinsToTarget } from '@/utils/JuicyVfxKit';
 import { PersistService } from '@/core/PersistService';
 import type { Scene } from '@/core/SceneManager';
 import { SceneManager } from '@/core/SceneManager';
-import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
-import { getCatalogSlots, type CatalogSlot } from '@/config/fruitCatalog';
-import { DAILY_LIMITED_LEVELS } from '@/config/dailyLimitedLevels';
 import { BOWL_BADGES, type BowlBadgeDef } from '@/config/bowlBadges';
 import {
   BOWL_RIM_ASSETS,
@@ -19,6 +15,15 @@ import {
   type BowlRimKey,
   type BowlSoupKey,
 } from '@/config/bowlSkins';
+import {
+  COSMETIC_CATALOG,
+  SHOPKEEPER_MASCOT_CATALOG,
+  type BearHatSkinId,
+  type FruitBladeSkinId,
+  type ShopkeeperSkinId,
+} from '@/config/cosmetics';
+import { DAILY_LIMITED_LEVELS } from '@/config/dailyLimitedLevels';
+import { getCatalogSlots, type CatalogSlot } from '@/config/fruitCatalog';
 import { getMaxUnlockedBowlBadgeLevelNumber } from '@/game/BowlProgress';
 import {
   getEquippedBowlRimKey,
@@ -33,21 +38,6 @@ import {
   claimNextCatalogMilestone,
   getCatalogMilestoneSummary,
 } from '@/game/CatalogRewardState';
-import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
-import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
-import {
-  CoinBar,
-  COIN_ICON_TEXTURE_KEY,
-  COIN_ICON_TEXTURE_PATH,
-  createCoinIcon,
-} from '@/gameobjects/CoinBar';
-import {
-  COSMETIC_CATALOG,
-  SHOPKEEPER_MASCOT_CATALOG,
-  type BearHatSkinId,
-  type FruitBladeSkinId,
-  type ShopkeeperSkinId,
-} from '@/config/cosmetics';
 import {
   getCosmeticProgress,
   getEquippedBearHatId,
@@ -59,29 +49,36 @@ import {
   toggleEquippedBearHatId,
   toggleEquippedFruitBladeId,
 } from '@/game/CosmeticCollectionState';
+import { mountBowlBadgeIcon } from '@/gameobjects/BowlBadgeIcon';
 import {
-  loadBowlSubpackage,
-  loadBowlCoreSubpackage,
+  CoinBar,
+  COIN_ICON_TEXTURE_KEY,
+  COIN_ICON_TEXTURE_PATH,
+  createCoinIcon,
+} from '@/gameobjects/CoinBar';
+import { createBowlSkinPreviewNode } from '@/utils/bowlSkinPreview';
+import { gameTopBarY, GAME_TOP_BAR_BACK_X } from '@/utils/gameTopBarLayout';
+import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
+import { spawnFlyingCoinsToTarget } from '@/utils/JuicyVfxKit';
+import {
   loadBowlBadgesSubpackage,
+  loadBowlCoreSubpackage,
+  loadBowlSubpackage,
   loadCatalogAssetsSubpackage,
   loadDailyRecipesSubpackage,
   loadGachaAssetsSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import {
   createFullBleedDim,
-  createStorybookRibbonBadge,
+  createStorybookPillSurface,
   getStorybookModalV2Tex,
   preloadStorybookModalBoardsV2,
 } from '@/utils/storybookModalBoards';
-import { STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
+import { attachStorybookPressScale, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
 
-type PixiEventsHost = {
-  domElement?: HTMLElement;
-  mapPositionToPoint?: (point: PIXI.IPointData, x: number, y: number) => void;
-};
-
 type CatalogTab = 'fruit' | 'badge' | 'skin' | 'drink';
+type SkinSubCategory = 'shopkeeper' | 'hat' | 'blade' | 'rim' | 'soup';
 
 interface BadgeCatalogSlot {
   badge: BowlBadgeDef;
@@ -102,57 +99,75 @@ interface DrinkRecipeCatalogSlot {
   unlocked: boolean;
 }
 
-interface TabButton {
-  container: PIXI.Container;
-  activeSprite: PIXI.Sprite;
-  inactiveSprite: PIXI.Sprite;
-  label: PIXI.Text;
-  /** 当前展示的 sprite（active/inactive 之一），决定 hitArea 命中范围 */
-  refresh: () => void;
+interface SkinWardrobeEntry {
+  kind: SkinSubCategory;
+  key: string;
+  cosmeticId?: string;
+  label: string;
+  levelNumber: number;
+  isGachaExclusive?: boolean;
+  textureKey: string;
+  assetPath: string;
+  unlocked: boolean;
+  equipped: boolean;
 }
 
-const CHROME_TEX_BASEBOARD = 'subpackages/catalog_assets/assets/images/catalog/catalog_baseboard.png';
-const CHROME_TEX_TAB_ACTIVE = 'subpackages/catalog_assets/assets/images/catalog/catalog_tab_active.png';
-const CHROME_TEX_TAB_INACTIVE = 'subpackages/catalog_assets/assets/images/catalog/catalog_tab_inactive.png';
-const CHROME_TEX_ITEM_CARD = 'subpackages/catalog_assets/assets/images/catalog/catalog_item_card.png';
+interface SkinCardView {
+  entry: SkinWardrobeEntry;
+  cell: PIXI.Container;
+  bgRoot: PIXI.Container;
+  artRoot: PIXI.Container;
+  statusRoot: PIXI.Container;
+  cellW: number;
+  cardH: number;
+  iconCenterY: number;
+  iconMaxSide: number;
+  pillY: number;
+}
+
+interface HydrateJob {
+  y: number;
+  textureKey: string;
+  assetCandidates: readonly string[];
+  onLoaded: (tex: PIXI.Texture) => void;
+}
+
+const BACK_BTN_KEY = 'gameplay_back_button';
+const BACK_BTN_PATH = 'assets/images/gameplay_back_button.png';
+const HOME_BG_KEY = '__home_bg';
+const HOME_BG_PATH = 'assets/images/home_bg_summer.jpg';
 const DAILY_LIMITED_REWARD_STATE_KEY = 'hot_pot_daily_limited_reward_v1';
 
-/** 底板 PNG 内已经画好的"图鉴"标题 / 返回按钮在缩到 logicWidth 后的近似坐标 */
-const PAINTED_BACK_X = 80;
-const PAINTED_BACK_Y = 112;
-const PAINTED_BACK_HIT_R = 64;
+const TAB_ITEMS: ReadonlyArray<{ tab: CatalogTab; label: string }> = [
+  { tab: 'fruit', label: '水果' },
+  { tab: 'badge', label: '徽章' },
+  { tab: 'skin', label: '换装' },
+  { tab: 'drink', label: '冰饮' },
+];
 
-/** 在底板上叠 Tab / 收集里程碑奖励条 / 网格的相对 Y 偏移（相对 baseboardY） */
-const TAB_ROW_OFFSET_Y = 216;
-const MILESTONE_BAR_OFFSET_Y = 266;
-const GRID_TOP_OFFSET_Y = 344;
+const SKIN_SUB_TABS: ReadonlyArray<{ kind: SkinSubCategory; label: string }> = [
+  { kind: 'shopkeeper', label: '店长' },
+  { kind: 'hat', label: '头饰' },
+  { kind: 'blade', label: '刀光' },
+  { kind: 'rim', label: '甜碗' },
+  { kind: 'soup', label: '汤底' },
+];
 
-const TAB_DISPLAY_W = 158;
-const TAB_DISPLAY_H = 72;
-const TAB_GAP = 8;
-
-const GRID_PAD_X = 22;
+const GRID_PAD_X = 24;
 const GRID_GAP = 14;
 const GRID_COLS = 3;
-const ROW_GAP_Y = 22;
-
-/** 冰饮 tab 缩略图分批加载，避免一次性解码过多大图 */
-const DRINK_THUMB_LOAD_BATCH = 6;
-/** 水果图鉴贴图分批加载，减轻全解锁时主线程卡顿 */
-const FRUIT_TEXTURE_LOAD_BATCH = 8;
-/** 滚出视口多少像素仍保留渲染，避免边缘闪烁 */
-const GRID_CULL_PAD = 48;
-
-interface DrinkRecipeThumbMount {
-  slot: DrinkRecipeCatalogSlot;
-  thumbRoot: PIXI.Container;
-  iconH: number;
-  cellW: number;
-}
+const ROW_GAP_Y = 16;
+const GRID_CULL_PAD = 80;
+const HYDRATE_BATCH_SIZE = 6;
+const DRAG_START_THRESHOLD = 10;
 
 function destroyContainerChildren(container: PIXI.Container): void {
   const children = container.removeChildren();
-  children.forEach((child) => child.destroy({ children: true }));
+  for (const child of children) {
+    if (!child.destroyed) {
+      child.destroy({ children: true });
+    }
+  }
 }
 
 let nextCatalogInitialTab: CatalogTab | null = null;
@@ -161,372 +176,457 @@ export function setNextCatalogInitialTab(tab: CatalogTab): void {
   nextCatalogInitialTab = tab;
 }
 
-/** 图鉴：水果图鉴 / 徽章图鉴 / 碗汤换装 / 冰饮制作 */
+/**
+ * 现代手绘果坊图鉴（水果 / 徽章 / 换装 / 冰饮）：
+ * - 全游戏统一亮蓝返回钮 + 极简黑色半透明金币栏 + 等比 9-Slice 果冻标签页 + 轻量集齐进度条；
+ * - 换装页按「店长 / 头饰 / 刀光 / 甜碗 / 汤底」清晰分栏 + 原地刷新装备状态（零整表重建卡顿）；
+ * - 原生触摸通道（wx.onTouchStart/Move/End）+ 帧同步惯性滚动 + 拖拽/点击精准分离，
+ *   彻底解决点击卡片吞掉下滑手势以及全量同步解码导致的卡顿问题。
+ */
 export class CatalogScene implements Scene {
   readonly name = 'catalog';
   readonly container = new PIXI.Container();
 
-  private readonly bgFill = new PIXI.Graphics();
-  private readonly baseboardSprite = new PIXI.Sprite();
-  private readonly headerHit = new PIXI.Container();
+  private readonly bgLayer = new PIXI.Container();
+  private readonly headerRoot = new PIXI.Container();
+  private readonly backBtnWrap = new PIXI.Container();
+  private readonly backBtnSprite = new PIXI.Sprite(PIXI.Texture.EMPTY);
+  private readonly coinBar = new CoinBar();
+  private readonly titleText: PIXI.Text;
 
-  private readonly chromeRoot = new PIXI.Container();
   private readonly tabsRoot = new PIXI.Container();
   private readonly milestoneRoot = new PIXI.Container();
-  private readonly coinBar = new CoinBar();
-  private readonly tabButtons: Record<CatalogTab, TabButton>;
+  private readonly subTabsRoot = new PIXI.Container();
 
   private readonly gridRoot = new PIXI.Container();
   private readonly gridMask = new PIXI.Graphics();
-  private readonly loadedTabs = new Set<CatalogTab>();
-  /** 透明命中层：仅用 hitArea，避免极低 alpha 的 Graphics 在部分环境下不命中 */
-  private readonly scrollHit = new PIXI.Container();
+  private readonly scrollBarGfx = new PIXI.Graphics();
+
   private activeTab: CatalogTab = 'fruit';
-  private loading = false;
-  private chromeReady = false;
-  private baseboardY = 0;
-  private gridTop = 0;
+  private activeSkinSub: SkinSubCategory = 'shopkeeper';
+  private active = false;
+  private hydrateGen = 0;
+
+  // 动态布局锚点
+  private headerY = 64;
+  private tabsY = 128;
+  private milestoneY = 186;
+  private subTabsY = 236;
+  private gridTop = 224;
+  private gridBottom = 1280;
+
+  // 帧同步 + 惯性动量滚动状态
   private scrollY = 0;
   private maxScrollY = 0;
   private dragging = false;
-  /** 当前拖动是否走 DOM 捕获（微信等环境下 Pixi 的 pointermove 可能跟丢） */
-  private dragUsesDom = false;
+  private dragMoved = false;
   private dragStartY = 0;
   private dragStartScrollY = 0;
-  private domDragCleanup: (() => void) | null = null;
+  private pendingDragY: number | null = null;
+  private lastSampleY = 0;
+  private lastSampleMs = 0;
+  private scrollVelocity = 0;
+  private lastDragEndMs = 0;
+  private scrollBarAlpha = 0;
+  private nativeTouchInstalled = false;
+
+  private readonly gridCells: Array<{ container: PIXI.Container; y: number; h: number }> = [];
+  private readonly skinCardViews: SkinCardView[] = [];
   private readonly loadedContentTextureKeys = new Set<string>();
   private recipePreview: PIXI.Container | null = null;
-  /** 取消进行中的冰饮缩略图灌图（切 tab / 重建网格时递增） */
-  private drinkThumbHydrateGen = 0;
-  /** 网格格子的内容坐标（用于滚动时裁剪渲染） */
-  private readonly gridCells: Array<{ container: PIXI.Container; y: number; h: number }> = [];
-  private active = false;
 
   constructor() {
-    this.computeLayout();
+    this.titleText = new PIXI.Text('图鉴', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 32,
+      fill: 0xffe970,
+      fontWeight: '900',
+      stroke: 0x5c2b10,
+      strokeThickness: 7,
+      lineJoin: 'round',
+      letterSpacing: 4,
+      dropShadow: true,
+      dropShadowColor: 0x45200b,
+      dropShadowAlpha: 0.34,
+      dropShadowDistance: 2.5,
+    });
+    this.titleText.anchor.set(0.5);
+    this.titleText.resolution = 2;
 
-    this.bgFill.beginFill(0xf7e4c4);
-    this.bgFill.drawRect(0, 0, Game.logicWidth, Game.logicHeight);
-    this.bgFill.endFill();
-    this.container.addChild(this.bgFill);
+    this.container.eventMode = 'static';
+    this.container.hitArea = new PIXI.Rectangle(0, 0, Game.logicWidth, Game.logicHeight);
 
-    this.baseboardSprite.position.set(0, this.baseboardY);
-    this.container.addChild(this.baseboardSprite);
+    this.buildStaticChrome();
+    this.installScrollHandlers();
 
-    this.bindBackButton();
-    this.container.addChild(this.headerHit);
-
-    this.coinBar.scale.set(0.84);
-    this.coinBar.position.set(134, this.baseboardY + 112);
-    this.container.addChild(this.coinBar);
-
-    this.tabButtons = {
-      fruit: this.createTabButton('水果图鉴', 'fruit'),
-      badge: this.createTabButton('徽章图鉴', 'badge'),
-      skin: this.createTabButton('果坊换装', 'skin'),
-      drink: this.createTabButton('冰饮制作', 'drink'),
-    };
-    this.tabsRoot.addChild(
-      this.tabButtons.fruit.container,
-      this.tabButtons.badge.container,
-      this.tabButtons.skin.container,
-      this.tabButtons.drink.container,
+    this.container.addChild(
+      this.bgLayer,
+      this.gridMask,
+      this.gridRoot,
+      this.scrollBarGfx,
+      this.headerRoot,
+      this.tabsRoot,
+      this.milestoneRoot,
+      this.subTabsRoot,
     );
-    this.chromeRoot.addChild(this.tabsRoot, this.milestoneRoot);
-    this.container.addChild(this.chromeRoot);
-
-    this.gridRoot.position.set(0, this.gridTop);
-    // passive：不抢占整块网格命中，让下层 scrollHit 能收到拖动；冰饮格子的 cell 仍可点击
-    this.gridRoot.eventMode = 'passive';
     this.gridRoot.mask = this.gridMask;
-    this.container.addChild(this.gridMask);
-    this.buildScrollArea();
-    this.container.addChild(this.scrollHit);
-    this.container.addChild(this.gridRoot);
-
-    void this.loadChromeTextures();
+    this.gridRoot.eventMode = 'passive';
+    this.scrollBarGfx.eventMode = 'none';
   }
 
   onEnter(): void {
     this.active = true;
+    this.scrollVelocity = 0;
+    this.dragging = false;
+    this.dragMoved = false;
+    this.pendingDragY = null;
+
     if (nextCatalogInitialTab) {
       this.activeTab = nextCatalogInitialTab;
       nextCatalogInitialTab = null;
       this.scrollY = 0;
-      this.refreshTabs();
     }
-    this.loadedTabs.delete('drink');
-    this.coinBar.refresh();
+
+    this.computeLayout();
+    this.drawBackdrop();
+    this.layoutHeader();
+    this.renderTabs();
     this.renderMilestoneBar();
-    void preloadStorybookModalBoardsV2().then(() => {
-      if (!this.active) return;
-      this.renderMilestoneBar();
-      if (this.activeTab === 'skin') {
-        this.buildSkinWardrobeGrid();
-      }
-    });
-    void this.preloadAndBuild(this.activeTab);
+    this.renderSubTabs();
+    this.updateGridViewportMask();
+    this.coinBar.refresh();
+
+    // 先按现有缓存瞬时渲染，再异步补齐贴图，杜绝进页白屏或卡顿
+    void this.loadBaseChromeAndBuild();
   }
 
   onExit(): void {
     this.active = false;
-    this.stopCatalogDrag();
+    this.hydrateGen += 1;
+    this.dragging = false;
+    this.dragMoved = false;
+    this.pendingDragY = null;
+    this.scrollVelocity = 0;
     this.destroyRecipePreview();
     destroyContainerChildren(this.gridRoot);
+    this.gridCells.length = 0;
+    this.skinCardViews.length = 0;
     TextureCache.unloadMany(this.loadedContentTextureKeys);
     this.loadedContentTextureKeys.clear();
-    this.loadedTabs.clear();
   }
 
-  private computeLayout(): void {
-    // 底板 PNG 顶部已经留了 ~70px 的"竹席留白"作为状态栏安全区，
-    // 设备 safeTop > 这个安全区时把底板整体下移，确保画面里的"图鉴"标题永远落在状态栏下方。
-    this.baseboardY = Math.max(0, Game.safeTop - 70);
-    this.gridTop = this.baseboardY + GRID_TOP_OFFSET_Y;
-  }
+  update(dt: number): void {
+    if (!this.active) return;
+    const clampedDt = Math.min(0.05, Math.max(0.001, dt));
 
-  private async loadChromeTextures(): Promise<void> {
-    // chrome 4 张 PNG 已下沉到 catalog_assets 分包，必须先把分包载入再加载贴图
-    await loadCatalogAssetsSubpackage();
-    await Promise.all([
-      TextureCache.load('catalog_baseboard', CHROME_TEX_BASEBOARD),
-      TextureCache.load('catalog_tab_active', CHROME_TEX_TAB_ACTIVE),
-      TextureCache.load('catalog_tab_inactive', CHROME_TEX_TAB_INACTIVE),
-      TextureCache.load('catalog_item_card', CHROME_TEX_ITEM_CARD),
-      TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
-    ]);
-    this.coinBar.refreshIcon();
-    this.coinBar.refresh();
-    this.applyChromeTextures();
-  }
-
-  private applyChromeTextures(): void {
-    const baseTex = TextureCache.get('catalog_baseboard');
-    if (baseTex) {
-      this.baseboardSprite.texture = baseTex;
-      const targetW = Game.logicWidth;
-      const scale = targetW / baseTex.width;
-      this.baseboardSprite.scale.set(scale);
-    }
-
-    const activeTex = TextureCache.get('catalog_tab_active');
-    const inactiveTex = TextureCache.get('catalog_tab_inactive');
-    if (activeTex) {
-      this.fitTabSprite(this.tabButtons.fruit.activeSprite, activeTex);
-      this.fitTabSprite(this.tabButtons.badge.activeSprite, activeTex);
-      this.fitTabSprite(this.tabButtons.skin.activeSprite, activeTex);
-      this.fitTabSprite(this.tabButtons.drink.activeSprite, activeTex);
-    }
-    if (inactiveTex) {
-      this.fitTabSprite(this.tabButtons.fruit.inactiveSprite, inactiveTex);
-      this.fitTabSprite(this.tabButtons.badge.inactiveSprite, inactiveTex);
-      this.fitTabSprite(this.tabButtons.skin.inactiveSprite, inactiveTex);
-      this.fitTabSprite(this.tabButtons.drink.inactiveSprite, inactiveTex);
-    }
-
-    this.layoutTabs();
-    this.refreshTabs();
-    this.renderMilestoneBar();
-    this.chromeReady = true;
-    if (this.activeTab && this.loadedTabs.has(this.activeTab)) {
-      this.buildActiveGrid();
+    // 1. 帧同步提交拖拽位移（60/120Hz 触控每帧只计算一次，丝滑不掉帧）
+    if (this.dragging && this.pendingDragY !== null) {
+      const curY = this.pendingDragY;
+      this.pendingDragY = null;
+      const dy = curY - this.dragStartY;
+      if (Math.abs(dy) >= DRAG_START_THRESHOLD) {
+        this.dragMoved = true;
+      }
+      if (this.dragMoved) {
+        const now = performance.now();
+        const dtMs = Math.max(8, now - this.lastSampleMs);
+        const instantVel = -((curY - this.lastSampleY) / (dtMs / 1000));
+        this.scrollVelocity = this.scrollVelocity * 0.45 + instantVel * 0.55;
+        this.lastSampleY = curY;
+        this.lastSampleMs = now;
+        this.setScrollY(this.dragStartScrollY - dy);
+        this.scrollBarAlpha = 0.85;
+      }
+    } else if (!this.dragging && Math.abs(this.scrollVelocity) > 8) {
+      // 2. 抬手惯性滑行（原生 App 级阻尼手感）
+      const next = this.scrollY + this.scrollVelocity * clampedDt;
+      if (next <= 0 || next >= this.maxScrollY) {
+        this.setScrollY(next);
+        this.scrollVelocity = 0;
+      } else {
+        this.setScrollY(next);
+        this.scrollVelocity *= Math.pow(0.91, clampedDt * 60);
+        this.scrollBarAlpha = 0.72;
+      }
+    } else if (!this.dragging && this.scrollBarAlpha > 0) {
+      this.scrollBarAlpha = Math.max(0, this.scrollBarAlpha - clampedDt * 1.8);
+      this.drawScrollBar();
     }
   }
 
-  private fitTabSprite(sp: PIXI.Sprite, tex: PIXI.Texture): void {
-    sp.texture = tex;
-    sp.anchor.set(0.5);
-    sp.width = TAB_DISPLAY_W;
-    sp.height = TAB_DISPLAY_H;
-  }
+  // ==================== 静态顶栏与布局 ====================
 
-  private layoutTabs(): void {
-    const W = Game.logicWidth;
-    const tabY = this.baseboardY + TAB_ROW_OFFSET_Y;
-    const step = TAB_DISPLAY_W + TAB_GAP;
-    this.tabButtons.fruit.container.position.set(W / 2 - step * 1.5, tabY);
-    this.tabButtons.badge.container.position.set(W / 2 - step * 0.5, tabY);
-    this.tabButtons.skin.container.position.set(W / 2 + step * 0.5, tabY);
-    this.tabButtons.drink.container.position.set(W / 2 + step * 1.5, tabY);
-  }
-
-  private bindBackButton(): void {
-    this.headerHit.position.set(this.baseboardY ? 0 : 0, this.baseboardY);
-    const btn = new PIXI.Container();
-    btn.position.set(PAINTED_BACK_X, PAINTED_BACK_Y);
-    btn.eventMode = 'static';
-    btn.cursor = 'pointer';
-    btn.hitArea = new PIXI.Circle(0, 0, PAINTED_BACK_HIT_R);
-    btn.on('pointertap', () => {
+  private buildStaticChrome(): void {
+    this.backBtnWrap.eventMode = 'static';
+    this.backBtnWrap.cursor = 'pointer';
+    this.backBtnWrap.hitArea = new PIXI.Circle(0, 0, 38);
+    this.backBtnSprite.anchor.set(0.5);
+    this.backBtnWrap.addChild(this.backBtnSprite);
+    attachStorybookPressScale(this.backBtnWrap, 1);
+    this.backBtnWrap.on('pointertap', () => {
       AudioManager.playButtonSound();
       SceneManager.switchTo('home');
       void tryShowGentleInterstitial({ scene: 'catalog_back_home' });
     });
-    this.headerHit.addChild(btn);
+
+    this.coinBar.scale.set(0.86);
+    this.headerRoot.addChild(this.backBtnWrap, this.coinBar, this.titleText);
   }
 
-  private createTabButton(label: string, tab: CatalogTab): TabButton {
-    const container = new PIXI.Container();
-    container.eventMode = 'static';
-    container.cursor = 'pointer';
-    container.hitArea = new PIXI.RoundedRectangle(
-      -TAB_DISPLAY_W / 2,
-      -TAB_DISPLAY_H / 2,
-      TAB_DISPLAY_W,
-      TAB_DISPLAY_H,
-      TAB_DISPLAY_H / 2,
-    );
+  private computeLayout(): void {
+    const H = Game.logicHeight;
+    this.headerY = gameTopBarY(Game.safeTop) + 10;
+    this.tabsY = this.headerY + 66;
+    this.milestoneY = this.tabsY + 54;
+    this.subTabsY = this.milestoneY + 48;
+    this.gridTop = this.activeTab === 'skin' ? this.subTabsY + 30 : this.milestoneY + 32;
+    this.gridBottom = H - 16;
+  }
 
-    const inactiveSprite = new PIXI.Sprite();
-    inactiveSprite.anchor.set(0.5);
-    const activeSprite = new PIXI.Sprite();
-    activeSprite.anchor.set(0.5);
+  private layoutHeader(): void {
+    const W = Game.logicWidth;
+    this.backBtnWrap.position.set(GAME_TOP_BAR_BACK_X, this.headerY);
+    this.coinBar.position.set(120, this.headerY);
+    this.titleText.position.set(Math.min(Math.round(W * 0.52), W - 268), this.headerY);
 
-    const text = new PIXI.Text(label, {
-      fontSize: 22,
-      fill: 0xffffff,
-      fontWeight: '800',
-      stroke: 0x6a3a18,
-      strokeThickness: 4,
-    });
-    text.anchor.set(0.5);
-    // 文字略微下移，与按钮立体厚度的视觉中心对齐
-    text.position.set(0, -2);
+    const backTex = TextureCache.get(BACK_BTN_KEY);
+    if (backTex && backTex.width > 4) {
+      this.backBtnSprite.texture = backTex;
+      this.backBtnSprite.scale.set(64 / Math.max(backTex.width, backTex.height));
+    }
+  }
 
-    container.addChild(inactiveSprite, activeSprite, text);
+  private drawBackdrop(): void {
+    destroyContainerChildren(this.bgLayer);
+    const W = Game.logicWidth;
+    const H = Game.logicHeight;
+    const bleedX = Math.ceil(Math.max(0, Game.stageOffsetX) / Math.max(0.01, Game.scale)) + 24;
 
-    container.on('pointertap', () => {
-      if (this.activeTab === tab) {
-        return;
+    const base = new PIXI.Graphics();
+    base.beginFill(0xfbf1dc, 1);
+    base.drawRect(-bleedX, 0, W + bleedX * 2, H);
+    base.endFill();
+    this.bgLayer.addChild(base);
+
+    const homeBgTex = TextureCache.get(HOME_BG_KEY);
+    if (homeBgTex && homeBgTex.width > 4) {
+      const sp = new PIXI.Sprite(homeBgTex);
+      sp.anchor.set(0.5);
+      const sc = Math.max((W + bleedX * 2) / homeBgTex.width, H / homeBgTex.height);
+      sp.scale.set(sc);
+      sp.position.set(W / 2, H / 2);
+      sp.alpha = 0.22;
+      this.bgLayer.addChild(sp);
+    }
+
+    // 顶部柔和暖木咖啡头带（衬托亮蓝返回钮、黑半透金币栏与金字标题，干净不压抑）
+    const headerBandH = this.headerY + 36;
+    const headBg = new PIXI.Graphics();
+    headBg.beginFill(0x7c4a26, 0.20);
+    headBg.drawRect(-bleedX, 0, W + bleedX * 2, headerBandH);
+    headBg.endFill();
+    headBg.lineStyle(2, 0xd4ae7c, 0.45);
+    headBg.moveTo(-bleedX, headerBandH);
+    headBg.lineTo(W + bleedX, headerBandH);
+    this.bgLayer.addChild(headBg);
+  }
+
+  private updateGridViewportMask(): void {
+    const W = Game.logicWidth;
+    const viewH = Math.max(120, this.gridBottom - this.gridTop);
+    this.gridMask.clear();
+    this.gridMask.beginFill(0xffffff, 1);
+    this.gridMask.drawRect(0, this.gridTop, W, viewH);
+    this.gridMask.endFill();
+    this.gridRoot.y = this.gridTop - this.scrollY;
+  }
+
+  private async loadBaseChromeAndBuild(): Promise<void> {
+    await Promise.all([
+      preloadStorybookModalBoardsV2(),
+      TextureCache.load(BACK_BTN_KEY, BACK_BTN_PATH),
+      TextureCache.load(COIN_ICON_TEXTURE_KEY, COIN_ICON_TEXTURE_PATH),
+      TextureCache.load(HOME_BG_KEY, HOME_BG_PATH),
+    ]).catch(() => {});
+
+    if (!this.active) return;
+    this.coinBar.refreshIcon();
+    this.coinBar.refresh();
+    this.drawBackdrop();
+    this.layoutHeader();
+    this.renderTabs();
+    this.renderMilestoneBar();
+    this.renderSubTabs();
+    await this.switchAndBuildTab(this.activeTab);
+  }
+
+  // ==================== 一级标签页 + 轻量集齐进度条 + 换装分栏 ====================
+
+  private renderTabs(): void {
+    destroyContainerChildren(this.tabsRoot);
+    const W = Game.logicWidth;
+    const tabW = 164;
+    const tabH = 52;
+    const gap = 12;
+    const totalW = TAB_ITEMS.length * tabW + (TAB_ITEMS.length - 1) * gap;
+    const startX = Math.round((W - totalW) / 2 + tabW / 2);
+
+    const anySynthesizable = COSMETIC_CATALOG.some((c) => getCosmeticProgress(c.id)?.canSynthesize);
+
+    TAB_ITEMS.forEach((item, idx) => {
+      const isActive = this.activeTab === item.tab;
+      const btn = new PIXI.Container();
+      btn.position.set(startX + idx * (tabW + gap), this.tabsY);
+      btn.eventMode = 'static';
+      btn.cursor = 'pointer';
+      btn.hitArea = new PIXI.Rectangle(-tabW / 2, -tabH / 2, tabW, tabH);
+      attachStorybookPressScale(btn, 1);
+
+      const texKey = isActive ? 'ctaOrange' : 'tabInactive';
+      const tex = getStorybookModalV2Tex(texKey);
+      if (tex) {
+        btn.addChild(createStorybookPillSurface(tex, texKey, tabW, tabH));
+      } else {
+        const g = new PIXI.Graphics();
+        g.beginFill(isActive ? 0xf28d22 : 0xefe2ca, 1);
+        g.lineStyle(2.5, isActive ? 0x7c340b : 0xc9a87c, 1);
+        g.drawRoundedRect(-tabW / 2, -tabH / 2, tabW, tabH, tabH / 2);
+        g.endFill();
+        btn.addChild(g);
       }
-      AudioManager.playButtonSound();
-      this.activeTab = tab;
-      this.scrollY = 0;
-      this.refreshTabs();
-      void this.preloadAndBuild(tab);
+
+      const txt = new PIXI.Text(item.label, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 23,
+        fill: isActive ? 0xfffef8 : 0x7a4b24,
+        fontWeight: '900',
+        stroke: isActive ? 0x732d0a : 0xfff8eb,
+        strokeThickness: isActive ? 4.5 : 0,
+        lineJoin: 'round',
+      });
+      txt.anchor.set(0.5);
+      txt.resolution = 2;
+      txt.position.set(0, -1.5);
+      btn.addChild(txt);
+
+      if (item.tab === 'skin' && anySynthesizable && !isActive) {
+        const dot = new PIXI.Graphics();
+        dot.beginFill(0xe8453c, 1);
+        dot.lineStyle(2.5, 0xfff8eb, 1);
+        dot.drawCircle(tabW / 2 - 12, -tabH / 2 + 8, 7);
+        dot.endFill();
+        btn.addChild(dot);
+      }
+
+      btn.on('pointertap', () => {
+        if (this.activeTab === item.tab) return;
+        AudioManager.playButtonSound();
+        this.activeTab = item.tab;
+        this.scrollY = 0;
+        this.scrollVelocity = 0;
+        this.computeLayout();
+        this.renderTabs();
+        this.renderSubTabs();
+        this.updateGridViewportMask();
+        void this.switchAndBuildTab(item.tab);
+      });
+
+      this.tabsRoot.addChild(btn);
     });
-
-    const refresh = (): void => {
-      const isActive = this.activeTab === tab;
-      activeSprite.visible = isActive;
-      inactiveSprite.visible = !isActive;
-      text.style.fill = isActive ? 0xffffff : 0x8b5a3c;
-      text.style.stroke = isActive ? 0x6a3a18 : 0xfff4dc;
-      text.style.strokeThickness = isActive ? 4 : 3;
-      container.alpha = isActive ? 1 : 0.94;
-    };
-
-    return { container, activeSprite, inactiveSprite, label: text, refresh };
   }
 
-  private refreshTabs(): void {
-    this.tabButtons.fruit.refresh();
-    this.tabButtons.badge.refresh();
-    this.tabButtons.skin.refresh();
-    this.tabButtons.drink.refresh();
-  }
-
-  /** 图鉴收集里程碑奖励条：每累计解锁 8 项图鉴内容可领 +30 金币 */
+  /** 轻量级收集里程碑细条（去重框、少废字，与局内轻量进度条保持同一轻盈质感） */
   private renderMilestoneBar(): void {
     destroyContainerChildren(this.milestoneRoot);
     const W = Game.logicWidth;
-    const barW = W - GRID_PAD_X * 2;
-    const barH = 60;
-    this.milestoneRoot.position.set(W / 2, this.baseboardY + MILESTONE_BAR_OFFSET_Y + barH / 2);
-
     const summary = getCatalogMilestoneSummary();
     const canClaim = summary.claimableCount > 0;
-
-    const stripTex = getStorybookModalV2Tex('questStrip');
-    if (stripTex) {
-      const sp = new PIXI.Sprite(stripTex);
-      sp.anchor.set(0.5);
-      sp.width = barW;
-      sp.height = barH + 4;
-      this.milestoneRoot.addChild(sp);
-    } else {
-      const bg = new PIXI.Graphics();
-      bg.lineStyle(3, canClaim ? 0xe69824 : 0xc9a06b, 0.95);
-      bg.beginFill(canClaim ? 0xfff5d4 : 0xfbf0dc, 0.96);
-      bg.drawRoundedRect(-barW / 2, -barH / 2, barW, barH, 18);
-      bg.endFill();
-      this.milestoneRoot.addChild(bg);
-    }
-
     const progressInTier = canClaim
       ? CATALOG_MILESTONE_STEP
       : summary.unlockedTotal % CATALOG_MILESTONE_STEP;
     const ratio = Math.max(0, Math.min(1, progressInTier / CATALOG_MILESTONE_STEP));
-    const trackX = -barW / 2 + 18;
-    const trackW = barW - 224;
-    const trackY = 9;
-    const trackH = 12;
 
-    const title = new PIXI.Text(
-      `总收集 ${summary.unlockedTotal}/${summary.maxTotal} · 每集齐${CATALOG_MILESTONE_STEP}项领金币`,
-      {
-        fontSize: 18,
-        fill: 0x6a3c18,
-        fontWeight: '800',
-      },
-    );
-    title.anchor.set(0, 0.5);
-    title.position.set(trackX, -11);
-    this.milestoneRoot.addChild(title);
+    this.milestoneRoot.position.set(0, this.milestoneY);
+
+    const leftX = GRID_PAD_X;
+    const btnW = canClaim ? 168 : 138;
+    const btnH = 40;
+    const btnCx = W - GRID_PAD_X - btnW / 2;
+
+    const countTxt = new PIXI.Text(`${summary.unlockedTotal}/${summary.maxTotal}`, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 19,
+      fill: 0x5c3416,
+      fontWeight: '900',
+    });
+    countTxt.anchor.set(0, 0.5);
+    countTxt.resolution = 2;
+    countTxt.position.set(leftX, 0);
+    this.milestoneRoot.addChild(countTxt);
+
+    const trackX = leftX + Math.max(82, Math.ceil(countTxt.width) + 12);
+    const trackW = Math.max(120, btnCx - btnW / 2 - 16 - trackX);
+    const trackH = 14;
+    const r = trackH / 2;
 
     const track = new PIXI.Graphics();
-    track.beginFill(0xe5d3b5, 1);
-    track.drawRoundedRect(trackX, trackY - trackH / 2, trackW, trackH, trackH / 2);
+    track.beginFill(0x4a2a12, 0.18);
+    track.drawRoundedRect(trackX, -r, trackW, trackH, r);
     track.endFill();
     if (ratio > 0) {
-      track.beginFill(canClaim ? 0xff9f24 : 0x68c758, 1);
-      track.drawRoundedRect(trackX, trackY - trackH / 2, Math.max(16, trackW * ratio), trackH, trackH / 2);
+      const fw = Math.max(trackH, Math.round(trackW * ratio));
+      track.beginFill(canClaim ? 0xf59a23 : 0x45c466, 1);
+      track.drawRoundedRect(trackX + 1.5, -r + 1.5, fw - 3, trackH - 3, (trackH - 3) / 2);
       track.endFill();
+      if (fw > trackH + 6) {
+        track.beginFill(0xffffff, 0.36);
+        track.drawRoundedRect(trackX + 5, -r + 3, fw - 10, 3.5, 2);
+        track.endFill();
+      }
     }
     this.milestoneRoot.addChild(track);
 
-    const btnW = 184;
-    const btnH = 46;
     const btn = new PIXI.Container();
-    btn.position.set(barW / 2 - btnW / 2 - 12, 0);
-    const pillTex = getStorybookModalV2Tex(canClaim ? 'ctaOrange' : 'tabInactive');
+    btn.position.set(btnCx, 0);
+    const pillKey = canClaim ? 'ctaOrange' : 'tabInactive';
+    const pillTex = getStorybookModalV2Tex(pillKey);
     if (pillTex) {
-      const psp = new PIXI.Sprite(pillTex);
-      psp.anchor.set(0.5);
-      psp.width = btnW;
-      psp.height = btnH;
-      btn.addChild(psp);
+      btn.addChild(createStorybookPillSurface(pillTex, pillKey, btnW, btnH));
     } else {
-      const btnBg = new PIXI.Graphics();
-      btnBg.lineStyle(2.5, canClaim ? 0x9c4c10 : 0xb59b7c, 1);
-      btnBg.beginFill(canClaim ? 0xffb834 : 0xe9dcc6, 1);
-      btnBg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
-      btnBg.endFill();
-      btn.addChild(btnBg);
+      const bg = new PIXI.Graphics();
+      bg.beginFill(canClaim ? 0xf59420 : 0xe9dbc4, 1);
+      bg.drawRoundedRect(-btnW / 2, -btnH / 2, btnW, btnH, btnH / 2);
+      bg.endFill();
+      btn.addChild(bg);
     }
 
     if (canClaim) {
       btn.eventMode = 'static';
       btn.cursor = 'pointer';
       btn.hitArea = new PIXI.Rectangle(-btnW / 2, -btnH / 2, btnW, btnH);
-      const coin = createCoinIcon(13);
+      attachStorybookPressScale(btn, 1);
+
+      const coin = createCoinIcon(12);
       coin.position.set(-btnW / 2 + 24, 0);
-      const label = new PIXI.Text(
+      const lblStr =
         summary.claimableCount > 1
-          ? `领取+${summary.rewardCoinsPerTier}(x${summary.claimableCount})`
-          : `领取 +${summary.rewardCoinsPerTier}币`,
-        {
-          fontSize: 19,
-          fill: 0xffffff,
-          fontWeight: '900',
-          stroke: 0x7c380c,
-          strokeThickness: 4,
-          lineJoin: 'round',
-        },
-      );
+          ? `领+${summary.rewardCoinsPerTier}×${summary.claimableCount}`
+          : `领 +${summary.rewardCoinsPerTier}`;
+      const label = new PIXI.Text(lblStr, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 18,
+        fill: 0xffffff,
+        fontWeight: '900',
+        stroke: 0x732d0a,
+        strokeThickness: 4,
+        lineJoin: 'round',
+      });
       label.anchor.set(0, 0.5);
-      label.position.set(-btnW / 2 + 42, 0);
+      label.resolution = 2;
+      label.position.set(-btnW / 2 + 42, -0.5);
+      if (label.width > btnW - 52) label.scale.set((btnW - 52) / label.width);
       btn.addChild(coin, label);
+
       btn.on('pointertap', () => {
         AudioManager.playBadgeUnlockSound();
         const res = claimNextCatalogMilestone();
@@ -554,322 +654,346 @@ export class CatalogScene implements Scene {
       });
     } else {
       const remain = Math.max(1, CATALOG_MILESTONE_STEP - progressInTier);
-      const label = new PIXI.Text(`再集 ${remain} 项领+${summary.rewardCoinsPerTier}`, {
-        fontSize: 17,
-        fill: 0x8a6d52,
-        fontWeight: '800',
+      const label = new PIXI.Text(`差 ${remain} 项领奖`, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 16,
+        fill: 0x8a6544,
+        fontWeight: '900',
       });
       label.anchor.set(0.5);
+      label.resolution = 2;
       btn.addChild(label);
     }
 
     this.milestoneRoot.addChild(btn);
   }
 
-  private getPixiEvents(): PixiEventsHost | null {
-    try {
-      const r = Game.app?.renderer as PIXI.Renderer & { events?: PixiEventsHost };
-      return r?.events ?? null;
-    } catch {
-      return null;
-    }
-  }
-
-  private mapClientToGlobal(clientX: number, clientY: number): PIXI.Point {
-    const pt = new PIXI.Point();
-    const events = this.getPixiEvents();
-    if (events?.mapPositionToPoint) {
-      events.mapPositionToPoint(pt, clientX, clientY);
-    }
-    return pt;
-  }
-
-  private stopCatalogDrag(): void {
-    this.dragging = false;
-    this.dragUsesDom = false;
-    this.detachDomDragListeners();
-  }
-
-  private detachDomDragListeners(): void {
-    this.domDragCleanup?.();
-    this.domDragCleanup = null;
-  }
-
-  /** 在 canvas DOM 上捕获移动，避免手指移出小块命中区后收不到 pointermove */
-  private attachDomDragListeners(): void {
-    if (this.domDragCleanup) {
+  /** 果坊换装二级分类条（店长 / 头饰 / 刀光 / 甜碗 / 汤底）：按类分池彻底消除长列表卡顿与重复红丝带杂乱感 */
+  private renderSubTabs(): void {
+    destroyContainerChildren(this.subTabsRoot);
+    if (this.activeTab !== 'skin') {
+      this.subTabsRoot.visible = false;
       return;
     }
-    const el = this.getPixiEvents()?.domElement;
-    if (!el?.addEventListener) {
-      return;
-    }
+    this.subTabsRoot.visible = true;
+    const W = Game.logicWidth;
+    const chipW = 128;
+    const chipH = 38;
+    const gap = 12;
+    const totalW = SKIN_SUB_TABS.length * chipW + (SKIN_SUB_TABS.length - 1) * gap;
+    const startX = Math.round((W - totalW) / 2 + chipW / 2);
 
-    const onMove = (ev: PointerEvent | TouchEvent) => {
-      if (!this.dragging) {
-        return;
-      }
-      let cx = 0;
-      let cy = 0;
-      if (ev.type === 'touchmove' && 'touches' in ev) {
-        if (ev.touches.length === 0) {
-          return;
-        }
-        cx = ev.touches[0]!.clientX;
-        cy = ev.touches[0]!.clientY;
-      } else if ('clientY' in ev) {
-        const pe = ev as PointerEvent;
-        cx = pe.clientX;
-        cy = pe.clientY;
+    SKIN_SUB_TABS.forEach((sub, idx) => {
+      const active = this.activeSkinSub === sub.kind;
+      const chip = new PIXI.Container();
+      chip.position.set(startX + idx * (chipW + gap), this.subTabsY);
+      chip.eventMode = 'static';
+      chip.cursor = 'pointer';
+      chip.hitArea = new PIXI.Rectangle(-chipW / 2, -chipH / 2, chipW, chipH);
+      attachStorybookPressScale(chip, 1);
+
+      const bg = new PIXI.Graphics();
+      if (active) {
+        bg.beginFill(0x3cb657, 1);
+        bg.lineStyle(2, 0x1d6b2e, 0.9);
       } else {
-        return;
+        bg.beginFill(0xefe2ca, 0.95);
+        bg.lineStyle(1.8, 0xcfae82, 0.85);
       }
-      const g = this.mapClientToGlobal(cx, cy);
-      this.setScrollY(this.dragStartScrollY - (g.y - this.dragStartY));
-      if (ev.type === 'touchmove') {
-        (ev as TouchEvent).preventDefault();
-      }
-    };
+      bg.drawRoundedRect(-chipW / 2, -chipH / 2, chipW, chipH, chipH / 2);
+      bg.endFill();
+      chip.addChild(bg);
 
-    const onEnd = () => {
-      this.stopCatalogDrag();
-    };
+      const txt = new PIXI.Text(sub.label, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 18,
+        fill: active ? 0xffffff : 0x6f4520,
+        fontWeight: '900',
+        stroke: active ? 0x1a5928 : 0xfff8eb,
+        strokeThickness: active ? 3 : 0,
+      });
+      txt.anchor.set(0.5);
+      txt.resolution = 2;
+      chip.addChild(txt);
 
-    el.addEventListener('pointermove', onMove as EventListener, true);
-    el.addEventListener('touchmove', onMove as EventListener, { capture: true, passive: false });
-    el.addEventListener('pointerup', onEnd, true);
-    el.addEventListener('pointercancel', onEnd, true);
-    el.addEventListener('touchend', onEnd, true);
-    el.addEventListener('touchcancel', onEnd, true);
+      chip.on('pointertap', () => {
+        if (this.activeSkinSub === sub.kind) return;
+        AudioManager.playButtonSound();
+        this.activeSkinSub = sub.kind;
+        this.scrollY = 0;
+        this.scrollVelocity = 0;
+        this.renderSubTabs();
+        void this.switchAndBuildTab('skin');
+      });
 
-    this.domDragCleanup = () => {
-      el.removeEventListener('pointermove', onMove as EventListener, true);
-      el.removeEventListener('touchmove', onMove as EventListener, { capture: true } as AddEventListenerOptions);
-      el.removeEventListener('pointerup', onEnd, true);
-      el.removeEventListener('pointercancel', onEnd, true);
-      el.removeEventListener('touchend', onEnd, true);
-      el.removeEventListener('touchcancel', onEnd, true);
-    };
+      this.subTabsRoot.addChild(chip);
+    });
   }
 
-  private async preloadAndBuild(tab: CatalogTab): Promise<void> {
-    if (this.loading) {
+  // ==================== 原生丝滑触控 + 鼠标滚轮引擎（零卡片吞手势！） ====================
+
+  private installScrollHandlers(): void {
+    const wxApi = typeof wx !== 'undefined' ? (wx as any) : null;
+    if (wxApi?.onTouchStart && wxApi?.onTouchMove && wxApi?.onTouchEnd) {
+      this.nativeTouchInstalled = true;
+      const pickTouch = (e: any): { clientX: number; clientY: number } | null => {
+        const list = e?.touches?.length ? e.touches : e?.changedTouches;
+        const t = list?.[0];
+        if (!t) return null;
+        return { clientX: t.clientX ?? t.x ?? 0, clientY: t.clientY ?? t.y ?? 0 };
+      };
+      const toDesign = (t: { clientX: number; clientY: number }) => {
+        const dpr = Math.max(1, Game.dpr || 1);
+        const sc = Math.max(0.0001, Game.scale || 1);
+        return {
+          x: (t.clientX * dpr - Game.stageOffsetX) / sc,
+          y: (t.clientY * dpr - Game.stageOffsetY) / sc,
+        };
+      };
+      wxApi.onTouchStart((e: any) => {
+        if (!this.active || this.recipePreview) return;
+        const t = pickTouch(e);
+        if (!t) return;
+        const p = toDesign(t);
+        if (p.y < this.gridTop || p.y > this.gridBottom) return;
+        this.beginScrollDrag(p.y);
+      });
+      wxApi.onTouchMove((e: any) => {
+        if (!this.active || !this.dragging) return;
+        const t = pickTouch(e);
+        if (!t) return;
+        this.pendingDragY = toDesign(t).y;
+      });
+      const onEnd = () => {
+        if (!this.active || !this.dragging) return;
+        this.endScrollDrag();
+      };
+      wxApi.onTouchEnd(onEnd);
+      wxApi.onTouchCancel?.(onEnd);
       return;
     }
-    this.loading = true;
-    try {
-      if (!this.loadedTabs.has(tab)) {
-        if (tab === 'fruit') {
-          await Promise.all([loadBowlCoreSubpackage(), loadCatalogAssetsSubpackage()]);
-          const unlocked = getCatalogSlots().filter((slot) => slot.unlocked);
-          for (let i = 0; i < unlocked.length; i += FRUIT_TEXTURE_LOAD_BATCH) {
-            if (!this.active) {
-              return;
-            }
-            const batch = unlocked.slice(i, i + FRUIT_TEXTURE_LOAD_BATCH);
-            await Promise.all(batch.map((slot) => this.loadCatalogSlotTexture(slot)));
-          }
-        } else if (tab === 'badge') {
-          await loadBowlBadgesSubpackage();
-          await Promise.all(
-            BOWL_BADGES.map((badge) => this.loadContentTexture(this.badgeTextureKey(badge), badge.asset)),
-          );
-        } else if (tab === 'skin') {
-          await Promise.all([loadBowlSubpackage(), loadGachaAssetsSubpackage()]);
-          const hatCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'bearHat' && c.imagePath);
-          const bladeCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'fruitBlade' && c.imagePath);
-          await Promise.all([
-            ...SHOPKEEPER_MASCOT_CATALOG.map((m) =>
-              this.loadContentTexture(`catalog_shopkeeper_${m.id}`, m.imagePath),
-            ),
-            ...hatCosmetics.map((h) =>
-              this.loadContentTexture(`catalog_hat_${h.targetKey}`, h.imagePath!),
-            ),
-            ...bladeCosmetics.map((b) =>
-              this.loadContentTexture(`catalog_blade_${b.targetKey}`, b.imagePath!),
-            ),
-            ...BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
-            ...GACHA_BOWL_RIM_UNLOCKS.map((u) => this.loadContentTexture(`catalog_rim_${u.key}`, BOWL_RIM_ASSETS[u.key])),
-            ...BOWL_SOUP_UNLOCKS.map((u) => this.loadContentTexture(`catalog_soup_${u.key}`, BOWL_SOUP_ASSETS[u.key])),
-            ...GACHA_BOWL_SOUP_UNLOCKS.map((u) => this.loadContentTexture(`catalog_soup_${u.key}`, BOWL_SOUP_ASSETS[u.key])),
-          ]);
-        } else {
-          await loadDailyRecipesSubpackage();
-        }
-        this.loadedTabs.add(tab);
-      }
-      if (this.active && tab === this.activeTab && this.chromeReady) {
-        this.buildActiveGrid();
-      }
-    } finally {
-      if (!this.active) {
-        TextureCache.unloadMany(this.loadedContentTextureKeys);
-        this.loadedContentTextureKeys.clear();
-        this.loadedTabs.clear();
-      }
-      this.loading = false;
+
+    // 浏览器 / 模拟器兜底：挂在顶层 container 捕获全部冒泡，无论手指落在卡片上还是缝隙里都能秒滑！
+    const designY = (ev: PIXI.FederatedPointerEvent): number => {
+      const sc = Math.max(0.0001, Game.scale || 1);
+      return (ev.global.y - Game.stageOffsetY) / sc;
+    };
+
+    this.container.on('pointerdown', (ev: PIXI.FederatedPointerEvent) => {
+      if (!this.active || this.recipePreview) return;
+      const y = designY(ev);
+      if (y < this.gridTop || y > this.gridBottom) return;
+      this.beginScrollDrag(y);
+    });
+    this.container.on('globalpointermove', (ev: PIXI.FederatedPointerEvent) => {
+      if (!this.active || !this.dragging) return;
+      this.pendingDragY = designY(ev);
+    });
+    const finishPointer = () => {
+      if (!this.dragging) return;
+      this.endScrollDrag();
+    };
+    this.container.on('pointerup', finishPointer);
+    this.container.on('pointerupoutside', finishPointer);
+    this.container.on('pointercancel', finishPointer);
+
+    this.container.on('wheel', (ev: PIXI.FederatedWheelEvent) => {
+      if (!this.active || this.recipePreview || this.maxScrollY <= 0) return;
+      ev.preventDefault?.();
+      this.scrollVelocity = 0;
+      this.setScrollY(this.scrollY + ev.deltaY);
+      this.scrollBarAlpha = 0.78;
+    });
+  }
+
+  private beginScrollDrag(y: number): void {
+    this.dragging = true;
+    this.dragMoved = false;
+    this.dragStartY = y;
+    this.dragStartScrollY = this.scrollY;
+    this.lastSampleY = y;
+    this.lastSampleMs = performance.now();
+    this.pendingDragY = null;
+    this.scrollVelocity = 0;
+  }
+
+  private endScrollDrag(): void {
+    if (this.dragMoved) {
+      this.lastDragEndMs = performance.now();
+    }
+    this.dragging = false;
+    this.pendingDragY = null;
+    // 限幅最大惯性初速，防止甩飞
+    this.scrollVelocity = Math.max(-2400, Math.min(2400, this.scrollVelocity));
+    if (!this.dragMoved) {
+      this.scrollVelocity = 0;
     }
   }
 
-  private async loadContentTexture(key: string, asset: string): Promise<PIXI.Texture | null> {
-    const texture = await TextureCache.load(key, asset);
-    if (texture) {
-      this.loadedContentTextureKeys.add(key);
-    }
-    return texture;
+  /** 判断当前 pointertap 是否属于刚结束的滑动手势，防止滑列表时误触换装或弹窗 */
+  private isTapBlockedByScroll(): boolean {
+    return this.dragMoved || performance.now() - this.lastDragEndMs < 150;
   }
 
-  /** 每个图鉴槽只加载第一个成功的候选路径，避免 3～4 倍贴图解码 */
-  private async loadCatalogSlotTexture(slot: CatalogSlot): Promise<PIXI.Texture | null> {
-    for (let i = 0; i < slot.assetCandidates.length; i += 1) {
-      const tex = await this.loadContentTexture(
-        this.catalogTextureKey(slot, i),
-        slot.assetCandidates[i]!,
-      );
-      if (tex) {
-        return tex;
-      }
-    }
-    return null;
-  }
-
-  private resetGridCells(): void {
-    this.gridCells.length = 0;
-  }
-
-  private registerGridCell(container: PIXI.Container, y: number, h: number): void {
-    this.gridCells.push({ container, y, h });
+  private setScrollY(value: number): void {
+    this.scrollY = Math.max(0, Math.min(this.maxScrollY, value));
+    this.gridRoot.y = this.gridTop - this.scrollY;
+    this.updateGridVisibility();
+    this.drawScrollBar();
   }
 
   private updateGridVisibility(): void {
-    if (this.gridCells.length === 0) {
+    if (this.gridCells.length === 0) return;
+    const viewTop = this.scrollY;
+    const viewBottom = this.scrollY + (this.gridBottom - this.gridTop);
+    for (const { container, y, h } of this.gridCells) {
+      container.visible = y + h >= viewTop - GRID_CULL_PAD && y <= viewBottom + GRID_CULL_PAD;
+    }
+  }
+
+  private drawScrollBar(): void {
+    this.scrollBarGfx.clear();
+    if (this.maxScrollY <= 4 || this.scrollBarAlpha <= 0.02) return;
+    const viewH = Math.max(120, this.gridBottom - this.gridTop);
+    const totalH = viewH + this.maxScrollY;
+    const thumbH = Math.max(44, Math.round((viewH / totalH) * (viewH - 16)));
+    const ratio = this.scrollY / this.maxScrollY;
+    const thumbY = this.gridTop + 8 + Math.round((viewH - 16 - thumbH) * ratio);
+    this.scrollBarGfx.beginFill(0x7c4f28, 0.38 * this.scrollBarAlpha);
+    this.scrollBarGfx.drawRoundedRect(Game.logicWidth - 10, thumbY, 5, thumbH, 2.5);
+    this.scrollBarGfx.endFill();
+  }
+
+  // ==================== 瞬时构建 + 视口优先分批懒加载贴图 ====================
+
+  private async switchAndBuildTab(tab: CatalogTab): Promise<void> {
+    const gen = ++this.hydrateGen;
+
+    // 先确保分包就绪（分包已载入时为 0ms）
+    if (tab === 'fruit') {
+      await Promise.all([loadBowlCoreSubpackage(), loadCatalogAssetsSubpackage()]).catch(() => {});
+    } else if (tab === 'badge') {
+      await loadBowlBadgesSubpackage().catch(() => {});
+    } else if (tab === 'skin') {
+      await Promise.all([loadBowlSubpackage(), loadGachaAssetsSubpackage()]).catch(() => {});
+    } else {
+      await loadDailyRecipesSubpackage().catch(() => {});
+    }
+    if (!this.active || gen !== this.hydrateGen || tab !== this.activeTab) return;
+
+    let jobs: HydrateJob[] = [];
+    if (tab === 'fruit') {
+      jobs = this.buildFruitGrid(getCatalogSlots());
+    } else if (tab === 'badge') {
+      jobs = this.buildBadgeGrid(this.getBadgeSlots());
+    } else if (tab === 'skin') {
+      jobs = this.buildSkinWardrobeGrid(this.activeSkinSub);
+    } else {
+      jobs = this.buildDrinkRecipeGrid(this.getDrinkRecipeSlots().filter((s) => s.unlocked));
+    }
+
+    if (jobs.length > 0) {
+      void this.runPrioritizedHydration(jobs, gen);
+    }
+  }
+
+  /** 视口优先分批解码贴图：当前屏幕可见行最先出图，每批 6 张让出渲染帧，杜绝切页卡死 */
+  private async runPrioritizedHydration(jobs: HydrateJob[], gen: number): Promise<void> {
+    const pending = [...jobs];
+    while (pending.length > 0) {
+      if (!this.active || gen !== this.hydrateGen) return;
+
+      // 每批动态按距离当前视口中心排序，用户立刻往下滑也能优先加载当前看到的图！
+      const viewCenter = this.scrollY + (this.gridBottom - this.gridTop) * 0.45;
+      pending.sort((a, b) => Math.abs(a.y - viewCenter) - Math.abs(b.y - viewCenter));
+      const batch = pending.splice(0, HYDRATE_BATCH_SIZE);
+
+      await Promise.all(
+        batch.map(async (job) => {
+          let tex = TextureCache.get(job.textureKey);
+          if (!tex) {
+            for (const path of job.assetCandidates) {
+              const loaded = await TextureCache.load(job.textureKey, path);
+              if (loaded && loaded.width > 2) {
+                this.loadedContentTextureKeys.add(job.textureKey);
+                tex = loaded;
+                break;
+              }
+            }
+          }
+          if (tex && this.active && gen === this.hydrateGen) {
+            job.onLoaded(tex);
+          }
+        }),
+      );
+
+      // 让出一帧给滚动与渲染
+      await new Promise<void>((r) => setTimeout(r, 12));
+    }
+  }
+
+  // ==================== 通用现代清爽卡片底板 ====================
+
+  private drawModernCardBg(
+    target: PIXI.Container,
+    w: number,
+    h: number,
+    style: 'normal' | 'equipped' | 'locked',
+  ): void {
+    destroyContainerChildren(target);
+    const texKey = style === 'equipped' ? 'cardActive' : 'cardNormal';
+    const cardTex = getStorybookModalV2Tex(texKey);
+    if (cardTex) {
+      const sp = new PIXI.Sprite(cardTex);
+      sp.anchor.set(0.5, 0);
+      sp.width = w;
+      sp.height = h;
+      if (style === 'locked') {
+        sp.alpha = 0.78;
+        sp.tint = 0xf2e8d8;
+      }
+      target.addChild(sp);
+      if (style === 'equipped') {
+        const glowBorder = new PIXI.Graphics();
+        glowBorder.lineStyle(3.5, 0x3eb858, 0.95);
+        glowBorder.drawRoundedRect(-w / 2 + 3, 3, w - 6, h - 6, 18);
+        target.addChild(glowBorder);
+      }
       return;
     }
-    const viewTop = this.scrollY;
-    const viewBottom = this.scrollY + (Game.logicHeight - this.gridTop - 24);
-    const pad = GRID_CULL_PAD;
-    for (const { container, y, h } of this.gridCells) {
-      const cellBottom = y + h;
-      container.visible = cellBottom >= viewTop - pad && y <= viewBottom + pad;
-    }
-  }
 
-  private buildScrollArea(): void {
-    const W = Game.logicWidth;
-    const H = Game.logicHeight;
-    const viewportH = H - this.gridTop - 24;
-    this.gridMask.clear();
-    this.gridMask.beginFill(0xffffff, 1);
-    this.gridMask.drawRect(0, this.gridTop, W, viewportH);
-    this.gridMask.endFill();
-
-    this.scrollHit.eventMode = 'static';
-    this.scrollHit.cursor = 'default';
-    this.scrollHit.hitArea = new PIXI.Rectangle(0, this.gridTop, W, viewportH);
-
-    this.scrollHit.on('pointerdown', (event: PIXI.FederatedPointerEvent) => {
-      this.dragging = true;
-      this.dragStartY = event.global.y;
-      this.dragStartScrollY = this.scrollY;
-      this.attachDomDragListeners();
-      this.dragUsesDom = this.domDragCleanup !== null;
-    });
-
-    this.scrollHit.on('pointermove', (event: PIXI.FederatedPointerEvent) => {
-      if (!this.dragging || this.dragUsesDom) {
-        return;
-      }
-      this.setScrollY(this.dragStartScrollY - (event.global.y - this.dragStartY));
-    });
-
-    this.scrollHit.on('globalpointermove', (event: PIXI.FederatedPointerEvent) => {
-      if (!this.dragging || this.dragUsesDom) {
-        return;
-      }
-      this.setScrollY(this.dragStartScrollY - (event.global.y - this.dragStartY));
-    });
-
-    const stopDrag = () => {
-      this.stopCatalogDrag();
-    };
-    this.scrollHit.on('pointerup', stopDrag);
-    this.scrollHit.on('pointerupoutside', stopDrag);
-    this.scrollHit.on('pointercancel', stopDrag);
-
-    this.scrollHit.on('wheel', (event: PIXI.FederatedWheelEvent) => {
-      if (this.maxScrollY <= 0) {
-        return;
-      }
-      event.preventDefault?.();
-      this.setScrollY(this.scrollY + event.deltaY);
-    });
-  }
-
-  private buildActiveGrid(): void {
-    if (this.activeTab === 'fruit') {
-      this.buildFruitGrid(getCatalogSlots());
-    } else if (this.activeTab === 'badge') {
-      this.buildBadgeGrid(this.getBadgeSlots());
-    } else if (this.activeTab === 'skin') {
-      this.buildSkinWardrobeGrid();
-    } else {
-      this.buildDrinkRecipeGrid(this.getDrinkRecipeSlots().filter((slot) => slot.unlocked));
-    }
-  }
-
-  /** 通用：用卡片贴图作为格子底板，并返回内部纸面区的几何信息 */
-  private mountCardBackground(cell: PIXI.Container, cellW: number): {
-    cardW: number;
-    cardH: number;
-    /** 内部奶油纸面顶部 Y（相对 cell 原点） */
-    innerTop: number;
-    /** 内部奶油纸面高度 */
-    innerH: number;
-    /** 内部奶油纸面宽度 */
-    innerW: number;
-  } {
-    const tex = TextureCache.get('catalog_item_card');
-    const cardW = cellW;
-    const aspect = tex && tex.height > 0 ? tex.height / tex.width : 1;
-    const cardH = cardW * aspect;
-    if (tex) {
-      const sp = new PIXI.Sprite(tex);
-      sp.anchor.set(0.5, 0);
-      sp.width = cardW;
-      sp.height = cardH;
-      cell.addChild(sp);
-    } else {
-      const ph = new PIXI.Graphics();
-      ph.beginFill(0xf6e6cd);
-      ph.lineStyle(4, 0xc99a5e, 1);
-      ph.drawRoundedRect(-cardW / 2, 0, cardW, cardH, 18);
-      ph.endFill();
-      cell.addChild(ph);
-    }
-    // 卡片画面里"木框"内边距大约占总尺寸 13%，纸面占中间 ~74%（横向） / ~72%（纵向）
-    const innerTop = cardH * 0.13;
-    const innerH = cardH * 0.74;
-    const innerW = cardW * 0.74;
-    return { cardW, cardH, innerTop, innerH, innerW };
-  }
-
-  private buildFruitGrid(slots: CatalogSlot[]): void {
-    destroyContainerChildren(this.gridRoot);
-    this.resetGridCells();
-
-    const W = Game.logicWidth;
-    const cellW = (W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
-    const tex = TextureCache.get('catalog_item_card');
-    const aspect = tex && tex.height > 0 ? tex.height / tex.width : 1;
-    const cardH = cellW * aspect;
-    const rowH = cardH + ROW_GAP_Y;
-
-    const rowCount = Math.ceil(slots.length / GRID_COLS);
-    this.maxScrollY = Math.max(
-      0,
-      rowCount * rowH + ROW_GAP_Y - (Game.logicHeight - this.gridTop - 24),
+    const g = new PIXI.Graphics();
+    g.beginFill(0x5a3418, 0.08);
+    g.drawRoundedRect(-w / 2 + 2, 4, w - 4, h - 2, 18);
+    g.endFill();
+    g.beginFill(style === 'equipped' ? 0xfff8e2 : style === 'locked' ? 0xf2e7d5 : 0xfffbf2, 1);
+    g.lineStyle(
+      style === 'equipped' ? 3 : 2,
+      style === 'equipped' ? 0x3eb858 : style === 'locked' ? 0xd9c7ad : 0xdcb98a,
+      1,
     );
+    g.drawRoundedRect(-w / 2, 0, w, h, 18);
+    g.endFill();
+    target.addChild(g);
+  }
+
+  // ==================== 1. 水果图鉴 ====================
+
+  private buildFruitGrid(slots: CatalogSlot[]): HydrateJob[] {
+    destroyContainerChildren(this.gridRoot);
+    this.gridCells.length = 0;
+    this.skinCardViews.length = 0;
+
+    const W = Game.logicWidth;
+    const cellW = Math.floor((W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS);
+    const cardH = Math.round(cellW * 1.04);
+    const rowH = cardH + ROW_GAP_Y;
+    const rowCount = Math.ceil(slots.length / GRID_COLS);
+    const viewH = Math.max(120, this.gridBottom - this.gridTop);
+    this.maxScrollY = Math.max(0, rowCount * rowH + ROW_GAP_Y - viewH);
     this.setScrollY(Math.min(this.scrollY, this.maxScrollY));
+
+    const jobs: HydrateJob[] = [];
 
     slots.forEach((slot, i) => {
       const col = i % GRID_COLS;
@@ -880,125 +1004,146 @@ export class CatalogScene implements Scene {
       const cell = new PIXI.Container();
       cell.position.set(x + cellW / 2, y);
 
-      const { innerTop, innerH, innerW } = this.mountCardBackground(cell, cellW);
-      // 上 65% 放图、下 30% 放名字，留 5% 间距
-      const iconAreaH = innerH * 0.62;
-      const labelAreaTop = innerTop + innerH * 0.68;
-      const iconCenterY = innerTop + iconAreaH / 2;
-      // 缩小水果，留出留白与卡片内框留间距
-      const iconMaxSide = Math.min(innerW * 0.78, iconAreaH * 0.92);
-      const labelFont = Math.max(18, Math.round(innerH * 0.18));
+      const bgRoot = new PIXI.Container();
+      this.drawModernCardBg(bgRoot, cellW, cardH, slot.unlocked ? 'normal' : 'locked');
+      cell.addChild(bgRoot);
+
+      const iconCenterY = Math.round(cardH * 0.49);
+      const iconMaxSide = Math.round(cellW * 0.58);
 
       if (!slot.unlocked) {
-        cell.alpha = 0.78;
         const q = new PIXI.Text('?', {
-          fontSize: Math.round(iconAreaH * 0.6),
-          fill: 0xb29074,
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 64,
+          fill: 0xc2ab8e,
           fontWeight: '900',
         });
         q.anchor.set(0.5);
+        q.resolution = 2;
         q.position.set(0, iconCenterY);
         cell.addChild(q);
 
-        const lb = this.createCellLabel('未解锁', false, labelFont);
-        lb.position.set(0, labelAreaTop);
+        const lb = this.createCellLabel('未解锁', false, 18);
+        lb.position.set(0, cardH - 36);
         cell.addChild(lb);
       } else {
-        const fruitTex = this.getCatalogTexture(slot);
-        if (fruitTex) {
-          const sp = new PIXI.Sprite(fruitTex);
+        const artRoot = new PIXI.Container();
+        artRoot.position.set(0, iconCenterY);
+        cell.addChild(artRoot);
+
+        const mountFruit = (tex: PIXI.Texture): void => {
+          if (artRoot.destroyed) return;
+          destroyContainerChildren(artRoot);
+          const sp = new PIXI.Sprite(tex);
           sp.anchor.set(0.5);
-          const s = iconMaxSide / Math.max(sp.width, sp.height);
-          sp.scale.set(s);
-          sp.position.set(0, iconCenterY);
-          cell.addChild(sp);
+          sp.scale.set(iconMaxSide / Math.max(tex.width, tex.height));
+          artRoot.addChild(sp);
+        };
+
+        const texKey = `catalog_fruit_${slot.textureKey}`;
+        const cached = TextureCache.get(texKey);
+        if (cached && cached.width > 2) {
+          mountFruit(cached);
         } else {
-          const ph = new PIXI.Graphics();
-          ph.beginFill(0xc8b8a0);
-          ph.drawCircle(0, iconCenterY, iconMaxSide / 2);
-          ph.endFill();
-          cell.addChild(ph);
+          jobs.push({
+            y,
+            textureKey: texKey,
+            assetCandidates: slot.assetCandidates,
+            onLoaded: mountFruit,
+          });
         }
 
-        const lb = this.createCellLabel(slot.label, true, labelFont);
-        lb.position.set(0, labelAreaTop);
+        const lb = this.createCellLabel(slot.label, true, 19);
+        lb.position.set(0, cardH - 36);
         cell.addChild(lb);
       }
 
-      this.registerGridCell(cell, y, rowH);
+      this.gridCells.push({ container: cell, y, h: rowH });
       this.gridRoot.addChild(cell);
     });
+
     this.updateGridVisibility();
+    return jobs;
   }
 
-  /** 果坊自由换装橱柜：前台营业萌宠店长 + 店长头饰 + 果切刀光 + 典藏/关卡甜碗与汤底一站式混搭 */
-  private buildSkinWardrobeGrid(): void {
-    destroyContainerChildren(this.gridRoot);
-    this.resetGridCells();
+  // ==================== 2. 果坊换装（分栏 + 原地刷新零卡顿！） ====================
 
+  private collectSkinEntries(kind: SkinSubCategory): SkinWardrobeEntry[] {
     const equippedShopkeeper = getEquippedShopkeeperId();
     const equippedHat = getEquippedBearHatId();
     const equippedBlade = getEquippedFruitBladeId();
     const equippedRim = getEquippedBowlRimKey();
     const equippedSoup = getEquippedBowlSoupKey();
-    const hatCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'bearHat');
-    const bladeCosmetics = COSMETIC_CATALOG.filter((c) => c.category === 'fruitBlade');
 
-    const entries: Array<{
-      kind: 'shopkeeper' | 'hat' | 'blade' | 'rim' | 'soup';
-      key: string;
-      cosmeticId?: string;
-      label: string;
-      levelNumber: number;
-      isGachaExclusive?: boolean;
-      textureKey: string;
-      unlocked: boolean;
-      equipped: boolean;
-    }> = [
-      ...SHOPKEEPER_MASCOT_CATALOG.map((m) => ({
-        kind: 'shopkeeper' as const,
+    if (kind === 'shopkeeper') {
+      return SHOPKEEPER_MASCOT_CATALOG.map((m) => ({
+        kind: 'shopkeeper',
         key: m.id,
         cosmeticId: m.cosmeticId,
         label: m.name,
         levelNumber: 0,
         isGachaExclusive: Boolean(m.cosmeticId),
         textureKey: `catalog_shopkeeper_${m.id}`,
+        assetPath: m.imagePath,
         unlocked: isShopkeeperOwned(m.id),
         equipped: equippedShopkeeper === m.id,
-      })),
-      ...hatCosmetics.map((h) => ({
-        kind: 'hat' as const,
+      }));
+    }
+    if (kind === 'hat') {
+      return COSMETIC_CATALOG.filter((c) => c.category === 'bearHat' && c.imagePath).map((h) => ({
+        kind: 'hat',
         key: h.targetKey,
         cosmeticId: h.id,
         label: h.name,
         levelNumber: 0,
         isGachaExclusive: true,
         textureKey: `catalog_hat_${h.targetKey}`,
+        assetPath: h.imagePath!,
         unlocked: isCosmeticOwned(h.id),
         equipped: equippedHat === h.targetKey,
-      })),
-      ...bladeCosmetics.map((b) => ({
-        kind: 'blade' as const,
+      }));
+    }
+    if (kind === 'blade') {
+      return COSMETIC_CATALOG.filter((c) => c.category === 'fruitBlade' && c.imagePath).map((b) => ({
+        kind: 'blade',
         key: b.targetKey,
         cosmeticId: b.id,
         label: b.name,
         levelNumber: 0,
         isGachaExclusive: true,
         textureKey: `catalog_blade_${b.targetKey}`,
+        assetPath: b.imagePath!,
         unlocked: isCosmeticOwned(b.id),
         equipped: equippedBlade === b.targetKey,
-      })),
-      ...GACHA_BOWL_RIM_UNLOCKS.map((u) => ({
-        kind: 'rim' as const,
-        key: u.key,
-        cosmeticId: `cos_rim_${u.key}`,
-        label: u.label,
-        levelNumber: 0,
-        isGachaExclusive: true,
-        textureKey: `catalog_rim_${u.key}`,
-        unlocked: isBowlRimUnlocked(u.key),
-        equipped: equippedRim === u.key,
-      })),
+      }));
+    }
+    if (kind === 'rim') {
+      return [
+        ...GACHA_BOWL_RIM_UNLOCKS.map((u) => ({
+          kind: 'rim' as const,
+          key: u.key,
+          cosmeticId: `cos_rim_${u.key}`,
+          label: u.label,
+          levelNumber: 0,
+          isGachaExclusive: true,
+          textureKey: `catalog_rim_${u.key}`,
+          assetPath: BOWL_RIM_ASSETS[u.key],
+          unlocked: isBowlRimUnlocked(u.key),
+          equipped: equippedRim === u.key,
+        })),
+        ...BOWL_RIM_UNLOCKS.map((u) => ({
+          kind: 'rim' as const,
+          key: u.key,
+          label: u.label,
+          levelNumber: u.levelNumber,
+          textureKey: `catalog_rim_${u.key}`,
+          assetPath: BOWL_RIM_ASSETS[u.key],
+          unlocked: isBowlRimUnlocked(u.key),
+          equipped: equippedRim === u.key,
+        })),
+      ];
+    }
+    return [
       ...GACHA_BOWL_SOUP_UNLOCKS.map((u) => ({
         kind: 'soup' as const,
         key: u.key,
@@ -1007,17 +1152,9 @@ export class CatalogScene implements Scene {
         levelNumber: 0,
         isGachaExclusive: true,
         textureKey: `catalog_soup_${u.key}`,
+        assetPath: BOWL_SOUP_ASSETS[u.key],
         unlocked: isBowlSoupUnlocked(u.key),
         equipped: equippedSoup === u.key,
-      })),
-      ...BOWL_RIM_UNLOCKS.map((u) => ({
-        kind: 'rim' as const,
-        key: u.key,
-        label: u.label,
-        levelNumber: u.levelNumber,
-        textureKey: `catalog_rim_${u.key}`,
-        unlocked: isBowlRimUnlocked(u.key),
-        equipped: equippedRim === u.key,
       })),
       ...BOWL_SOUP_UNLOCKS.map((u) => ({
         kind: 'soup' as const,
@@ -1025,23 +1162,30 @@ export class CatalogScene implements Scene {
         label: u.label,
         levelNumber: u.levelNumber,
         textureKey: `catalog_soup_${u.key}`,
+        assetPath: BOWL_SOUP_ASSETS[u.key],
         unlocked: isBowlSoupUnlocked(u.key),
         equipped: equippedSoup === u.key,
       })),
     ];
+  }
 
+  private buildSkinWardrobeGrid(subKind: SkinSubCategory): HydrateJob[] {
+    destroyContainerChildren(this.gridRoot);
+    this.gridCells.length = 0;
+    this.skinCardViews.length = 0;
+
+    const entries = this.collectSkinEntries(subKind);
     const W = Game.logicWidth;
-    const cellW = (W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
-    const tex = TextureCache.get('catalog_item_card');
-    const aspect = tex && tex.height > 0 ? tex.height / tex.width : 1;
-    const cardH = cellW * aspect;
+    const cellW = Math.floor((W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS);
+    const cardH = Math.round(cellW * 1.18);
     const rowH = cardH + ROW_GAP_Y;
     const rowCount = Math.ceil(entries.length / GRID_COLS);
-    this.maxScrollY = Math.max(
-      0,
-      rowCount * rowH + ROW_GAP_Y - (Game.logicHeight - this.gridTop - 24),
-    );
+    const viewH = Math.max(120, this.gridBottom - this.gridTop);
+    this.maxScrollY = Math.max(0, rowCount * rowH + ROW_GAP_Y - viewH);
     this.setScrollY(Math.min(this.scrollY, this.maxScrollY));
+
+    const jobs: HydrateJob[] = [];
+    const starTex = getStorybookModalV2Tex('starLit');
 
     entries.forEach((entry, i) => {
       const col = i % GRID_COLS;
@@ -1051,300 +1195,376 @@ export class CatalogScene implements Scene {
 
       const cell = new PIXI.Container();
       cell.position.set(x + cellW / 2, y);
-      const { innerTop, innerH, innerW } = this.mountCardBackground(cell, cellW);
-      const iconAreaH = innerH * 0.6;
-      const iconCenterY = innerTop + iconAreaH / 2 + (entry.kind === 'shopkeeper' ? 10 : 4);
-      const iconMaxSide = Math.min(innerW * 0.82, iconAreaH * 0.94);
 
-      const badgeTitle =
-        entry.kind === 'shopkeeper'
-          ? '店长'
-          : entry.kind === 'hat'
-            ? '头饰'
-            : entry.kind === 'blade'
-              ? '刀光'
-              : entry.kind === 'rim'
-                ? '甜碗'
-                : '汤底';
-      const typeBadge = createStorybookRibbonBadge(badgeTitle, 60, 22, 11.5);
-      typeBadge.position.set(-innerW / 2 + 31, innerTop + 11);
+      const bgRoot = new PIXI.Container();
+      const artRoot = new PIXI.Container();
+      const statusRoot = new PIXI.Container();
+      cell.addChild(bgRoot, artRoot, statusRoot);
 
-      if (!entry.unlocked) {
-        const previewTex = TextureCache.get(entry.textureKey);
-        if ((entry.kind === 'shopkeeper' || entry.kind === 'hat' || entry.kind === 'blade') && previewTex && previewTex.width > 2) {
-          // 萌宠、头饰与刀光未拥有时柔雾预览立绘，一眼激发扭蛋收集欲！
-          const sp = new PIXI.Sprite(previewTex);
-          sp.anchor.set(0.5);
-          const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.94;
-          sp.scale.set(fit / Math.max(previewTex.width, previewTex.height));
-          sp.position.set(0, iconCenterY);
-          sp.alpha = 0.48;
-          cell.addChild(sp);
+      const iconCenterY = Math.round(cardH * 0.425);
+      const iconMaxSide = Math.round(cellW * 0.58);
+      const pillY = cardH - 28;
 
-          const nameLb = this.createCellLabel(entry.label, false, 15);
-          nameLb.position.set(0, innerTop + innerH * 0.64);
-          cell.addChild(nameLb);
+      const view: SkinCardView = {
+        entry,
+        cell,
+        bgRoot,
+        artRoot,
+        statusRoot,
+        cellW,
+        cardH,
+        iconCenterY,
+        iconMaxSide,
+        pillY,
+      };
+      this.skinCardViews.push(view);
 
-          const prog = entry.cosmeticId ? getCosmeticProgress(entry.cosmeticId) : null;
-          const lockText =
-            prog && prog.canSynthesize
-              ? '可去扭蛋合成!'
-              : prog && prog.shards > 0 && prog.requiredShards > 0
-                ? `碎片 ${prog.shards}/${prog.requiredShards}`
-                : '扭蛋集碎';
-          const lockLb = this.createCellLabel(lockText, Boolean(prog?.canSynthesize), 14.5);
-          lockLb.position.set(0, innerTop + innerH * 0.86);
-          cell.addChild(lockLb);
+      this.refreshSkinCardChrome(view);
 
-          cell.eventMode = 'static';
-          cell.cursor = 'pointer';
-          cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, cardH);
-          cell.on('pointertap', () => {
-            AudioManager.playButtonSound();
-            const api = typeof wx !== 'undefined' ? wx : null;
-            api?.showToast?.({
-              title: prog?.canSynthesize
-                ? `「${entry.label}」碎片已集满，前往首页「扭蛋 → 藏品兑换亭」即可合成！`
-                : `前往首页「扭蛋」抽碎片或逛今日特惠即可解锁「${entry.label}」！`,
-              icon: 'none',
-            });
-          });
-        } else {
-          cell.alpha = 0.78;
-          const q = new PIXI.Text('?', {
-            fontSize: Math.round(iconAreaH * 0.56),
-            fill: 0xb29074,
-            fontWeight: '900',
-          });
-          q.anchor.set(0.5);
-          q.position.set(0, iconCenterY);
-          cell.addChild(q);
+      // 名称标签
+      const nameLb = this.createCellLabel(entry.label, entry.unlocked, 17);
+      nameLb.position.set(0, cardH - 72);
+      if (nameLb.width > cellW - 24) {
+        nameLb.scale.set((cellW - 24) / nameLb.width);
+      }
+      cell.addChild(nameLb);
 
-          const lb = this.createCellLabel(
-            entry.isGachaExclusive ? '扭蛋典藏' : `第${entry.levelNumber}关解锁`,
-            false,
-            17,
-          );
-          lb.position.set(0, innerTop + innerH * 0.7);
-          cell.addChild(lb);
+      // 扭蛋藏品星级（右上角小金星，清爽无框）
+      if (entry.unlocked && entry.cosmeticId) {
+        const prog = getCosmeticProgress(entry.cosmeticId);
+        if (prog && prog.star >= 1 && starTex) {
+          const starsWrap = new PIXI.Container();
+          for (let sIdx = 0; sIdx < prog.star; sIdx += 1) {
+            const st = new PIXI.Sprite(starTex);
+            st.anchor.set(0.5);
+            st.scale.set(17 / Math.max(starTex.width, starTex.height));
+            st.position.set(-sIdx * 16, 0);
+            starsWrap.addChild(st);
+          }
+          starsWrap.position.set(cellW / 2 - 20, 22);
+          cell.addChild(starsWrap);
         }
-      } else {
-        const skinTex = TextureCache.get(entry.textureKey);
+      }
+
+      // 立绘/碗汤预览图（懒加载）
+      const mountArt = (tex: PIXI.Texture | null): void => {
+        if (artRoot.destroyed) return;
+        destroyContainerChildren(artRoot);
         if (entry.kind === 'shopkeeper' || entry.kind === 'hat' || entry.kind === 'blade') {
-          if (skinTex && skinTex.width > 2) {
-            const sp = new PIXI.Sprite(skinTex);
+          if (tex && tex.width > 2) {
+            const sp = new PIXI.Sprite(tex);
             sp.anchor.set(0.5);
-            const fit = entry.kind === 'shopkeeper' ? iconMaxSide * 0.88 : iconMaxSide * 0.94;
-            sp.scale.set(fit / Math.max(skinTex.width, skinTex.height));
+            sp.scale.set(iconMaxSide / Math.max(tex.width, tex.height));
             sp.position.set(0, iconCenterY);
-            cell.addChild(sp);
+            if (!entry.unlocked) sp.alpha = 0.45;
+            artRoot.addChild(sp);
           }
-        } else {
-          const bowlNode = createBowlSkinPreviewNode(entry.kind, skinTex, iconMaxSide, entry.key);
+        } else if (entry.unlocked) {
+          const bowlNode = createBowlSkinPreviewNode(entry.kind, tex ?? undefined, iconMaxSide, entry.key);
           bowlNode.position.set(0, iconCenterY);
-          cell.addChild(bowlNode);
+          artRoot.addChild(bowlNode);
+        } else if (tex && tex.width > 2) {
+          const bowlNode = createBowlSkinPreviewNode(entry.kind, tex, iconMaxSide, entry.key);
+          bowlNode.position.set(0, iconCenterY);
+          bowlNode.alpha = 0.42;
+          artRoot.addChild(bowlNode);
         }
+      };
 
-        const lb = this.createCellLabel(entry.label, true, 16);
-        lb.position.set(0, innerTop + innerH * 0.64);
-        cell.addChild(lb);
-
-        // 已拥有扭蛋藏品右上角展示清爽无框金星（2★微光 / 3★流金典藏一目了然）
-        if (entry.cosmeticId) {
-          const prog = getCosmeticProgress(entry.cosmeticId);
-          if (prog && prog.star >= 1) {
-            const starStr = '★'.repeat(prog.star);
-            const starBadge = new PIXI.Text(starStr, {
-              fontFamily: STORYBOOK_FONT_FAMILY,
-              fontSize: prog.star >= 3 ? 14 : 13,
-              fill: prog.star >= 3 ? 0xffd84a : prog.star === 2 ? 0xffe885 : 0xf2cb74,
-              fontWeight: '900',
-              stroke: 0x6b3208,
-              strokeThickness: 3,
-              lineJoin: 'round',
-            });
-            starBadge.anchor.set(1, 0.5);
-            starBadge.resolution = 2;
-            starBadge.position.set(innerW / 2 - 4, innerTop + 12);
-            cell.addChild(starBadge);
-          }
-        }
-
-        const pillW = 114;
-        const pillH = 30;
-        const pillY = innerTop + innerH * 0.88;
-        const statusTex = getStorybookModalV2Tex(entry.equipped ? 'ctaGreen' : 'tabInactive');
-        if (statusTex) {
-          const ssp = new PIXI.Sprite(statusTex);
-          ssp.anchor.set(0.5);
-          ssp.width = pillW;
-          ssp.height = pillH;
-          ssp.position.set(0, pillY);
-          cell.addChild(ssp);
-        } else {
-          const statusBg = new PIXI.Graphics();
-          statusBg.beginFill(entry.equipped ? 0x3db854 : 0xe9d8bc, 1);
-          statusBg.lineStyle(2, entry.equipped ? 0x1f7a32 : 0xc29e6d, 1);
-          statusBg.drawRoundedRect(-pillW / 2, pillY - pillH / 2, pillW, pillH, pillH / 2);
-          statusBg.endFill();
-          cell.addChild(statusBg);
-        }
-        if (entry.equipped) {
-          const sealTex = getStorybookModalV2Tex('sealCheck');
-          if (sealTex) {
-            const seal = new PIXI.Sprite(sealTex);
-            seal.anchor.set(0.5);
-            const sc = 18 / Math.max(sealTex.width, sealTex.height);
-            seal.scale.set(sc);
-            seal.position.set(-30, pillY - 0.5);
-            cell.addChild(seal);
-          }
-          const statusLabel = new PIXI.Text(entry.kind === 'shopkeeper' ? '营业中' : '已装备', {
-            fontFamily: STORYBOOK_FONT_FAMILY,
-            fontSize: 14,
-            fill: 0xfffef8,
-            fontWeight: '900',
-            stroke: 0x1e5c10,
-            strokeThickness: 3,
-            lineJoin: 'round',
-          });
-          statusLabel.anchor.set(0.5);
-          statusLabel.resolution = 2;
-          statusLabel.position.set(sealTex ? 10 : 0, pillY - 1);
-          cell.addChild(statusLabel);
-        } else {
-          const statusLabel = new PIXI.Text(entry.kind === 'shopkeeper' ? '派去营业' : '点击换装', {
-            fontFamily: STORYBOOK_FONT_FAMILY,
-            fontSize: 14,
-            fill: 0x704824,
-            fontWeight: '900',
-          });
-          statusLabel.anchor.set(0.5);
-          statusLabel.resolution = 2;
-          statusLabel.position.set(0, pillY - 1);
-          cell.addChild(statusLabel);
-        }
-
-        cell.eventMode = 'static';
-        cell.cursor = 'pointer';
-        cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, cardH);
-        cell.on('pointertap', () => {
-          AudioManager.playButtonSound();
-          const api = typeof wx !== 'undefined' ? wx : null;
-          if (entry.kind === 'shopkeeper') {
-            setEquippedShopkeeperId(entry.key as ShopkeeperSkinId);
-            api?.showToast?.({
-              title: `已安排「${entry.label}」到首页前台营业！`,
-              icon: 'none',
-            });
-          } else if (entry.kind === 'hat') {
-            const next = toggleEquippedBearHatId(entry.key as BearHatSkinId);
-            api?.showToast?.({
-              title: next ? `已为店长戴上「${entry.label}」` : '已卸下店长头饰',
-              icon: 'none',
-            });
-          } else if (entry.kind === 'blade') {
-            const next = toggleEquippedFruitBladeId(entry.key as FruitBladeSkinId);
-            api?.showToast?.({
-              title: next ? `已装备果切刀光「${entry.label}」` : '刀光已恢复默认风格',
-              icon: 'none',
-            });
-          } else if (entry.kind === 'rim') {
-            const next = toggleEquippedBowlRimKey(entry.key as BowlRimKey);
-            api?.showToast?.({
-              title: next ? `已装备「${entry.label}」` : '甜碗已恢复跟随关卡自动切换',
-              icon: 'none',
-            });
-          } else {
-            const next = toggleEquippedBowlSoupKey(entry.key as BowlSoupKey);
-            api?.showToast?.({
-              title: next ? `已装备「${entry.label}」` : '汤底已恢复跟随关卡自动切换',
-              icon: 'none',
-            });
-          }
-          this.buildSkinWardrobeGrid();
+      const cached = TextureCache.get(entry.textureKey);
+      if (cached && cached.width > 2) {
+        mountArt(cached);
+      } else {
+        jobs.push({
+          y,
+          textureKey: entry.textureKey,
+          assetCandidates: [entry.assetPath],
+          onLoaded: (tex) => mountArt(tex),
         });
       }
 
-      // 置顶角标确保永不被立绘耳朵遮挡
-      cell.addChild(typeBadge);
+      // 卡片点击（严格拦截滑动结束瞬间，绝不阻挡滑动！）
+      cell.eventMode = 'static';
+      cell.cursor = 'pointer';
+      cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, cardH);
+      cell.on('pointertap', () => {
+        if (this.isTapBlockedByScroll()) return;
+        this.handleSkinCardTap(view);
+      });
 
-      this.registerGridCell(cell, y, rowH);
+      this.gridCells.push({ container: cell, y, h: rowH });
       this.gridRoot.addChild(cell);
     });
 
     this.updateGridVisibility();
+    return jobs;
   }
+
+  /** 原地刷新单张换装卡片的底框与底部状态钮（< 0.5ms，零全屏重绘！） */
+  private refreshSkinCardChrome(view: SkinCardView): void {
+    const { entry, bgRoot, statusRoot, cellW, cardH, pillY } = view;
+    this.drawModernCardBg(
+      bgRoot,
+      cellW,
+      cardH,
+      entry.equipped ? 'equipped' : entry.unlocked ? 'normal' : 'locked',
+    );
+    destroyContainerChildren(statusRoot);
+
+    if (!entry.unlocked) {
+      const prog = entry.cosmeticId ? getCosmeticProgress(entry.cosmeticId) : null;
+      if (prog && prog.canSynthesize) {
+        const pillW = cellW - 44;
+        const pillH = 30;
+        const tex = getStorybookModalV2Tex('ctaOrange');
+        if (tex) {
+          const sp = createStorybookPillSurface(tex, 'ctaOrange', pillW, pillH);
+          sp.position.set(0, pillY);
+          statusRoot.addChild(sp);
+        }
+        const lb = new PIXI.Text('可合成!', {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 14,
+          fill: 0xffffff,
+          fontWeight: '900',
+          stroke: 0x732d0a,
+          strokeThickness: 3,
+        });
+        lb.anchor.set(0.5);
+        lb.resolution = 2;
+        lb.position.set(0, pillY - 0.5);
+        statusRoot.addChild(lb);
+        return;
+      }
+
+      if (prog && prog.requiredShards > 0) {
+        // 精致碎片进度细条 + 简洁数值（6/10）
+        const barW = cellW - 56;
+        const barH = 10;
+        const ratio = Math.min(1, prog.shards / prog.requiredShards);
+        const g = new PIXI.Graphics();
+        g.beginFill(0xd8c3a5, 0.85);
+        g.drawRoundedRect(-barW / 2, pillY - 12, barW, barH, barH / 2);
+        g.endFill();
+        if (ratio > 0) {
+          g.beginFill(0xf29324, 1);
+          g.drawRoundedRect(-barW / 2, pillY - 12, Math.max(barH, Math.round(barW * ratio)), barH, barH / 2);
+          g.endFill();
+        }
+        const lb = new PIXI.Text(`碎片 ${prog.shards}/${prog.requiredShards}`, {
+          fontFamily: STORYBOOK_FONT_FAMILY,
+          fontSize: 13.5,
+          fill: 0x856648,
+          fontWeight: '900',
+        });
+        lb.anchor.set(0.5);
+        lb.resolution = 2;
+        lb.position.set(0, pillY + 7);
+        statusRoot.addChild(g, lb);
+        return;
+      }
+
+      const lockStr = entry.isGachaExclusive ? '扭蛋获取' : `第${entry.levelNumber}关解锁`;
+      const lb = new PIXI.Text(lockStr, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 14.5,
+        fill: 0x8d7258,
+        fontWeight: '800',
+      });
+      lb.anchor.set(0.5);
+      lb.resolution = 2;
+      lb.position.set(0, pillY);
+      statusRoot.addChild(lb);
+      return;
+    }
+
+    // 已拥有：等比 9-Slice 防拉伸胶囊钮
+    const pillW = cellW - 42;
+    const pillH = 32;
+    const pillKey = entry.equipped ? 'ctaGreen' : 'tabInactive';
+    const tex = getStorybookModalV2Tex(pillKey);
+    if (tex) {
+      const sp = createStorybookPillSurface(tex, pillKey, pillW, pillH);
+      sp.position.set(0, pillY);
+      statusRoot.addChild(sp);
+    } else {
+      const g = new PIXI.Graphics();
+      g.beginFill(entry.equipped ? 0x3cb657 : 0xeadbc2, 1);
+      g.drawRoundedRect(-pillW / 2, pillY - pillH / 2, pillW, pillH, pillH / 2);
+      g.endFill();
+      statusRoot.addChild(g);
+    }
+
+    const labelStr = entry.equipped
+      ? entry.kind === 'shopkeeper'
+        ? '✓ 营业中'
+        : '✓ 已装备'
+      : entry.kind === 'shopkeeper'
+        ? '派去营业'
+        : '点击换装';
+    const txt = new PIXI.Text(labelStr, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 14.5,
+      fill: entry.equipped ? 0xffffff : 0x6f4520,
+      fontWeight: '900',
+      stroke: entry.equipped ? 0x1a5928 : 0xfff8eb,
+      strokeThickness: entry.equipped ? 3 : 0,
+      lineJoin: 'round',
+    });
+    txt.anchor.set(0.5);
+    txt.resolution = 2;
+    txt.position.set(0, pillY - 0.5);
+    statusRoot.addChild(txt);
+  }
+
+  private handleSkinCardTap(view: SkinCardView): void {
+    const { entry } = view;
+    AudioManager.playButtonSound();
+    const api = typeof wx !== 'undefined' ? wx : null;
+
+    if (!entry.unlocked) {
+      const prog = entry.cosmeticId ? getCosmeticProgress(entry.cosmeticId) : null;
+      const msg = prog?.canSynthesize
+        ? `「${entry.label}」碎片已集满，前往首页「扭蛋 → 藏品兑换亭」即可合成！`
+        : entry.isGachaExclusive
+          ? `前往首页「扭蛋」抽碎片即可解锁「${entry.label}」！`
+          : `通关主线第 ${entry.levelNumber} 关即可解锁「${entry.label}」`;
+      api?.showToast?.({ title: msg, icon: 'none' });
+      return;
+    }
+
+    if (entry.kind === 'shopkeeper') {
+      setEquippedShopkeeperId(entry.key as ShopkeeperSkinId);
+      api?.showToast?.({ title: `已安排「${entry.label}」前台营业！`, icon: 'none' });
+    } else if (entry.kind === 'hat') {
+      const next = toggleEquippedBearHatId(entry.key as BearHatSkinId);
+      api?.showToast?.({ title: next ? `已戴上「${entry.label}」` : '已卸下头饰', icon: 'none' });
+    } else if (entry.kind === 'blade') {
+      const next = toggleEquippedFruitBladeId(entry.key as FruitBladeSkinId);
+      api?.showToast?.({ title: next ? `已装备刀光「${entry.label}」` : '刀光已恢复默认', icon: 'none' });
+    } else if (entry.kind === 'rim') {
+      const next = toggleEquippedBowlRimKey(entry.key as BowlRimKey);
+      api?.showToast?.({ title: next ? `已装备「${entry.label}」` : '甜碗恢复随关切换', icon: 'none' });
+    } else {
+      const next = toggleEquippedBowlSoupKey(entry.key as BowlSoupKey);
+      api?.showToast?.({ title: next ? `已装备「${entry.label}」` : '汤底恢复随关切换', icon: 'none' });
+    }
+
+    // 仅原地刷新受影响的卡片，零销毁重建卡顿！
+    const eqShopkeeper = getEquippedShopkeeperId();
+    const eqHat = getEquippedBearHatId();
+    const eqBlade = getEquippedFruitBladeId();
+    const eqRim = getEquippedBowlRimKey();
+    const eqSoup = getEquippedBowlSoupKey();
+
+    for (const v of this.skinCardViews) {
+      const nowEq =
+        v.entry.kind === 'shopkeeper'
+          ? eqShopkeeper === v.entry.key
+          : v.entry.kind === 'hat'
+            ? eqHat === v.entry.key
+            : v.entry.kind === 'blade'
+              ? eqBlade === v.entry.key
+              : v.entry.kind === 'rim'
+                ? eqRim === v.entry.key
+                : eqSoup === v.entry.key;
+      if (v.entry.equipped !== nowEq) {
+        v.entry.equipped = nowEq;
+        this.refreshSkinCardChrome(v);
+      }
+    }
+  }
+
+  // ==================== 3. 徽章图鉴 ====================
 
   private getBadgeSlots(): BadgeCatalogSlot[] {
     const maxUnlockedBadge = getMaxUnlockedBowlBadgeLevelNumber();
     return BOWL_BADGES.map((badge) => ({
       badge,
-      textureKey: this.badgeTextureKey(badge),
+      textureKey: `catalog_bowl_badge_${badge.levelNumber}`,
       unlocked: badge.levelNumber <= maxUnlockedBadge,
     }));
   }
 
-  private buildBadgeGrid(slots: BadgeCatalogSlot[]): void {
+  private buildBadgeGrid(slots: BadgeCatalogSlot[]): HydrateJob[] {
     destroyContainerChildren(this.gridRoot);
-    this.resetGridCells();
+    this.gridCells.length = 0;
+    this.skinCardViews.length = 0;
 
     const W = Game.logicWidth;
-    const cellW = (W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
-    // 徽章 Tab：徽章充满整张卡片，关卡/名称两行写在卡片"下方"（框外）
-    const cardH = cellW;
-    const labelLineH = 26;
-    const labelBlockH = labelLineH * 2 + 12;
-    const rowH = cardH + labelBlockH + ROW_GAP_Y;
-
+    const cellW = Math.floor((W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS);
+    const cardH = Math.round(cellW * 1.12);
+    const rowH = cardH + ROW_GAP_Y;
     const rowCount = Math.ceil(slots.length / GRID_COLS);
-    this.maxScrollY = Math.max(
-      0,
-      rowCount * rowH + ROW_GAP_Y - (Game.logicHeight - this.gridTop - 24),
-    );
+    const viewH = Math.max(120, this.gridBottom - this.gridTop);
+    this.maxScrollY = Math.max(0, rowCount * rowH + ROW_GAP_Y - viewH);
     this.setScrollY(Math.min(this.scrollY, this.maxScrollY));
+
+    const jobs: HydrateJob[] = [];
 
     slots.forEach((slot, i) => {
       const col = i % GRID_COLS;
       const row = Math.floor(i / GRID_COLS);
       const x = GRID_PAD_X + col * (cellW + GRID_GAP);
       const y = ROW_GAP_Y + row * rowH;
+
       const cell = new PIXI.Container();
       cell.position.set(x + cellW / 2, y);
 
+      const bgRoot = new PIXI.Container();
+      this.drawModernCardBg(bgRoot, cellW, cardH, slot.unlocked ? 'normal' : 'locked');
+      cell.addChild(bgRoot);
+
+      const badgeSize = Math.round(cellW * 0.66);
       const badgeMount = new PIXI.Container();
-      badgeMount.position.set(-cellW / 2, 0);
-      const badgeTex = TextureCache.get(slot.textureKey);
-      mountBowlBadgeIcon(badgeMount, slot.badge, badgeTex, cellW, {
-        locked: !slot.unlocked,
-        spriteScale: 0.84,
-        spriteOffsetY: -4,
-      });
+      badgeMount.position.set(-badgeSize / 2, 26);
       cell.addChild(badgeMount);
 
+      const mountBadge = (tex: PIXI.Texture | null): void => {
+        if (badgeMount.destroyed) return;
+        mountBowlBadgeIcon(badgeMount, slot.badge, tex, badgeSize, {
+          locked: !slot.unlocked,
+          spriteScale: 0.9,
+          spriteOffsetY: -2,
+        });
+      };
+
+      const cached = TextureCache.get(slot.textureKey) ?? null;
+      mountBadge(cached);
+      if (!cached) {
+        jobs.push({
+          y,
+          textureKey: slot.textureKey,
+          assetCandidates: [slot.badge.asset],
+          onLoaded: (tex) => mountBadge(tex),
+        });
+      }
+
       const levelLabel = new PIXI.Text(`第${slot.badge.levelNumber}关`, {
-        fontSize: 18,
-        fill: slot.unlocked ? 0x3d2818 : 0x7a6a5a,
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 15,
+        fill: slot.unlocked ? 0x9c6533 : 0x9b8670,
         fontWeight: '800',
       });
-      levelLabel.anchor.set(0.5, 0);
-      levelLabel.position.set(0, cardH + 6);
+      levelLabel.anchor.set(0.5);
+      levelLabel.resolution = 2;
+      levelLabel.position.set(0, cardH - 50);
       cell.addChild(levelLabel);
 
-      const title = new PIXI.Text(slot.unlocked ? slot.badge.title : '未获得', {
-        fontSize: 16,
-        fill: slot.unlocked ? 0x5a3720 : 0x8a7a6a,
-        fontWeight: '700',
-      });
-      title.anchor.set(0.5, 0);
-      title.position.set(0, cardH + 6 + labelLineH);
+      const title = this.createCellLabel(slot.unlocked ? slot.badge.title : '未获得', slot.unlocked, 17);
+      title.position.set(0, cardH - 32);
+      if (title.width > cellW - 22) title.scale.set((cellW - 22) / title.width);
       cell.addChild(title);
 
-      this.registerGridCell(cell, y, rowH);
+      this.gridCells.push({ container: cell, y, h: rowH });
       this.gridRoot.addChild(cell);
     });
+
     this.updateGridVisibility();
+    return jobs;
   }
+
+  // ==================== 4. 冰饮制作 ====================
 
   private getDrinkRecipeSlots(): DrinkRecipeCatalogSlot[] {
     const state = PersistService.readJSON<DailyLimitedRewardState>(DAILY_LIMITED_REWARD_STATE_KEY);
@@ -1359,134 +1579,126 @@ export class CatalogScene implements Scene {
     }));
   }
 
-  private buildDrinkRecipeGrid(slots: DrinkRecipeCatalogSlot[]): void {
-    this.drinkThumbHydrateGen += 1;
+  private buildDrinkRecipeGrid(slots: DrinkRecipeCatalogSlot[]): HydrateJob[] {
     destroyContainerChildren(this.gridRoot);
-    this.resetGridCells();
+    this.gridCells.length = 0;
+    this.skinCardViews.length = 0;
 
     if (slots.length === 0) {
       this.maxScrollY = 0;
       this.setScrollY(0);
-      const empty = new PIXI.Text('还没有解锁冰饮制作方法\n通关每日限定关卡后会收入这里', {
-        fontSize: 28,
-        fill: 0x7a4a22,
+      const empty = new PIXI.Text('通关「每日限定」即可收入专属冰饮配方', {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 22,
+        fill: 0x8a5b32,
         fontWeight: '800',
         align: 'center',
-        lineHeight: 42,
       });
       empty.anchor.set(0.5, 0);
       empty.resolution = 2;
-      empty.position.set(Game.logicWidth / 2, 80);
+      empty.position.set(Game.logicWidth / 2, 120);
       this.gridRoot.addChild(empty);
-      return;
+      return [];
     }
 
     const W = Game.logicWidth;
-    const cellW = (W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
-    // 冰饮制作沿用徽章图鉴的无框陈列：上方图标，下方两行文字。
-    const iconH = cellW;
-    const labelLineH = 26;
-    const labelBlockH = labelLineH * 2 + 12;
-    const rowH = iconH + labelBlockH + ROW_GAP_Y;
+    const cellW = Math.floor((W - GRID_PAD_X * 2 - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS);
+    const cardH = Math.round(cellW * 1.24);
+    const rowH = cardH + ROW_GAP_Y;
     const rowCount = Math.ceil(slots.length / GRID_COLS);
-    this.maxScrollY = Math.max(
-      0,
-      rowCount * rowH + ROW_GAP_Y - (Game.logicHeight - this.gridTop - 24),
-    );
+    const viewH = Math.max(120, this.gridBottom - this.gridTop);
+    this.maxScrollY = Math.max(0, rowCount * rowH + ROW_GAP_Y - viewH);
     this.setScrollY(Math.min(this.scrollY, this.maxScrollY));
 
-    const thumbMounts: DrinkRecipeThumbMount[] = [];
+    const jobs: HydrateJob[] = [];
 
     slots.forEach((slot, i) => {
       const col = i % GRID_COLS;
       const row = Math.floor(i / GRID_COLS);
       const x = GRID_PAD_X + col * (cellW + GRID_GAP);
       const y = ROW_GAP_Y + row * rowH;
+
       const cell = new PIXI.Container();
       cell.position.set(x + cellW / 2, y);
+
+      const bgRoot = new PIXI.Container();
+      this.drawModernCardBg(bgRoot, cellW, cardH, 'normal');
+      cell.addChild(bgRoot);
+
+      const thumbRoot = new PIXI.Container();
+      const thumbAreaH = Math.round(cardH * 0.72);
+      cell.addChild(thumbRoot);
+
+      const mountThumb = (tex: PIXI.Texture): void => {
+        if (thumbRoot.destroyed) return;
+        destroyContainerChildren(thumbRoot);
+        const sp = new PIXI.Sprite(tex);
+        sp.anchor.set(0.5);
+        const sc = Math.min((cellW - 26) / tex.width, (thumbAreaH - 16) / tex.height);
+        sp.scale.set(sc);
+        sp.position.set(0, Math.round(thumbAreaH * 0.5 + 8));
+        thumbRoot.addChild(sp);
+      };
+
+      const cached = TextureCache.get(slot.textureKey);
+      if (cached && cached.width > 2) {
+        mountThumb(cached);
+      } else {
+        jobs.push({
+          y,
+          textureKey: slot.textureKey,
+          assetCandidates: [slot.asset],
+          onLoaded: mountThumb,
+        });
+      }
+
+      const title = this.createCellLabel(slot.title, true, 17);
+      title.position.set(0, cardH - 54);
+      if (title.width > cellW - 20) title.scale.set((cellW - 20) / title.width);
+      cell.addChild(title);
+
+      const sub = new PIXI.Text(slot.subtitle, {
+        fontFamily: STORYBOOK_FONT_FAMILY,
+        fontSize: 14,
+        fill: 0x8f6236,
+        fontWeight: '700',
+      });
+      sub.anchor.set(0.5);
+      sub.resolution = 2;
+      sub.position.set(0, cardH - 28);
+      if (sub.width > cellW - 20) sub.scale.set((cellW - 20) / sub.width);
+      cell.addChild(sub);
+
       cell.eventMode = 'static';
       cell.cursor = 'pointer';
-      cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, iconH + labelBlockH);
+      cell.hitArea = new PIXI.Rectangle(-cellW / 2, 0, cellW, cardH);
       cell.on('pointertap', () => {
+        if (this.isTapBlockedByScroll()) return;
         AudioManager.playButtonSound();
         void this.showRecipePreview(slot);
       });
 
-      const thumbRoot = new PIXI.Container();
-      cell.addChild(thumbRoot);
-      thumbMounts.push({ slot, thumbRoot, iconH, cellW });
-
-      const title = this.createCellLabel(slot.title, true, 18);
-      title.position.set(0, iconH + 6);
-      cell.addChild(title);
-      const subtitle = new PIXI.Text(slot.subtitle, {
-        fontSize: 16,
-        fill: 0x8a5b28,
-        fontWeight: '700',
-      });
-      subtitle.anchor.set(0.5, 0);
-      subtitle.resolution = 2;
-      subtitle.position.set(0, iconH + 6 + labelLineH);
-      cell.addChild(subtitle);
-
-      this.registerGridCell(cell, y, rowH);
+      this.gridCells.push({ container: cell, y, h: rowH });
       this.gridRoot.addChild(cell);
     });
+
     this.updateGridVisibility();
-
-    void this.hydrateDrinkRecipeThumbnails(thumbMounts, this.drinkThumbHydrateGen);
-  }
-
-  private mountDrinkRecipeThumb(mount: DrinkRecipeThumbMount, fullTex: PIXI.Texture): void {
-    destroyContainerChildren(mount.thumbRoot);
-
-    const sp = new PIXI.Sprite(fullTex);
-    sp.anchor.set(0.5, 0);
-    const scale = Math.min(mount.cellW / fullTex.width, mount.iconH / fullTex.height);
-    sp.scale.set(scale);
-    const drawnH = fullTex.height * scale;
-    sp.position.set(0, Math.max(0, (mount.iconH - drawnH) / 2));
-    mount.thumbRoot.addChild(sp);
-  }
-
-  private async hydrateDrinkRecipeThumbnails(
-    mounts: DrinkRecipeThumbMount[],
-    hydrateGen: number,
-  ): Promise<void> {
-    for (let i = 0; i < mounts.length; i += DRINK_THUMB_LOAD_BATCH) {
-      if (!this.active || this.activeTab !== 'drink' || hydrateGen !== this.drinkThumbHydrateGen) {
-        return;
-      }
-      const batch = mounts.slice(i, i + DRINK_THUMB_LOAD_BATCH);
-      await Promise.all(
-        batch.map((mount) => this.loadContentTexture(mount.slot.textureKey, mount.slot.asset)),
-      );
-      if (!this.active || this.activeTab !== 'drink' || hydrateGen !== this.drinkThumbHydrateGen) {
-        return;
-      }
-      for (const mount of batch) {
-        const tex = TextureCache.get(mount.slot.textureKey);
-        if (tex) {
-          this.mountDrinkRecipeThumb(mount, tex);
-        }
-      }
-    }
+    return jobs;
   }
 
   private async showRecipePreview(slot: DrinkRecipeCatalogSlot): Promise<void> {
     await loadDailyRecipesSubpackage();
-    const tex = TextureCache.get(slot.textureKey) ?? await this.loadContentTexture(slot.textureKey, slot.asset);
+    let tex: PIXI.Texture | null = TextureCache.get(slot.textureKey) ?? null;
     if (!tex) {
-      return;
+      tex = (await TextureCache.load(slot.textureKey, slot.asset)) ?? null;
+      if (tex) this.loadedContentTextureKeys.add(slot.textureKey);
     }
-    if (!this.active) {
-      TextureCache.unload(slot.textureKey);
-      this.loadedContentTextureKeys.delete(slot.textureKey);
-      return;
-    }
+    if (!tex || !this.active) return;
+
     const W = Game.logicWidth;
     const H = Game.logicHeight;
     this.destroyRecipePreview();
+
     const preview = new PIXI.Container();
     this.recipePreview = preview;
     preview.eventMode = 'static';
@@ -1500,77 +1712,39 @@ export class CatalogScene implements Scene {
     sp.position.set(W / 2, H / 2);
     preview.addChild(sp);
 
-    const note = new PIXI.Text('已收入图鉴随时查看', {
-      fontSize: 24,
-      fill: 0xfff4d6,
+    const close = new PIXI.Text('点击任意处关闭', {
+      fontFamily: STORYBOOK_FONT_FAMILY,
+      fontSize: 22,
+      fill: 0xfff8e6,
       fontWeight: '900',
-      stroke: 0x2d1a12,
-      strokeThickness: 4,
-    });
-    note.anchor.set(0.5);
-    note.resolution = 2;
-    note.position.set(W / 2, Math.min(H * 0.86, H / 2 + (tex.height * sc) / 2 + 34));
-    preview.addChild(note);
-
-    const close = new PIXI.Text('点击关闭', {
-      fontSize: 24,
-      fill: 0xffffff,
-      fontWeight: '800',
       stroke: 0x2d1a12,
       strokeThickness: 4,
     });
     close.anchor.set(0.5);
     close.resolution = 2;
-    close.position.set(W / 2, H * 0.92);
+    close.position.set(W / 2, Math.min(H * 0.9, H / 2 + (tex.height * sc) / 2 + 42));
     preview.addChild(close);
-    preview.on('pointertap', () => {
-      this.destroyRecipePreview();
-    });
+
+    preview.on('pointertap', () => this.destroyRecipePreview());
     this.container.addChild(preview);
   }
 
   private destroyRecipePreview(): void {
-    if (!this.recipePreview) {
-      return;
-    }
-    if (this.recipePreview.parent) {
-      this.recipePreview.parent.removeChild(this.recipePreview);
-    }
+    if (!this.recipePreview) return;
+    this.recipePreview.parent?.removeChild(this.recipePreview);
     this.recipePreview.destroy({ children: true });
     this.recipePreview = null;
   }
 
-  private createCellLabel(text: string, unlocked: boolean, fontSize = 22): PIXI.Text {
+  private createCellLabel(text: string, unlocked: boolean, fontSize = 18): PIXI.Text {
     const lb = new PIXI.Text(text, {
+      fontFamily: STORYBOOK_FONT_FAMILY,
       fontSize,
-      fill: unlocked ? 0x3d2818 : 0x7a6a5a,
-      fontWeight: '800',
+      fill: unlocked ? 0x4d2810 : 0x8f7962,
+      fontWeight: '900',
     });
-    lb.anchor.set(0.5, 0);
+    lb.anchor.set(0.5);
+    lb.resolution = 2;
     return lb;
-  }
-
-  private catalogTextureKey(slot: CatalogSlot, index: number): string {
-    return `${slot.textureKey}_${index}`;
-  }
-
-  private badgeTextureKey(badge: BowlBadgeDef): string {
-    return `catalog_bowl_badge_${badge.levelNumber}`;
-  }
-
-  private getCatalogTexture(slot: CatalogSlot): PIXI.Texture | null {
-    for (let i = 0; i < slot.assetCandidates.length; i += 1) {
-      const tex = TextureCache.get(this.catalogTextureKey(slot, i));
-      if (tex) {
-        return tex;
-      }
-    }
-    return null;
-  }
-
-  private setScrollY(value: number): void {
-    this.scrollY = Math.max(0, Math.min(this.maxScrollY, value));
-    this.gridRoot.y = this.gridTop - this.scrollY;
-    this.updateGridVisibility();
   }
 }
