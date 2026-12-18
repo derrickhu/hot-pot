@@ -5811,6 +5811,10 @@ export class BowlScene implements Scene {
       const unlockedWorldJustNow = isFirstClear && clearedLevelNum === UNLOCK_LEVEL_WORLD_FOOD_TOUR;
       if (unlockedWorldJustNow) {
         this.toast('恭喜解锁「吃遍世界」，回首页开启环球美食之旅！');
+      } else if (isFirstClear && clearedLevelNum === 2) {
+        this.toast('恭喜解锁「果茶店」爆单营业，回首页即可开店！');
+      } else if (isFirstClear && clearedLevelNum === 1) {
+        this.toast('恭喜解锁「果切挑战」与「每日限定」，回首页即可畅玩！');
       }
       this.levelClearOverlay.show({
         newFruitIds: introduced,

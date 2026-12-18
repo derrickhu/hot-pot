@@ -120,10 +120,10 @@ const HOME_V2_GIFT_ICON_PATH = `${HOME_V2_DIR}/home_gift_icon_v2.png`;
 const HOME_V2_TICKET_ICON_KEY = 'home_v2_universal_ticket';
 const HOME_V2_TICKET_ICON_PATH = `${GACHA_V2_DIR}/universal_ticket_v2.png`;
 
-/** 副玩法渐进解锁门槛（老存档已有游玩记录时自动放行） */
-const UNLOCK_LEVEL_DAILY_LIMITED = 3;
-const UNLOCK_LEVEL_FRUIT_SLICE = 5;
-const UNLOCK_LEVEL_MILK_TEA_SHOP = 8;
+/** 副玩法渐进解锁门槛（老存档已有游玩记录时自动放行；前置高留存与果茶店现金牛玩法承接买量素材） */
+const UNLOCK_LEVEL_DAILY_LIMITED = 2;
+const UNLOCK_LEVEL_FRUIT_SLICE = 2;
+const UNLOCK_LEVEL_MILK_TEA_SHOP = 3;
 
 const HOME_FOOTER_NAV_CELL_W = 134;
 const HOME_FOOTER_NAV_CELL_H = 128;
@@ -1378,7 +1378,7 @@ export class HomeScene implements Scene {
       this.dailyCard.subText.text = drinkName;
       (this.dailyCard.subText.style as PIXI.TextStyle).fill = 0x185c8a;
     } else {
-      this.dailyCard.subText.text = `第${UNLOCK_LEVEL_DAILY_LIMITED}关解锁`;
+      this.dailyCard.subText.text = `通第${Math.max(1, UNLOCK_LEVEL_DAILY_LIMITED - 1)}关解锁`;
       (this.dailyCard.subText.style as PIXI.TextStyle).fill = 0x7a6554;
     }
 
@@ -1393,7 +1393,7 @@ export class HomeScene implements Scene {
       this.sliceCard.subText.text = best > 0 ? `最高 ${best}分` : '连切冲高分';
       (this.sliceCard.subText.style as PIXI.TextStyle).fill = 0xc44812;
     } else {
-      this.sliceCard.subText.text = `第${UNLOCK_LEVEL_FRUIT_SLICE}关解锁`;
+      this.sliceCard.subText.text = `通第${Math.max(1, UNLOCK_LEVEL_FRUIT_SLICE - 1)}关解锁`;
       (this.sliceCard.subText.style as PIXI.TextStyle).fill = 0x7a6554;
     }
 
@@ -1413,7 +1413,7 @@ export class HomeScene implements Scene {
           : `Lv.${progress.shopLevel} 营业中`;
         (this.teaCard.subText.style as PIXI.TextStyle).fill = 0x8c2a7a;
       } else {
-        this.teaCard.subText.text = `第${UNLOCK_LEVEL_MILK_TEA_SHOP}关解锁`;
+        this.teaCard.subText.text = `通第${Math.max(1, UNLOCK_LEVEL_MILK_TEA_SHOP - 1)}关解锁`;
         (this.teaCard.subText.style as PIXI.TextStyle).fill = 0x7a6554;
       }
     }
@@ -2152,7 +2152,7 @@ export class HomeScene implements Scene {
 
   private async enterFruitSliceWithLoading(): Promise<void> {
     if (!this.isFruitSliceModeUnlocked()) {
-      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_FRUIT_SLICE}关即可解锁果切挑战！`);
+      this.showHomeToast(`先通关闯关模式第${Math.max(1, UNLOCK_LEVEL_FRUIT_SLICE - 1)}关即可解锁果切挑战！`);
       this.bouncePlayHeroCta();
       return;
     }
@@ -2185,7 +2185,7 @@ export class HomeScene implements Scene {
 
   private async enterDailyLimitedWithLoading(): Promise<void> {
     if (!this.isDailyLimitedModeUnlocked()) {
-      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_DAILY_LIMITED}关即可解锁每日限定！`);
+      this.showHomeToast(`先通关闯关模式第${Math.max(1, UNLOCK_LEVEL_DAILY_LIMITED - 1)}关即可解锁每日限定！`);
       this.bouncePlayHeroCta();
       return;
     }
@@ -2222,7 +2222,7 @@ export class HomeScene implements Scene {
   private async enterMilkTeaDemoWithLoading(): Promise<void> {
     if (!MILK_TEA_DEMO_ENTRY_ENABLED) return;
     if (!this.isMilkTeaModeUnlocked()) {
-      this.showHomeToast(`先通关闯关模式第${UNLOCK_LEVEL_MILK_TEA_SHOP}关即可解锁果茶店！`);
+      this.showHomeToast(`先通关闯关模式第${Math.max(1, UNLOCK_LEVEL_MILK_TEA_SHOP - 1)}关即可解锁果茶店！`);
       this.bouncePlayHeroCta();
       return;
     }
