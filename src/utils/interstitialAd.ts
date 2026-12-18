@@ -44,6 +44,36 @@ interface InterstitialAdEntry {
   pendingContext: InterstitialAdContext | null;
   errorReportedThisCycle: boolean;
   listenersReady: boolean;
+  loaded: boolean;
+  autoLoading: boolean;
+  loadWaiters: Array<() => void>;
+}
+
+function flushInterstitialWaiters(entry: InterstitialAdEntry): void {
+  if (entry.loadWaiters.length === 0) return;
+  const list = entry.loadWaiters.splice(0, entry.loadWaiters.length);
+  for (const fn of list) {
+    try {
+      fn();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function waitForInterstitialAutoLoad(entry: InterstitialAdEntry, timeoutMs = 2500): Promise<boolean> {
+  if (entry.loaded) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(entry.loaded), timeoutMs);
+    entry.loadWaiters.push(() => done(true));
+  });
 }
 
 const entries = new Map<string, InterstitialAdEntry>();
@@ -101,11 +131,21 @@ function bindListeners(entry: InterstitialAdEntry): void {
     return;
   }
   entry.listenersReady = true;
+  entry.ad.onLoad?.(() => {
+    entry.loaded = true;
+    entry.autoLoading = false;
+    flushInterstitialWaiters(entry);
+  });
   entry.ad.onClose(() => {
+    entry.loaded = false;
+    entry.autoLoading = false;
     trackAd(EVENT_NAMES.AD_CLOSE, entry.unitId, entry.pendingContext);
   });
   entry.ad.onError((err: { errMsg?: string; errCode?: number }) => {
     console.warn('Interstitial ad error', err);
+    entry.loaded = false;
+    entry.autoLoading = false;
+    flushInterstitialWaiters(entry);
     reportAdErrorOnce(entry, Number(err?.errCode ?? -1), String(err?.errMsg || 'unknown'));
   });
 }
@@ -124,6 +164,9 @@ function getEntry(unitId: string): InterstitialAdEntry | null {
         pendingContext: null,
         errorReportedThisCycle: false,
         listenersReady: false,
+        loaded: false,
+        autoLoading: true,
+        loadWaiters: [],
       };
       entries.set(unitId, entry);
     } catch {
@@ -202,8 +245,13 @@ export async function showInterstitialAd(
   entry.pendingContext = context;
   entry.errorReportedThisCycle = false;
 
+  if (!entry.loaded && entry.autoLoading) {
+    await waitForInterstitialAutoLoad(entry, 2500);
+  }
+
   try {
     await entry.ad.show();
+    entry.loaded = false;
     trackAd(EVENT_NAMES.AD_SHOW, unitId, context);
     return 'shown';
   } catch (err) {

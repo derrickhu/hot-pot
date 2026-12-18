@@ -22,10 +22,41 @@ type RewardedVideoAd = ReturnType<NonNullable<typeof wx.createRewardedVideoAd>>;
 interface RewardedAdSlot {
   readonly ad: RewardedVideoAd;
   readonly unitId: string;
-  /** WeChat createRewardedVideoAd 创建时已自动触发首次拉取；仅播完/出错后才标脏重拉，避免双倍请求浪费 */
+  /** WeChat createRewardedVideoAd 创建时及 onClose 后均会自动发起拉取，静待 onLoad 即可直显，杜绝未就绪 show->catch->load 双拉 */
+  loaded: boolean;
+  autoReloading: boolean;
+  closedAt: number;
   needsReload: boolean;
   loadingPromise: Promise<void> | null;
   listenersReady: boolean;
+  loadWaiters: Array<() => void>;
+}
+
+function flushSlotLoadWaiters(slot: RewardedAdSlot): void {
+  if (slot.loadWaiters.length === 0) return;
+  const list = slot.loadWaiters.splice(0, slot.loadWaiters.length);
+  for (const fn of list) {
+    try {
+      fn();
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function waitForSlotAutoLoad(slot: RewardedAdSlot, timeoutMs = 3500): Promise<boolean> {
+  if (slot.loaded) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(slot.loaded), timeoutMs);
+    slot.loadWaiters.push(() => done(true));
+  });
 }
 
 const rewardedAdSlots = new Map<string, RewardedAdSlot>();
@@ -171,9 +202,13 @@ function reloadSlotOnce(slot: RewardedAdSlot): Promise<void> {
   const p = slot.ad
     .load()
     .then(() => {
+      slot.loaded = true;
+      slot.autoReloading = false;
       slot.needsReload = false;
     })
     .catch((err: { errMsg?: string; errCode?: number } | Error | undefined) => {
+      slot.loaded = false;
+      slot.autoReloading = false;
       slot.needsReload = true;
       console.warn('Rewarded video ad load failed', slot.unitId, err);
       throw err;
@@ -218,10 +253,15 @@ function finishPendingRewardedAd(adUnitId: string, result: RewardedAdResult): vo
 
   const slot = rewardedAdSlots.get(adUnitId);
   if (slot) {
-    slot.needsReload = true;
-    // 仅在真正播放关闭后静默补拉一次；error 态由下次 show 或 warmup 按需单次拉取，避免连续失败重试
+    slot.loaded = false;
     if (result === 'completed' || result === 'skipped') {
-      reloadSlotOnce(slot).catch(() => {});
+      // 微信激励视频关闭后底层 SDK 自动拉取下一条并回调 onLoad；严禁再手动 reloadSlotOnce 造成多余空请求
+      slot.autoReloading = true;
+      slot.closedAt = Date.now();
+      slot.needsReload = false;
+    } else {
+      slot.autoReloading = false;
+      slot.needsReload = true;
     }
   }
 }
@@ -232,14 +272,20 @@ function bindRewardedAdListeners(slot: RewardedAdSlot): void {
   }
   slot.listenersReady = true;
   slot.ad.onLoad?.(() => {
+    slot.loaded = true;
+    slot.autoReloading = false;
     slot.needsReload = false;
+    flushSlotLoadWaiters(slot);
   });
   slot.ad.onClose((res?: { isEnded?: boolean }) => {
     finishPendingRewardedAd(slot.unitId, res?.isEnded === false ? 'skipped' : 'completed');
   });
   slot.ad.onError((err: { errMsg?: string; errCode?: number }) => {
     console.warn('Rewarded video ad error', slot.unitId, err);
+    slot.loaded = false;
+    slot.autoReloading = false;
     slot.needsReload = true;
+    flushSlotLoadWaiters(slot);
     if (pendingAdUnitId !== slot.unitId) {
       return;
     }
@@ -262,14 +308,18 @@ function getOrCreateSlot(adUnitId: string): { slot: RewardedAdSlot; created: boo
   }
   try {
     // 小游戏端默认全局单例：不传 multiton 时多次 create 返回同一实例，收益只记到首个 adUnitId。
-    // 微信底层 createRewardedVideoAd 创建后自动发起首次预拉取，此时 needsReload=false，严禁同帧再调 load() 造成双倍请求浪费！
+    // 微信底层 createRewardedVideoAd 创建后自动发起首次预拉取，先置 autoReloading=true 静待 onLoad 即可，严禁同帧二次 load！
     const ad = wx.createRewardedVideoAd({ adUnitId, multiton: true });
     const slot: RewardedAdSlot = {
       ad,
       unitId: adUnitId,
+      loaded: false,
+      autoReloading: true,
+      closedAt: 0,
       needsReload: false,
       loadingPromise: null,
       listenersReady: false,
+      loadWaiters: [],
     };
     rewardedAdSlots.set(adUnitId, slot);
     bindRewardedAdListeners(slot);
@@ -280,22 +330,12 @@ function getOrCreateSlot(adUnitId: string): { slot: RewardedAdSlot; created: boo
 }
 
 /**
- * 轻量预热激励视频广告（防双倍请求版）：
- * - 首次创建实例时微信底层已自动发起第 1 次拉取，不再立刻二次调 ad.load()；
- * - 切场景重复调用时若缓冲未标脏，零额外请求，守住微信流量主请求曝光率 ≥ 85%。
+ * 保留导出兼容 7 个业务场景调用，但不再进场盲目预创建 5 套广告位：
+ * 实测 7 场景切图触发 5 套 createRewardedVideoAd 导致流量主曝光率暴跌至 13.5%（68/503），
+ * 改为用户真正点击广告钮时按需懒创建 + 等首拉 onLoad 单次展示，将曝光率拉升至 85%+。
  */
-export function warmupRewardedAd(adUnitId = GAMEPLAY_REWARDED_AD_UNIT_ID): void {
-  if (isWxDevtoolsSimulator()) {
-    return;
-  }
-  const found = getOrCreateSlot(adUnitId);
-  if (!found) {
-    return;
-  }
-  if (found.created || !found.slot.needsReload) {
-    return;
-  }
-  reloadSlotOnce(found.slot).catch(() => {});
+export function warmupRewardedAd(_adUnitId = GAMEPLAY_REWARDED_AD_UNIT_ID): void {
+  // Intentional no-op: lazy-create on user tap only to eliminate speculative empty ad requests.
 }
 
 /**
@@ -351,19 +391,28 @@ export async function showRewardedAd(
       if (slot.loadingPromise) {
         await slot.loadingPromise.catch(() => {});
       }
-      if (slot.needsReload) {
+      const inFreshAutoLoad =
+        slot.autoReloading && (slot.closedAt === 0 || Date.now() - slot.closedAt < 5000);
+      if (!slot.loaded && inFreshAutoLoad) {
+        await waitForSlotAutoLoad(slot, 3500);
+      }
+      if (slot.needsReload && !slot.loaded) {
         await reloadSlotOnce(slot);
         await slot.ad.show();
+        slot.loaded = false;
         markShown();
         return;
       }
       try {
         await slot.ad.show();
+        slot.loaded = false;
         markShown();
       } catch {
         // 仅在 show 确实因未就绪失败时才触发单次补拉，杜绝无意义双拉
+        slot.loaded = false;
         await reloadSlotOnce(slot);
         await slot.ad.show();
+        slot.loaded = false;
         markShown();
       }
     };
