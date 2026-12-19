@@ -3380,6 +3380,7 @@ export class BowlScene implements Scene {
     const kind = toolKindForIndex(slotIndex);
     const available = this.getToolAvailability(slotIndex);
     if (!available.ok) {
+      AudioManager.playSoftBumpSound();
       this.toast(available.message);
       return;
     }
@@ -3666,13 +3667,16 @@ export class BowlScene implements Scene {
   /** 加菜碟：增加 1 个菜碟位（至多 7 个） */
   private toolAddDish(): void {
     if (!this.levelDef.allowAddDish) {
+      AudioManager.playSoftBumpSound();
       this.toast('本关不可用');
       return;
     }
     if (this.bufferSize >= BUFFER_SLOTS_MAX) {
+      AudioManager.playSoftBumpSound();
       this.toast('菜碟已满（最多7个）');
       return;
     }
+    AudioManager.playToolMagicSound();
     this.bufferSize += 1;
     this.applyBufferStripLayout();
     this.mountBufferStripTextures();
@@ -3683,6 +3687,7 @@ export class BowlScene implements Scene {
   /** 移除：把暂存区所有水果扫回碗内 */
   private toolRemoveAllBuffer(): void {
     if (!this.levelDef.allowRemove) {
+      AudioManager.playSoftBumpSound();
       this.toast('本关不可用');
       return;
     }
@@ -3693,9 +3698,11 @@ export class BowlScene implements Scene {
       }
     }
     if (occupied.length === 0) {
+      AudioManager.playSoftBumpSound();
       this.toast('暂存区是空的');
       return;
     }
+    AudioManager.playToolMagicSound();
     for (let i = 0; i < occupied.length; i += 1) {
       this.returnBufferFruitToBowl(occupied[i]!, i);
     }
@@ -3751,9 +3758,11 @@ export class BowlScene implements Scene {
   /** 打乱：先解冻所有冻果，再随机换位并驱动上下层交叉浮沉动画 */
   private toolShuffleBowl(): void {
     if (!this.levelDef.allowShuffle) {
+      AudioManager.playSoftBumpSound();
       this.toast('本关不可用');
       return;
     }
+    AudioManager.playToolShuffleSound();
     this.unfreezeAllFrozenFruits();
     this.shuffleStirPlans.clear();
     this.shuffleDepthSwapSec = SHUFFLE_DEPTH_SWAP_SEC;
@@ -4979,6 +4988,7 @@ export class BowlScene implements Scene {
   private unlockNextOrderPlateReward(): void {
     this.hideQuickUnlockBar();
     if (this.unlockNextParallelPlateForRound()) {
+      AudioManager.playToolMagicSound();
       this.refreshThirdPlateLockDecorLabel();
       this.toast('已解锁1路订单盘');
       return;

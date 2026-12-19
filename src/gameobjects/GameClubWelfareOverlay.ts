@@ -671,7 +671,8 @@ export class GameClubWelfareOverlay extends PIXI.Container {
   private handleClaimTask(def: GameClubTaskDef): void {
     const res = claimGameClubTaskReward(def.id, this.metrics);
     if (!res.ok) return;
-    AudioManager.playButtonSound();
+    AudioManager.playCoinSparkleSound();
+    AudioManager.playBadgeUnlockSound();
     const api = typeof wx !== 'undefined' ? wx : null;
     const rewardParts = [`+${res.coins} 金币`];
     if (res.starTokens > 0) rewardParts.push(`星光果徽 ×${res.starTokens}`);

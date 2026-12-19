@@ -2381,6 +2381,7 @@ export class MilkTeaTrayDemoScene implements Scene {
     if (!this.canUseTools()) {
       return;
     }
+    AudioManager.playToolShuffleSound();
     this.activeToolMode = null;
     this.refillPendingBatch();
     this.selectedTrayIndex = 0;
@@ -2414,6 +2415,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       return;
     }
     this.activeToolMode = null;
+    AudioManager.playToolMagicSound();
     this.spawnTrayRemoveEffect(cell);
     cell.tray = null;
     this.setMessage('已消除选中的托盘。');
@@ -2434,6 +2436,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       return;
     }
     this.activeToolMode = null;
+    AudioManager.playToolMagicSound();
     for (const cell of cells) {
       this.spawnTrayRemoveEffect(cell);
       cell.tray = null;
@@ -2463,10 +2466,12 @@ export class MilkTeaTrayDemoScene implements Scene {
       return false;
     }
     if (!cell || cell.tray) {
+      AudioManager.playSoftBumpSound();
       this.setMessage('中间区域只能放到空格里。');
       return false;
     }
     if (cell.blocker) {
+      AudioManager.playSoftBumpSound();
       this.setMessage('这个格子还没解锁，先解锁后才能放托盘。');
       return false;
     }

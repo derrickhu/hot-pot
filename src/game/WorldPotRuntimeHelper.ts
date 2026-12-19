@@ -202,7 +202,7 @@ export class WorldFlavorMechanicController {
             if (entry.peeling) return;
             entry.peeling = true;
             sp.eventMode = 'none';
-            AudioManager.playScoopSound();
+            AudioManager.playToolMagicSound();
             onCoverPeeled?.(sp.x, sp.y);
           });
           this.coverLayer.addChild(sp);
@@ -293,7 +293,7 @@ export class WorldFlavorMechanicController {
             if (entry.peeling) return;
             entry.peeling = true;
             sp.eventMode = 'none';
-            AudioManager.playScoopSound();
+            AudioManager.playToolMagicSound();
             onCoverPeeled?.(sp.x, sp.y);
           });
           this.coverLayer.addChild(sp);

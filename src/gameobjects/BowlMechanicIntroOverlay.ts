@@ -134,6 +134,7 @@ export class BowlMechanicIntroOverlay extends PIXI.Container {
     this.confirmHandler = onConfirm;
     this.elapsed = 0;
     this.visible = true;
+    AudioManager.playBadgeUnlockSound();
     this.rebuildVisuals(content, false);
     this.spawnDiscoverySparkleBurst();
     this.attachTicker();

@@ -553,7 +553,7 @@ export class HomeHeroStage extends PIXI.Container {
   }
 
   private triggerBearTap(): void {
-    AudioManager.playButtonSound();
+    AudioManager.playPetBoopSound();
     this.bearJumpVel = -148;
     this.spawnSparkles(0, -this.bearDisplayH * 0.65, 8);
     const mascotDef = getShopkeeperMascotDef(getEquippedShopkeeperId());
@@ -565,7 +565,7 @@ export class HomeHeroStage extends PIXI.Container {
   }
 
   private triggerBowlTap(): void {
-    AudioManager.playButtonSound();
+    AudioManager.playScoopSound();
     this.bowlSquash = 1;
     this.spawnSparkles(0, 0, 10);
   }

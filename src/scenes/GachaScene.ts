@@ -1349,6 +1349,7 @@ export class GachaScene implements Scene {
   private triggerSinglePull(): void {
     const res: GachaPullResult = pullGachaOnce();
     if (!res.ok || !res.drop) {
+      AudioManager.playSoftBumpSound();
       if (getGachaDailyAdStatus().coinGrantsRemaining > 0) {
         this.openCoinRefillModal(GACHA_PULL_COST);
       } else {
@@ -1396,6 +1397,7 @@ export class GachaScene implements Scene {
   private triggerTenPull(): void {
     const res: GachaBatchPullResult = pullGachaTen();
     if (!res.ok || res.drops.length === 0) {
+      AudioManager.playSoftBumpSound();
       if (getGachaDailyAdStatus().coinGrantsRemaining > 0) {
         this.openCoinRefillModal(GACHA_TEN_PULL_COST);
       } else {
@@ -1568,7 +1570,7 @@ export class GachaScene implements Scene {
     this.domeChurnPower = isTenPull ? 1.25 : 0.95;
     this.kickDomeBallsTumbler(isTenPull ? 1.35 : 1.0);
     Haptics.medium();
-    AudioManager.playButtonSound();
+    AudioManager.playGachaPullSound();
 
     // 准备从出蛋口逐颗掉落的真实彩蛋节点（单抽 1 颗、十连 10 颗连发！）
     interface FallingEgg {
@@ -1697,7 +1699,7 @@ export class GachaScene implements Scene {
           egg.glow.visible = true;
           this.drawChuteGlow(egg.drop.fakeOut ? 'SR' : egg.drop.rarity, 1);
           Haptics.light();
-          AudioManager.playOrderCompleteSound();
+          AudioManager.playGachaCapsulePopSound();
           this.spawnConfettiBurst(dropFxLayer, chuteX, chuteY + 12, RARITY_THEMES[egg.drop.rarity].glow, isTenPull ? 5 : 14);
         }
         egg.elapsed += dt;
@@ -1747,7 +1749,7 @@ export class GachaScene implements Scene {
           fakeoutBanner.visible = true;
           flash.alpha = 0.88;
           Haptics.heavy();
-          AudioManager.playBadgeUnlockSound();
+          AudioManager.playGachaJackpotSound();
           for (const egg of eggs) {
             if (egg.drop.fakeOut) {
               egg.node.texture = this.getCapsuleTexture('SSR');
@@ -1761,7 +1763,12 @@ export class GachaScene implements Scene {
 
       if (t >= totalDur) {
         Haptics.heavy();
-        AudioManager.playGachaRewardRevealSound();
+        const hasJackpot = drops.some((d) => d.rarity === 'SSR' || Boolean(d.cosmetic));
+        if (hasJackpot) {
+          AudioManager.playGachaJackpotSound();
+        } else {
+          AudioManager.playGachaRewardRevealSound();
+        }
         finishToReveal(false);
       }
     };

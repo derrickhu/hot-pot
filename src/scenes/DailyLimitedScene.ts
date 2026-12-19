@@ -2705,10 +2705,15 @@ export class DailyLimitedScene implements Scene {
       return;
     }
     const card = this.cards.find((item) => item.id === cardId);
-    if (!card || card.removed || card.frozen) {
+    if (!card || card.removed) {
+      return;
+    }
+    if (card.frozen) {
+      AudioManager.playSoftBumpSound();
       return;
     }
     if (card.zone === 'stack' && this.topStackCard(card.columnIndex, card.stackBand)?.id !== card.id) {
+      AudioManager.playSoftBumpSound();
       return;
     }
 
@@ -3419,8 +3424,8 @@ export class DailyLimitedScene implements Scene {
     this.compactRemainingStackCards();
     if (source === 'tool') {
       this.toolCounts.shuffle -= 1;
+      AudioManager.playToolShuffleSound();
     }
-    AudioManager.playOrderCompleteSound();
     destroyContainerChildren(this.cardLayer);
     this.clearStackRenderCache();
     this.renderAll();
@@ -3455,7 +3460,7 @@ export class DailyLimitedScene implements Scene {
     this.buffer.splice(0, this.buffer.length, ...last.prevBuffer);
     this.toolCounts.undo -= 1;
     this.roundEnded = false;
-    AudioManager.playOrderCompleteSound();
+    AudioManager.playToolMagicSound();
     this.renderAll();
     this.evaluateBufferPanic();
   }
@@ -3484,7 +3489,7 @@ export class DailyLimitedScene implements Scene {
       this.nextLiftCardId += 1;
     });
     this.toolCounts.lift -= 1;
-    AudioManager.playOrderCompleteSound();
+    AudioManager.playToolMagicSound();
     this.renderAll();
     this.evaluateBufferPanic();
   }
@@ -3617,6 +3622,7 @@ export class DailyLimitedScene implements Scene {
           recordDailyAdMilestoneView();
         }
         this.extraBufferSlotUnlocked = true;
+        AudioManager.playToolMagicSound();
         analytics.track('daily_limited_buffer_unlock', {
           mode: 'daily_limited',
           level_id: this.level.dayOfMonth,

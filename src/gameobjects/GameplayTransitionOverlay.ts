@@ -1,4 +1,5 @@
 import * as PIXI from 'pixi.js';
+import { AudioManager } from '@/core/AudioManager';
 import { Game } from '@/core/Game';
 import { createSoftWarmAuraSprite, STORYBOOK_FONT_FAMILY } from '@/utils/storybookUiKit';
 import { TextureCache } from '@/utils/TextureCache';
@@ -204,6 +205,7 @@ export class GameplayTransitionOverlay {
     if (this.destroyed) return Promise.resolve();
     this.phase = 'in';
     this.phaseTime = 0;
+    AudioManager.playTransitionCascadeSound();
     return new Promise((resolve) => {
       this.onInComplete = resolve;
     });

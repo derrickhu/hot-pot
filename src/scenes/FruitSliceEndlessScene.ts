@@ -3850,6 +3850,7 @@ export class FruitSliceEndlessScene implements Scene {
 
   private shuffleFruits(): void {
     if (this.gameOver) return;
+    AudioManager.playToolShuffleSound();
     const activeIds = getFruitSliceActiveFruitIds(this.score);
     const targets = this.fruits.filter((n) => n.state === 'fixed' || n.state === 'settled');
     const pipeTop = this.pipeStack[this.pipeStack.length - 1];
@@ -3902,9 +3903,11 @@ export class FruitSliceEndlessScene implements Scene {
     if (this.gameOver) return;
     const top = this.pipeStack[this.pipeStack.length - 1];
     if (!top) {
+      AudioManager.playSoftBumpSound();
       this.spawnCenterBanner('切果槽目前为空');
       return;
     }
+    AudioManager.playToolMagicSound();
     const candidates = this.fruits.filter((n) =>
       (n.state === 'fixed' || n.state === 'settled') && n.fruitId === top.fruitId);
     const fruitId = top.fruitId;

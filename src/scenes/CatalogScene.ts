@@ -1419,10 +1419,10 @@ export class CatalogScene implements Scene {
 
   private handleSkinCardTap(view: SkinCardView): void {
     const { entry } = view;
-    AudioManager.playButtonSound();
     const api = typeof wx !== 'undefined' ? wx : null;
 
     if (!entry.unlocked) {
+      AudioManager.playSoftBumpSound();
       const prog = entry.cosmeticId ? getCosmeticProgress(entry.cosmeticId) : null;
       const msg = prog?.canSynthesize
         ? `「${entry.label}」碎片已集满，前往首页「扭蛋 → 藏品兑换亭」即可合成！`
@@ -1434,18 +1434,23 @@ export class CatalogScene implements Scene {
     }
 
     if (entry.kind === 'shopkeeper') {
+      AudioManager.playPetBoopSound();
       setEquippedShopkeeperId(entry.key as ShopkeeperSkinId);
       api?.showToast?.({ title: `已安排「${entry.label}」前台营业！`, icon: 'none' });
     } else if (entry.kind === 'hat') {
+      AudioManager.playToolMagicSound();
       const next = toggleEquippedBearHatId(entry.key as BearHatSkinId);
       api?.showToast?.({ title: next ? `已戴上「${entry.label}」` : '已卸下头饰', icon: 'none' });
     } else if (entry.kind === 'blade') {
+      AudioManager.playToolMagicSound();
       const next = toggleEquippedFruitBladeId(entry.key as FruitBladeSkinId);
       api?.showToast?.({ title: next ? `已装备刀光「${entry.label}」` : '刀光已恢复默认', icon: 'none' });
     } else if (entry.kind === 'rim') {
+      AudioManager.playToolMagicSound();
       const next = toggleEquippedBowlRimKey(entry.key as BowlRimKey);
       api?.showToast?.({ title: next ? `已装备「${entry.label}」` : '甜碗恢复随关切换', icon: 'none' });
     } else {
+      AudioManager.playToolMagicSound();
       const next = toggleEquippedBowlSoupKey(entry.key as BowlSoupKey);
       api?.showToast?.({ title: next ? `已装备「${entry.label}」` : '汤底恢复随关切换', icon: 'none' });
     }

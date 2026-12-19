@@ -42,16 +42,24 @@ const SLICE_COMBO_SFX_SRCS: readonly string[] = [
 ];
 
 const BADGE_UNLOCK_SFX_SRC = `${SUBPACKAGE_AUDIO_ROOT}/badge_unlock.mp3`;
-const GACHA_PULL_SFX_SRC = `${SUBPACKAGE_AUDIO_ROOT}/gacha_pull.mp3`;
-const GACHA_CAPSULE_POP_SFX_SRC = `${SUBPACKAGE_AUDIO_ROOT}/gacha_capsule_pop.mp3`;
-const GACHA_REWARD_REVEAL_SFX_SRC = `${SUBPACKAGE_AUDIO_ROOT}/gacha_reward_reveal.mp3`;
 const BUFFER_PANIC_SFX_SRC = `${SUBPACKAGE_AUDIO_ROOT}/buffer_panic.mp3`;
+
+const GACHA_PULL_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_gacha_tumble.mp3`;
+const GACHA_CAPSULE_POP_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_gacha_pop.mp3`;
+const GACHA_JACKPOT_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_gacha_jackpot.mp3`;
+const TOOL_SHUFFLE_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_tool_shuffle.mp3`;
+const TOOL_MAGIC_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_tool_magic.mp3`;
+const SOFT_BUMP_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_soft_bump.mp3`;
+const PET_BOOP_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_pet_boop.mp3`;
+const FRUIT_CASCADE_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_fruit_cascade.mp3`;
 
 const BGM_BASE_VOLUME = 0.42;
 /** 同一音效最小防叠音节流间隔（ms），防止极速连点爆音或跨桥抖动 */
 const DEFAULT_SFX_THROTTLE_MS = 42;
 /** 高频短音效每条音频保留 2 路轮换池，保证连点时不生硬截断前一声尾韵 */
 const POLY_VOICES_PER_SFX = 2;
+/** 微信 iOS 真机 InnerAudioContext 全局 LRU 池上限，杜绝长会话多玩法切换后底层音频槽位耗尽静音 */
+const MAX_WX_SFX_CONTEXTS = 16;
 
 interface UserAudioSettings {
   musicEnabled: boolean;
@@ -75,8 +83,10 @@ type WxInnerAudioContext = {
 };
 
 interface PooledSfx {
+  src: string;
   ctx: WxInnerAudioContext;
   busy: boolean;
+  lastUsedAt: number;
   stopTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -275,48 +285,82 @@ class AudioManagerClass {
 
   playBadgeUnlockSound(): void {
     this.duckBgm(0.22, 1400);
-    this.playSoundEffect(BADGE_UNLOCK_SFX_SRC, undefined, 0.95, 100);
+    this.playSoundEffect(BADGE_UNLOCK_SFX_SRC, undefined, 0.95, 100, 1);
   }
 
   /** 普通通关 / 常规胜利结算欢庆捷报（马林巴 + 钢片琴 + 气泡脆响，2.62s） */
   playLevelWinSound(): void {
     this.duckBgm(0.22, 2400);
-    this.playSoundEffect(LEVEL_WIN_SFX_SRC, undefined, 0.96, 260);
+    this.playSoundEffect(LEVEL_WIN_SFX_SRC, undefined, 0.96, 260, 1);
   }
 
   /** 盛大庆典捷报（环球盖戳 / 大师巡回 / 店铺升级 / 破纪录 / 每日首通配方，2.25s） */
   playGrandVictorySound(): void {
     this.duckBgm(0.18, 2150);
-    this.playSoundEffect(GRAND_VICTORY_SFX_SRC, undefined, 1.0, 320);
+    this.playSoundEffect(GRAND_VICTORY_SFX_SRC, undefined, 1.0, 320, 1);
   }
 
   /** 挑战失败 / 呆萌惜败音（弱音长号轻喜剧四音下行，2.82s，自然唤起看广告复活） */
   playLevelFailSound(): void {
     this.duckBgm(0.24, 2650);
-    this.playSoundEffect(LEVEL_FAIL_SFX_SRC, undefined, 0.94, 280);
+    this.playSoundEffect(LEVEL_FAIL_SFX_SRC, undefined, 0.94, 280, 1);
   }
 
   /** 看广告满血复活 / 逆风翻盘焕新升调音（竖琴辉光升调和弦，2.65s） */
   playReviveComebackSound(): void {
     this.duckBgm(0.26, 2400);
-    this.playSoundEffect(REVIVE_COMEBACK_SFX_SRC, undefined, 0.96, 260);
+    this.playSoundEffect(REVIVE_COMEBACK_SFX_SRC, undefined, 0.96, 260, 1);
   }
 
+  /** 扭蛋旋钮咔哒 + 球舱 22 颗彩蛋翻滚碰撞音 */
   playGachaPullSound(): void {
-    this.playSoundEffect(GACHA_PULL_SFX_SRC);
+    this.playSoundEffect(GACHA_PULL_SFX_SRC, undefined, 0.94, 180, 1);
   }
 
+  /** 扭蛋从出蛋口弹落脆开「啵！」（十连自动节流连发，节奏明快不刺耳） */
   playGachaCapsulePopSound(): void {
-    this.playSoundEffect(GACHA_CAPSULE_POP_SFX_SRC);
+    this.playSoundEffect(GACHA_CAPSULE_POP_SFX_SRC, undefined, 0.9, 58, 2);
   }
 
+  /** 常规奖励 / 扭蛋星幕揭晓闪光音 */
   playGachaRewardRevealSound(): void {
-    this.duckBgm(0.24, 1200);
-    this.playSoundEffect(GACHA_REWARD_REVEAL_SFX_SRC, undefined, 0.95, 100);
+    this.duckBgm(0.24, 1450);
+    this.playSoundEffect(GACHA_JACKPOT_SFX_SRC, undefined, 0.92, 140, 1);
+  }
+
+  /** 扭蛋传说 SSR / 整件出货 / 紫变金逆袭高燃爆闪音 */
+  playGachaJackpotSound(): void {
+    this.duckBgm(0.18, 1900);
+    this.playSoundEffect(GACHA_JACKPOT_SFX_SRC, undefined, 1.0, 160, 1);
+  }
+
+  /** 四玩法通用「打乱 / 洗牌 / 刷新托盘」搅动沙沙音 */
+  playToolShuffleSound(): void {
+    this.playSoundEffect(TOOL_SHUFFLE_SFX_SRC, undefined, 0.92, 140, 1);
+  }
+
+  /** 四玩法通用「移除 / 上移 / 撤回 / 扩槽 / 穿戴换装」轻魔法清扫音 */
+  playToolMagicSound(): void {
+    this.playSoundEffect(TOOL_MAGIC_SFX_SRC, undefined, 0.92, 110, 1);
+  }
+
+  /** 锁定 / 满格 / 放不下 / 金币不足 轻柔可爱木头闷敲提示音 */
+  playSoftBumpSound(): void {
+    this.playSoundEffect(SOFT_BUMP_SFX_SRC, 0.35, 0.78, 90, 2);
+  }
+
+  /** 首页戳动物店长 / 换新店长上岗的软弹彩蛋音 */
+  playPetBoopSound(): void {
+    this.playSoundEffect(PET_BOOP_SFX_SRC, 0.55, 0.92, 95, 2);
+  }
+
+  /** 鲜果雨倾泻漫屏切场轻盈转场音 */
+  playTransitionCascadeSound(): void {
+    this.playSoundEffect(FRUIT_CASCADE_SFX_SRC, undefined, 0.74, 280, 1);
   }
 
   playBufferPanicSound(): void {
-    this.playSoundEffect(BUFFER_PANIC_SFX_SRC, 0.8, 0.88, 220);
+    this.playSoundEffect(BUFFER_PANIC_SFX_SRC, 1.2, 0.86, 220, 1);
   }
 
   playBufferMatchSound(comboStep = 1): void {
@@ -370,6 +414,7 @@ class AudioManagerClass {
     maxDurationSec?: number,
     volume = 0.88,
     throttleMs = DEFAULT_SFX_THROTTLE_MS,
+    maxVoices = POLY_VOICES_PER_SFX,
   ): void {
     if (!this.soundEnabled) {
       return;
@@ -385,14 +430,75 @@ class AudioManagerClass {
     const api = typeof wx !== 'undefined' ? wx : null;
     const create = api?.createInnerAudioContext;
     if (create) {
-      this.playWxSfx(create.bind(api), src, maxDurationSec, volume);
+      this.playWxSfx(create.bind(api), src, maxDurationSec, volume, Math.max(1, maxVoices));
       return;
     }
 
     if (typeof Audio === 'undefined') {
       return;
     }
-    this.playWebSfx(src, maxDurationSec, volume);
+    this.playWebSfx(src, maxDurationSec, volume, Math.max(1, maxVoices));
+  }
+
+  private countWxSfxContexts(): number {
+    let total = 0;
+    for (const voices of this.sfxPool.values()) {
+      total += voices.length;
+    }
+    return total;
+  }
+
+  /** 全局 LRU 回收：优先销毁最久未用的空闲 InnerAudioContext，保证微信 iOS 永不触顶哑音 */
+  private evictOldestWxSfxContext(excludeSrc: string): boolean {
+    let victim: PooledSfx | null = null;
+    let victimPool: PooledSfx[] | null = null;
+    let victimIndex = -1;
+
+    // 第一轮：优先回收其他 src 的空闲上下文
+    for (const [poolSrc, voices] of this.sfxPool.entries()) {
+      if (poolSrc === excludeSrc) continue;
+      for (let i = 0; i < voices.length; i += 1) {
+        const cand = voices[i]!;
+        if (cand.busy) continue;
+        if (!victim || cand.lastUsedAt < victim.lastUsedAt) {
+          victim = cand;
+          victimPool = voices;
+          victimIndex = i;
+        }
+      }
+    }
+    // 第二轮兜底：若其他池都在播，回收全局最久未用的一路（含忙碌最久者）
+    if (!victim) {
+      for (const [poolSrc, voices] of this.sfxPool.entries()) {
+        if (poolSrc === excludeSrc) continue;
+        for (let i = 0; i < voices.length; i += 1) {
+          const cand = voices[i]!;
+          if (!victim || cand.lastUsedAt < victim.lastUsedAt) {
+            victim = cand;
+            victimPool = voices;
+            victimIndex = i;
+          }
+        }
+      }
+    }
+    if (!victim || !victimPool || victimIndex < 0) {
+      return false;
+    }
+    if (victim.stopTimer !== null) {
+      clearTimeout(victim.stopTimer);
+      victim.stopTimer = null;
+    }
+    try {
+      victim.ctx.stop?.();
+      victim.ctx.destroy?.();
+    } catch {
+      // ignore
+    }
+    victimPool.splice(victimIndex, 1);
+    if (victimPool.length === 0) {
+      this.sfxPool.delete(victim.src);
+    }
+    return true;
   }
 
   private playWxSfx(
@@ -400,6 +506,7 @@ class AudioManagerClass {
     src: string,
     maxDurationSec?: number,
     volume = 0.88,
+    maxVoices = POLY_VOICES_PER_SFX,
   ): void {
     let voices = this.sfxPool.get(src);
     if (!voices) {
@@ -408,13 +515,16 @@ class AudioManagerClass {
     }
 
     let entry = voices.find((v) => !v.busy);
-    if (!entry && voices.length < POLY_VOICES_PER_SFX) {
+    if (!entry && voices.length < maxVoices) {
+      while (this.countWxSfxContexts() >= MAX_WX_SFX_CONTEXTS) {
+        if (!this.evictOldestWxSfxContext(src)) break;
+      }
       const ctx = create();
       ctx.src = src;
       ctx.loop = false;
       ctx.volume = volume;
       ctx.obeyMuteSwitch = false;
-      const created: PooledSfx = { ctx, busy: false, stopTimer: null };
+      const created: PooledSfx = { src, ctx, busy: false, lastUsedAt: Date.now(), stopTimer: null };
       ctx.onEnded?.(() => {
         if (created.stopTimer !== null) {
           clearTimeout(created.stopTimer);
@@ -443,6 +553,7 @@ class AudioManagerClass {
       clearTimeout(entry.stopTimer);
       entry.stopTimer = null;
     }
+    entry.lastUsedAt = Date.now();
     try {
       entry.ctx.volume = Math.max(0, Math.min(1, volume));
       entry.ctx.seek?.(0);
@@ -466,7 +577,12 @@ class AudioManagerClass {
     }
   }
 
-  private playWebSfx(src: string, maxDurationSec?: number, volume = 0.88): void {
+  private playWebSfx(
+    src: string,
+    maxDurationSec?: number,
+    volume = 0.88,
+    maxVoices = POLY_VOICES_PER_SFX,
+  ): void {
     let voices = this.webSfxPool.get(src);
     if (!voices) {
       voices = [];
@@ -474,7 +590,7 @@ class AudioManagerClass {
     }
     const cursor = this.sfxCursor.get(src) ?? 0;
     let sfx: HTMLAudioElement;
-    if (voices.length < POLY_VOICES_PER_SFX) {
+    if (voices.length < maxVoices) {
       sfx = new Audio(src);
       sfx.preload = 'auto';
       voices.push(sfx);
