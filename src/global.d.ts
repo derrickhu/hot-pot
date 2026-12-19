@@ -148,6 +148,11 @@ declare const wx: {
   onShareTimeline?: (
     handler: () => { title: string; imageUrl?: string; query?: string },
   ) => void;
+  setInnerAudioOption?: (options: {
+    mixWithOther?: boolean;
+    obeyMuteSwitch?: boolean;
+    speakerOn?: boolean;
+  }) => void;
   createInnerAudioContext?: () => {
     src: string;
     loop: boolean;
@@ -159,6 +164,10 @@ declare const wx: {
     stop?: () => void;
     destroy?: () => void;
     seek?: (position: number) => void;
+    onPlay?: (handler: () => void) => void;
+    onPause?: (handler: () => void) => void;
+    onStop?: (handler: () => void) => void;
+    onCanplay?: (handler: () => void) => void;
     onError?: (handler: (error: unknown) => void) => void;
     onEnded?: (handler: () => void) => void;
   };

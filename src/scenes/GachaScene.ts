@@ -1763,11 +1763,13 @@ export class GachaScene implements Scene {
 
       if (t >= totalDur) {
         Haptics.heavy();
-        const hasJackpot = drops.some((d) => d.rarity === 'SSR' || Boolean(d.cosmetic));
-        if (hasJackpot) {
-          AudioManager.playGachaJackpotSound();
-        } else {
-          AudioManager.playGachaRewardRevealSound();
+        if (!fakeoutTriggered) {
+          const hasJackpot = drops.some((d) => d.rarity === 'SSR' || Boolean(d.cosmetic));
+          if (hasJackpot) {
+            AudioManager.playGachaJackpotSound();
+          } else {
+            AudioManager.playGachaRewardRevealSound();
+          }
         }
         finishToReveal(false);
       }

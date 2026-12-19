@@ -79,6 +79,8 @@ type WxInnerAudioContext = {
   destroy?: () => void;
   seek?: (position: number) => void;
   onPlay?: (handler: () => void) => void;
+  onPause?: (handler: () => void) => void;
+  onStop?: (handler: () => void) => void;
   onCanplay?: (handler: () => void) => void;
   onError?: (handler: (error: unknown) => void) => void;
   onEnded?: (handler: () => void) => void;
@@ -92,7 +94,11 @@ interface PooledSfx {
   startedCurrent: boolean;
   lastUsedAt: number;
   stopTimer: ReturnType<typeof setTimeout> | null;
+  kickTimer: ReturnType<typeof setTimeout> | null;
 }
+
+/** 池化高频短音效兜底释放时长（ms）：永不截断已裁剪好的真实音频，仅防个别安卓机漏触发 onEnded 导致槽位卡死 */
+const POOLED_SFX_SAFETY_RELEASE_MS = 2400;
 
 class AudioManagerClass {
   private wxBgm: WxInnerAudioContext | null = null;
@@ -103,8 +109,12 @@ class AudioManagerClass {
   private musicEnabled = this.readSettings().musicEnabled;
   private soundEnabled = this.readSettings().soundEnabled;
   private bgmSrc = DEFAULT_BGM_SRC;
+  private bgmPlaying = false;
   private bgmDuckTimer: ReturnType<typeof setTimeout> | null = null;
   private bgmRestoreTimer: ReturnType<typeof setInterval> | null = null;
+  private audioInterrupted = false;
+  private pendingAfterInterrupt: Array<{ fn: () => void; queuedAt: number }> = [];
+  private interruptFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 真机按 src 维护高频轮换池 + 单次仪式感音效独立一次性上下文（杜绝新实例 seek(0) 吞音与 iOS 槽位触顶）
   private readonly sfxPool = new Map<string, PooledSfx[]>();
@@ -119,14 +129,8 @@ class AudioManagerClass {
     });
   }
 
-  initBackgroundMusic(): void {
-    if (this.initialized) {
-      return;
-    }
-    this.initialized = true;
-
-    const api = typeof wx !== 'undefined' ? wx : null;
-    const wxAny = api as (Record<string, any> | null);
+  private applyWeChatAudioOption(): void {
+    const wxAny = typeof wx !== 'undefined' ? (wx as Record<string, any>) : null;
     if (wxAny?.setInnerAudioOption) {
       try {
         wxAny.setInnerAudioOption({
@@ -137,16 +141,45 @@ class AudioManagerClass {
         // ignore unsupported option
       }
     }
+  }
+
+  initBackgroundMusic(): void {
+    if (this.initialized) {
+      return;
+    }
+    this.initialized = true;
+
+    this.applyWeChatAudioOption();
+    const api = typeof wx !== 'undefined' ? wx : null;
     if (api?.createInnerAudioContext) {
       const bgm = api.createInnerAudioContext();
-      bgm.src = this.bgmSrc;
       bgm.loop = true;
       bgm.volume = BGM_BASE_VOLUME;
-      bgm.autoplay = false;
+      bgm.autoplay = this.musicEnabled;
       bgm.obeyMuteSwitch = false;
+      bgm.onPlay?.(() => {
+        this.bgmPlaying = true;
+      });
+      bgm.onPause?.(() => {
+        this.bgmPlaying = false;
+      });
+      bgm.onStop?.(() => {
+        this.bgmPlaying = false;
+      });
+      bgm.onCanplay?.(() => {
+        if (this.musicEnabled && !this.audioInterrupted && !this.bgmPlaying) {
+          try {
+            bgm.play();
+          } catch {
+            // ignore
+          }
+        }
+      });
       bgm.onError?.((error) => {
+        this.bgmPlaying = false;
         console.warn('[AudioManager] BGM failed', error);
       });
+      bgm.src = this.bgmSrc;
       this.wxBgm = bgm;
     } else if (typeof Audio !== 'undefined') {
       const bgm = new Audio(this.bgmSrc);
@@ -236,47 +269,47 @@ class AudioManagerClass {
   }
 
   playScoopSound(): void {
-    this.playSoundEffect(SCOOP_SFX_SRC, 0.35, 0.9, 36);
+    this.playSoundEffect(SCOOP_SFX_SRC, undefined, 0.9, 36);
   }
 
   playPlateClinkSound(): void {
-    this.playSoundEffect(PLATE_CLINK_SFX_SRC, 0.28, 0.88, 36);
+    this.playSoundEffect(PLATE_CLINK_SFX_SRC, undefined, 0.88, 36);
   }
 
   playIceCrackSound(): void {
-    this.playSoundEffect(ICE_CRACK_SFX_SRC, 0.45, 0.95, 50);
+    this.playSoundEffect(ICE_CRACK_SFX_SRC, undefined, 0.95, 50);
   }
 
   playTrayDropSound(): void {
-    this.playSoundEffect(TRAY_DROP_SFX_SRC, 0.3, 0.92, 40);
+    this.playSoundEffect(TRAY_DROP_SFX_SRC, undefined, 0.92, 40);
   }
 
   playCrateSmashSound(): void {
-    this.playSoundEffect(CRATE_SMASH_SFX_SRC, 0.42, 0.96, 55);
+    this.playSoundEffect(CRATE_SMASH_SFX_SRC, undefined, 0.96, 55);
   }
 
   playFeverSlashSound(): void {
     this.duckBgm(0.24, 820);
-    this.playSoundEffect(FEVER_SLASH_SFX_SRC, 0.72, 1.0, 90);
+    this.playSoundEffect(FEVER_SLASH_SFX_SRC, undefined, 1.0, 90);
   }
 
   playCoinSparkleSound(): void {
-    this.playSoundEffect(COIN_SPARKLE_SFX_SRC, 0.4, 0.9, 45);
+    this.playSoundEffect(COIN_SPARKLE_SFX_SRC, undefined, 0.92, 45);
   }
 
   playTileTapSound(): void {
-    this.playSoundEffect(TILE_TAP_SFX_SRC, 0.22, 0.88, 32);
+    this.playSoundEffect(TILE_TAP_SFX_SRC, undefined, 0.88, 32);
   }
 
   playComboPeakSound(): void {
     this.duckBgm(0.32, 760);
-    this.playSoundEffect(COMBO_PEAK_SFX_SRC, 0.85, 0.96, 90);
+    this.playSoundEffect(COMBO_PEAK_SFX_SRC, undefined, 0.96, 90);
   }
 
   /** 五声音阶连击升调（1->5 对应 Do-Re-Mi-Sol-La），连续消除/连合/连单越连越爽 */
   playComboStepSound(step: number, volume = 0.9): void {
     const idx = Math.max(0, Math.min(COMBO_STEP_SFX_SRCS.length - 1, Math.floor(step) - 1));
-    this.playSoundEffect(COMBO_STEP_SFX_SRCS[idx]!, 0.32, volume, 35);
+    this.playSoundEffect(COMBO_STEP_SFX_SRCS[idx]!, undefined, volume, 35);
     if (step >= 4) {
       this.playComboPeakSound();
     }
@@ -285,18 +318,18 @@ class AudioManagerClass {
   /** 果切无尽专属 5 阶升调脆爽刀切音 */
   playFruitSliceComboSound(combo: number): void {
     const idx = Math.max(0, Math.min(SLICE_COMBO_SFX_SRCS.length - 1, Math.floor(Math.max(1, combo)) - 1));
-    this.playSoundEffect(SLICE_COMBO_SFX_SRCS[idx]!, 0.35, 0.95, 34);
+    this.playSoundEffect(SLICE_COMBO_SFX_SRCS[idx]!, undefined, 0.95, 34);
     if (combo >= 5) {
       this.playComboPeakSound();
     }
   }
 
   playOrderCompleteSound(): void {
-    this.playSoundEffect(ORDER_COMPLETE_SFX_SRC, 0.72, 0.96, 65);
+    this.playSoundEffect(ORDER_COMPLETE_SFX_SRC, undefined, 0.96, 65);
   }
 
   playButtonSound(): void {
-    this.playSoundEffect(BUTTON_SFX_SRC, 0.22, 0.84, 38);
+    this.playSoundEffect(BUTTON_SFX_SRC, undefined, 0.84, 38);
   }
 
   playBadgeUnlockSound(): void {
@@ -362,12 +395,12 @@ class AudioManagerClass {
 
   /** 锁定 / 满格 / 放不下 / 金币不足 轻柔可爱木头闷敲提示音 */
   playSoftBumpSound(): void {
-    this.playSoundEffect(SOFT_BUMP_SFX_SRC, 0.35, 0.78, 90, 2);
+    this.playSoundEffect(SOFT_BUMP_SFX_SRC, undefined, 0.82, 90, 2);
   }
 
   /** 首页戳动物店长 / 换新店长上岗的软弹彩蛋音 */
   playPetBoopSound(): void {
-    this.playSoundEffect(PET_BOOP_SFX_SRC, 0.55, 0.92, 95, 2);
+    this.playSoundEffect(PET_BOOP_SFX_SRC, undefined, 0.92, 95, 2);
   }
 
   /** 鲜果雨倾泻漫屏切场轻盈转场音 */
@@ -376,7 +409,7 @@ class AudioManagerClass {
   }
 
   playBufferPanicSound(): void {
-    this.playSoundEffect(BUFFER_PANIC_SFX_SRC, 1.2, 0.86, 220, 1);
+    this.playSoundEffect(BUFFER_PANIC_SFX_SRC, undefined, 0.86, 220, 1);
   }
 
   playBufferMatchSound(comboStep = 1): void {
@@ -388,7 +421,7 @@ class AudioManagerClass {
   }
 
   playBackgroundMusic(): void {
-    if (!this.musicEnabled) {
+    if (!this.musicEnabled || this.audioInterrupted) {
       return;
     }
     if (!this.initialized) {
@@ -396,7 +429,9 @@ class AudioManagerClass {
       return;
     }
     try {
-      this.wxBgm?.play();
+      if (this.wxBgm && !this.bgmPlaying) {
+        this.wxBgm.play();
+      }
       void this.webBgm?.play?.();
     } catch {
       // Some runtimes require a user gesture; the first tap handler will retry.
@@ -405,6 +440,7 @@ class AudioManagerClass {
 
   pauseBackgroundMusic(): void {
     this.clearBgmDuckTimers();
+    this.bgmPlaying = false;
     try {
       this.wxBgm?.pause();
       this.webBgm?.pause?.();
@@ -509,6 +545,10 @@ class AudioManagerClass {
       clearTimeout(victim.stopTimer);
       victim.stopTimer = null;
     }
+    if (victim.kickTimer !== null) {
+      clearTimeout(victim.kickTimer);
+      victim.kickTimer = null;
+    }
     try {
       victim.ctx.stop?.();
       victim.ctx.destroy?.();
@@ -522,10 +562,29 @@ class AudioManagerClass {
     return true;
   }
 
+  private flushPendingAfterInterrupt(): void {
+    if (this.interruptFallbackTimer !== null) {
+      clearTimeout(this.interruptFallbackTimer);
+      this.interruptFallbackTimer = null;
+    }
+    const now = Date.now();
+    const queue = this.pendingAfterInterrupt.splice(0, this.pendingAfterInterrupt.length);
+    for (const item of queue) {
+      if (now - item.queuedAt <= 1800) {
+        try {
+          item.fn();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
   /**
    * 微信真机仪式感 / 结算 / 失败 / 道具单次音效专用通道：
    * 严格遵循「先绑 onPlay/onCanplay/onEnded/onError + autoplay=true -> 再赋 src -> 严禁对未就绪实例 seek(0)」
-   * 并于播完自动 destroy 释放底层槽位，彻底解决 iOS/Android 首次触发失败/胜利音效被 seek(0) 吞音的顽疾。
+   * 若恰好在激励视频广告关闭瞬间（audioInterrupted 尚未恢复），自动暂存至 onAudioInterruptionEnd 后 80ms 补播；
+   * 播完自动 destroy 释放底层槽位，彻底解决 iOS/Android 首播与广告后吞音顽疾。
    */
   private playWxOneShotStinger(
     create: () => WxInnerAudioContext,
@@ -533,6 +592,21 @@ class AudioManagerClass {
     maxDurationSec?: number,
     volume = 0.96,
   ): void {
+    if (this.audioInterrupted) {
+      this.pendingAfterInterrupt.push({
+        queuedAt: Date.now(),
+        fn: () => this.playWxOneShotStinger(create, src, maxDurationSec, volume),
+      });
+      if (this.interruptFallbackTimer === null) {
+        this.interruptFallbackTimer = setTimeout(() => {
+          this.interruptFallbackTimer = null;
+          this.audioInterrupted = false;
+          this.applyWeChatAudioOption();
+          this.flushPendingAfterInterrupt();
+        }, 320);
+      }
+      return;
+    }
     const prevCleanup = this.activeStingers.get(src);
     if (prevCleanup) {
       prevCleanup();
@@ -649,10 +723,25 @@ class AudioManagerClass {
         startedCurrent: false,
         lastUsedAt: Date.now(),
         stopTimer: null,
+        kickTimer: null,
+      };
+      const clearTimers = (): void => {
+        if (created.stopTimer !== null) {
+          clearTimeout(created.stopTimer);
+          created.stopTimer = null;
+        }
+        if (created.kickTimer !== null) {
+          clearTimeout(created.kickTimer);
+          created.kickTimer = null;
+        }
       };
       ctx.onPlay?.(() => {
         created.hasPlayed = true;
         created.startedCurrent = true;
+        if (created.kickTimer !== null) {
+          clearTimeout(created.kickTimer);
+          created.kickTimer = null;
+        }
       });
       ctx.onCanplay?.(() => {
         if (!created.startedCurrent && created.busy) {
@@ -664,19 +753,13 @@ class AudioManagerClass {
         }
       });
       ctx.onEnded?.(() => {
-        if (created.stopTimer !== null) {
-          clearTimeout(created.stopTimer);
-          created.stopTimer = null;
-        }
+        clearTimers();
         created.busy = false;
         created.startedCurrent = false;
       });
       ctx.onError?.((error) => {
         console.warn('[AudioManager] SFX failed', src, error);
-        if (created.stopTimer !== null) {
-          clearTimeout(created.stopTimer);
-          created.stopTimer = null;
-        }
+        clearTimers();
         created.busy = false;
         created.startedCurrent = false;
       });
@@ -695,13 +778,18 @@ class AudioManagerClass {
       clearTimeout(entry.stopTimer);
       entry.stopTimer = null;
     }
+    if (entry.kickTimer !== null) {
+      clearTimeout(entry.kickTimer);
+      entry.kickTimer = null;
+    }
     entry.lastUsedAt = Date.now();
     try {
       entry.ctx.volume = Math.max(0, Math.min(1, volume));
       if (isBrandNew) {
         // 新建实例已设 autoplay=true + onCanplay 接棒，绝不调 seek(0) 防止首播被微信真机吞音；90ms 兜底防偶发不自动播
         const target = entry;
-        setTimeout(() => {
+        target.kickTimer = setTimeout(() => {
+          target.kickTimer = null;
           if (!target.startedCurrent && target.busy) {
             try {
               target.ctx.play();
@@ -717,25 +805,37 @@ class AudioManagerClass {
           entry.ctx.stop?.();
         }
         entry.ctx.play();
+        const target = entry;
+        target.kickTimer = setTimeout(() => {
+          target.kickTimer = null;
+          if (!target.startedCurrent && target.busy) {
+            try {
+              target.ctx.stop?.();
+              target.ctx.play();
+            } catch {
+              // ignore
+            }
+          }
+        }, 80);
       }
       entry.busy = true;
     } catch {
       entry.busy = false;
       return;
     }
-    if (maxDurationSec !== undefined) {
-      const sfxEntry = entry;
-      sfxEntry.stopTimer = setTimeout(() => {
-        sfxEntry.stopTimer = null;
-        try {
-          sfxEntry.ctx.stop?.();
-        } catch {
-          // ignore
-        }
-        sfxEntry.busy = false;
-        sfxEntry.startedCurrent = false;
-      }, Math.max(0, maxDurationSec) * 1000);
-    }
+    const releaseMs = maxDurationSec !== undefined
+      ? Math.max(POOLED_SFX_SAFETY_RELEASE_MS, Math.round(maxDurationSec * 1000))
+      : POOLED_SFX_SAFETY_RELEASE_MS;
+    const sfxEntry = entry;
+    sfxEntry.stopTimer = setTimeout(() => {
+      sfxEntry.stopTimer = null;
+      if (sfxEntry.kickTimer !== null) {
+        clearTimeout(sfxEntry.kickTimer);
+        sfxEntry.kickTimer = null;
+      }
+      sfxEntry.busy = false;
+      sfxEntry.startedCurrent = false;
+    }, releaseMs);
   }
 
   private playWebSfx(
@@ -803,19 +903,26 @@ class AudioManagerClass {
     this.lifecycleBound = true;
     const api = typeof wx !== 'undefined' ? (wx as Record<string, any>) : null;
     if (!api) return;
+    const resumeAfterSession = (): void => {
+      this.audioInterrupted = false;
+      this.applyWeChatAudioOption();
+      if (this.musicEnabled) {
+        this.playBackgroundMusic();
+      }
+      if (this.pendingAfterInterrupt.length > 0) {
+        setTimeout(() => this.flushPendingAfterInterrupt(), 80);
+      }
+    };
     try {
       api.onAudioInterruptionBegin?.(() => {
+        this.audioInterrupted = true;
         this.pauseBackgroundMusic();
       });
       api.onAudioInterruptionEnd?.(() => {
-        if (this.musicEnabled) {
-          this.playBackgroundMusic();
-        }
+        resumeAfterSession();
       });
       api.onShow?.(() => {
-        if (this.musicEnabled) {
-          this.playBackgroundMusic();
-        }
+        resumeAfterSession();
       });
     } catch {
       // ignore unsupported lifecycle hooks
@@ -836,11 +943,13 @@ class AudioManagerClass {
     }
     try {
       if (this.wxBgm) {
-        this.wxBgm.pause();
-        this.wxBgm.src = src;
+        this.bgmPlaying = false;
+        this.wxBgm.stop?.();
         this.wxBgm.loop = true;
         this.wxBgm.volume = BGM_BASE_VOLUME;
-        this.wxBgm.seek?.(0);
+        this.wxBgm.autoplay = this.musicEnabled;
+        // 严禁在更换 src 后立刻调 seek(0)，避免微信 iOS/Android 切曲静音卡死
+        this.wxBgm.src = src;
       }
       if (this.webBgm) {
         this.webBgm.pause();
@@ -852,7 +961,9 @@ class AudioManagerClass {
     } catch {
       // 切换曲目失败不应打断玩法；下一次点击会继续尝试播放当前 src。
     }
-    this.playBackgroundMusic();
+    if (this.webBgm) {
+      this.playBackgroundMusic();
+    }
   }
 
   reloadSettingsFromPersist(): void {
