@@ -1,4 +1,5 @@
 import '@/core/pixiUnsafeEvalPatch';
+import pkg from '../package.json';
 import { analytics, initAnalytics, setAnalyticsUserId } from '@/analytics';
 import { AttributionManager } from '@/analytics/AttributionManager';
 import { AudioManager } from '@/core/AudioManager';
@@ -38,6 +39,7 @@ async function main(): Promise<void> {
     }
 
     Game.init(canvas);
+    console.log(`[HotPot] boot version=v${pkg.version}`);
     setupWechatShare();
     initAnalytics();
     analytics.trackBootMilestone('boot_start', 0);

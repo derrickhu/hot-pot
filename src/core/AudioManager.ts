@@ -20,10 +20,18 @@ const COIN_SPARKLE_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_coin_sparkle.mp3`;
 const ORDER_COMPLETE_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_order_fanfare.mp3`;
 const TILE_TAP_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_tile_tap.mp3`;
 const COMBO_PEAK_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_combo_peak.mp3`;
-const LEVEL_WIN_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_level_win.mp3`;
-const GRAND_VICTORY_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_grand_victory.mp3`;
-const LEVEL_FAIL_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_level_fail.mp3`;
-const REVIVE_COMEBACK_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_revive_comeback.mp3`;
+/** 四支核心胜负与复活仪式感音效直放主包 assets/audio/，彻底杜绝分包路径与挂载时机风险 */
+const LEVEL_WIN_SFX_SRC = 'assets/audio/sfx_level_win.mp3';
+const GRAND_VICTORY_SFX_SRC = 'assets/audio/sfx_grand_victory.mp3';
+const LEVEL_FAIL_SFX_SRC = 'assets/audio/sfx_level_fail.mp3';
+const REVIVE_COMEBACK_SFX_SRC = 'assets/audio/sfx_revive_comeback.mp3';
+
+const SETTLEMENT_STINGER_SRCS: readonly string[] = [
+  LEVEL_FAIL_SFX_SRC,
+  LEVEL_WIN_SFX_SRC,
+  GRAND_VICTORY_SFX_SRC,
+  REVIVE_COMEBACK_SFX_SRC,
+];
 
 const COMBO_STEP_SFX_SRCS: readonly string[] = [
   `${JUICY_SFX_ROOT}/sfx_combo_1.mp3`,
@@ -116,12 +124,16 @@ class AudioManagerClass {
   private pendingAfterInterrupt: Array<{ fn: () => void; queuedAt: number }> = [];
   private interruptFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 
-  // 真机按 src 维护高频轮换池 + 单次仪式感音效独立一次性上下文（杜绝新实例 seek(0) 吞音与 iOS 槽位触顶）
+  // 真机按 src 维护高频轮换池 + WebAudio 预解码单次仪式感通道 + InnerAudio 自动兜底
   private readonly sfxPool = new Map<string, PooledSfx[]>();
   private readonly activeStingers = new Map<string, () => void>();
   private readonly sfxCursor = new Map<string, number>();
   private readonly webSfxPool = new Map<string, HTMLAudioElement[]>();
   private readonly lastPlayedAt = new Map<string, number>();
+  private wxWebAudio: ReturnType<NonNullable<typeof wx.createWebAudioContext>> | null = null;
+  private readonly wxWebAudioBuffers = new Map<string, { duration?: number; sampleRate?: number }>();
+  private readonly wxWebAudioLoading = new Map<string, Promise<{ duration?: number; sampleRate?: number }>>();
+  private readonly activeWebAudioStops = new Map<string, () => void>();
 
   constructor() {
     PersistService.subscribeCloudImport(() => {
@@ -191,9 +203,131 @@ class AudioManagerClass {
 
     this.bindFirstGestureReplay();
     this.bindWeChatAudioLifecycle();
+    console.log(
+      `[AudioManager] init sound=${this.soundEnabled} music=${this.musicEnabled} wxInner=${Boolean(api?.createInnerAudioContext)} wxWebAudio=${Boolean(api?.createWebAudioContext)}`,
+    );
+    void this.prewarmSettlementStingers();
     if (this.musicEnabled) {
       this.playBackgroundMusic();
     }
+  }
+
+  /** 启动后台预解码主包 4 支胜负/复活音效到 WebAudio 内存，触发瞬间 <1ms 零延迟出声 */
+  private async prewarmSettlementStingers(): Promise<void> {
+    const wa = this.ensureWxWebAudio();
+    if (!wa) return;
+    const summary: string[] = [];
+    for (const src of SETTLEMENT_STINGER_SRCS) {
+      try {
+        const buf = await this.loadWxWebAudioBuffer(src);
+        const name = src.slice(src.lastIndexOf('/') + 1);
+        summary.push(`${name}=${(buf.duration ?? 0).toFixed(2)}s`);
+      } catch (err) {
+        console.warn('[AudioManager] prewarm failed:', src, err);
+      }
+    }
+    if (summary.length > 0) {
+      console.log(`[AudioManager] prewarmed ${summary.length}/${SETTLEMENT_STINGER_SRCS.length} stingers via WebAudio (${summary.join(', ')})`);
+    }
+  }
+
+  private ensureWxWebAudio(): ReturnType<NonNullable<typeof wx.createWebAudioContext>> | null {
+    if (this.wxWebAudio) {
+      return this.wxWebAudio;
+    }
+    const api = typeof wx !== 'undefined' ? wx : null;
+    if (!api?.createWebAudioContext || !api?.getFileSystemManager) {
+      return null;
+    }
+    try {
+      this.wxWebAudio = api.createWebAudioContext();
+      return this.wxWebAudio;
+    } catch (err) {
+      console.warn('[AudioManager] createWebAudioContext failed:', err);
+      return null;
+    }
+  }
+
+  private resumeWxWebAudioIfNeeded(): void {
+    const wa = this.wxWebAudio;
+    if (!wa) return;
+    try {
+      if (wa.state === 'suspended' && typeof wa.resume === 'function') {
+        void wa.resume();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private loadWxWebAudioBuffer(src: string): Promise<{ duration?: number; sampleRate?: number }> {
+    const cached = this.wxWebAudioBuffers.get(src);
+    if (cached) {
+      return Promise.resolve(cached);
+    }
+    const inflight = this.wxWebAudioLoading.get(src);
+    if (inflight) {
+      return inflight;
+    }
+    const wa = this.ensureWxWebAudio();
+    const api = typeof wx !== 'undefined' ? wx : null;
+    const getFs = api?.getFileSystemManager?.bind(api);
+    if (!wa || !getFs) {
+      return Promise.reject(new Error('wx WebAudio or FileSystemManager unavailable'));
+    }
+
+    const promise = new Promise<{ duration?: number; sampleRate?: number }>((resolve, reject) => {
+      try {
+        const fs = getFs();
+        fs.readFile({
+          filePath: src,
+          success: (res: { data: string | ArrayBuffer }) => {
+            const raw = res?.data;
+            let arrayBuf: ArrayBuffer | null = null;
+            if (raw instanceof ArrayBuffer) {
+              arrayBuf = raw;
+            } else if (raw && typeof raw === 'object' && ArrayBuffer.isView(raw as ArrayBufferView)) {
+              const view = raw as ArrayBufferView;
+              arrayBuf = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
+            }
+            if (!arrayBuf || arrayBuf.byteLength === 0) {
+              reject(new Error(`empty audio buffer for ${src}`));
+              return;
+            }
+            let settled = false;
+            const ok = (decoded: { duration?: number; sampleRate?: number }): void => {
+              if (settled) return;
+              settled = true;
+              this.wxWebAudioBuffers.set(src, decoded);
+              resolve(decoded);
+            };
+            const fail = (err: unknown): void => {
+              if (settled) return;
+              settled = true;
+              reject(err ?? new Error(`decodeAudioData failed for ${src}`));
+            };
+            try {
+              const ret = wa.decodeAudioData(arrayBuf, ok, fail);
+              if (ret && typeof (ret as Promise<{ duration?: number }>).then === 'function') {
+                (ret as Promise<{ duration?: number; sampleRate?: number }>).then(ok, fail);
+              }
+            } catch (decodeEx) {
+              fail(decodeEx);
+            }
+          },
+          fail: (err: unknown) => {
+            reject(err ?? new Error(`readFile failed for ${src}`));
+          },
+        });
+      } catch (ex) {
+        reject(ex);
+      }
+    }).finally(() => {
+      this.wxWebAudioLoading.delete(src);
+    });
+
+    this.wxWebAudioLoading.set(src, promise);
+    return promise;
   }
 
   isMusicEnabled(): boolean {
@@ -469,6 +603,9 @@ class AudioManagerClass {
     maxVoices = POLY_VOICES_PER_SFX,
   ): void {
     if (!this.soundEnabled) {
+      if (maxVoices <= 1 && SETTLEMENT_STINGER_SRCS.includes(src)) {
+        console.log(`[AudioManager] skipped ${src} (soundEnabled=false)`);
+      }
       return;
     }
 
@@ -582,9 +719,10 @@ class AudioManagerClass {
 
   /**
    * 微信真机仪式感 / 结算 / 失败 / 道具单次音效专用通道：
-   * 严格遵循「先绑 onPlay/onCanplay/onEnded/onError + autoplay=true -> 再赋 src -> 严禁对未就绪实例 seek(0)」
-   * 若恰好在激励视频广告关闭瞬间（audioInterrupted 尚未恢复），自动暂存至 onAudioInterruptionEnd 后 80ms 补播；
-   * 播完自动 destroy 释放底层槽位，彻底解决 iOS/Android 首播与广告后吞音顽疾。
+   * 1. 优先走 wx.createWebAudioContext() 硬件混音（主包 4 支胜负/复活音效启动已预解码进内存，<1ms 零延迟直出，
+   *    彻底绕过 iOS AVPlayer 与循环 BGM 抢焦点 / 首播静音顽疾）；
+   * 2. 若 WebAudio 不可用或解码异常，无缝回退至 xiaochu2 实证可用的 InnerAudioContext 简洁直播（零 seek(0)）；
+   * 3. 若恰好在激励视频广告关闭瞬间（audioInterrupted 尚未恢复），自动暂存至 onAudioInterruptionEnd 后 80ms 补播。
    */
   private playWxOneShotStinger(
     create: () => WxInnerAudioContext,
@@ -592,7 +730,11 @@ class AudioManagerClass {
     maxDurationSec?: number,
     volume = 0.96,
   ): void {
+    const isCoreSettlement = SETTLEMENT_STINGER_SRCS.includes(src);
     if (this.audioInterrupted) {
+      if (isCoreSettlement) {
+        console.log(`[AudioManager] queued ${src} (audioInterrupted=true)`);
+      }
       this.pendingAfterInterrupt.push({
         queuedAt: Date.now(),
         fn: () => this.playWxOneShotStinger(create, src, maxDurationSec, volume),
@@ -607,6 +749,110 @@ class AudioManagerClass {
       }
       return;
     }
+
+    const wa = this.ensureWxWebAudio();
+    if (wa) {
+      this.playViaWxWebAudio(wa, create, src, maxDurationSec, volume, isCoreSettlement);
+      return;
+    }
+
+    this.playWxInnerOneShot(create, src, maxDurationSec, volume, isCoreSettlement);
+  }
+
+  private playViaWxWebAudio(
+    wa: ReturnType<NonNullable<typeof wx.createWebAudioContext>>,
+    createInner: () => WxInnerAudioContext,
+    src: string,
+    maxDurationSec: number | undefined,
+    volume: number,
+    logDiag: boolean,
+  ): void {
+    const startDecoded = (buf: { duration?: number; sampleRate?: number }, fromCache: boolean): void => {
+      try {
+        this.resumeWxWebAudioIfNeeded();
+        const prevStop = this.activeWebAudioStops.get(src);
+        if (prevStop) {
+          prevStop();
+        }
+        const source = wa.createBufferSource();
+        source.buffer = buf;
+        const gain = wa.createGain();
+        gain.gain.value = Math.max(0, Math.min(1, volume));
+        source.connect(gain);
+        gain.connect(wa.destination);
+
+        let stopped = false;
+        const stopFn = (): void => {
+          if (stopped) return;
+          stopped = true;
+          if (this.activeWebAudioStops.get(src) === stopFn) {
+            this.activeWebAudioStops.delete(src);
+          }
+          try {
+            source.stop?.(0);
+          } catch {
+            // ignore
+          }
+        };
+        this.activeWebAudioStops.set(src, stopFn);
+        source.onended = () => {
+          if (this.activeWebAudioStops.get(src) === stopFn) {
+            this.activeWebAudioStops.delete(src);
+          }
+        };
+        const runStart = (): void => {
+          if (stopped) return;
+          try {
+            source.start(0);
+            if (logDiag) {
+              console.log(
+                `[AudioManager] stinger play: ${src} engine=webaudio(${fromCache ? 'cached' : 'fresh'}) state=${wa.state ?? 'unknown'} dur=${(buf.duration ?? 0).toFixed(2)}s vol=${volume}`,
+              );
+            }
+          } catch (startErr) {
+            console.warn('[AudioManager] WebAudio start() failed, fallback inner:', src, startErr);
+            this.playWxInnerOneShot(createInner, src, maxDurationSec, volume, logDiag);
+          }
+        };
+        if (wa.state === 'suspended' && typeof wa.resume === 'function') {
+          const p = wa.resume();
+          if (p && typeof (p as Promise<void>).then === 'function') {
+            void (p as Promise<void>).then(runStart, runStart);
+          } else {
+            runStart();
+          }
+        } else {
+          runStart();
+        }
+      } catch (err) {
+        console.warn('[AudioManager] WebAudio start failed, fallback inner:', src, err);
+        this.playWxInnerOneShot(createInner, src, maxDurationSec, volume, logDiag);
+      }
+    };
+
+    const cached = this.wxWebAudioBuffers.get(src);
+    if (cached) {
+      startDecoded(cached, true);
+      return;
+    }
+
+    void this.loadWxWebAudioBuffer(src)
+      .then((buf) => {
+        startDecoded(buf, false);
+      })
+      .catch((err) => {
+        console.warn('[AudioManager] WebAudio load/decode failed, fallback inner:', src, err);
+        this.playWxInnerOneShot(createInner, src, maxDurationSec, volume, logDiag);
+      });
+  }
+
+  private playWxInnerOneShot(
+    create: () => WxInnerAudioContext,
+    src: string,
+    maxDurationSec?: number,
+    volume = 0.96,
+    logDiag = false,
+  ): void {
     const prevCleanup = this.activeStingers.get(src);
     if (prevCleanup) {
       prevCleanup();
@@ -619,7 +865,7 @@ class AudioManagerClass {
     ctx.loop = false;
     ctx.volume = Math.max(0, Math.min(1, volume));
     ctx.obeyMuteSwitch = false;
-    ctx.autoplay = true;
+    ctx.autoplay = false;
 
     let started = false;
     let cleaned = false;
@@ -656,6 +902,9 @@ class AudioManagerClass {
     ctx.onPlay?.(() => {
       started = true;
       clearKick();
+      if (logDiag) {
+        console.log(`[AudioManager] stinger onPlay: ${src} engine=inner`);
+      }
     });
     ctx.onCanplay?.(() => {
       if (!started && !cleaned) {
@@ -677,8 +926,16 @@ class AudioManagerClass {
       : 6500;
     safetyTimer = setTimeout(cleanup, fallbackMs);
 
+    // 对齐 xiaochu2 iOS 实证方案：先设 src 再调 play()，不设 autoplay=true 也不调 seek(0)
     ctx.src = src;
-    // 兜底轻推：若极少数机型忽略本地文件 autoplay 且延迟触发 onCanplay，90ms 后补触发一次 play()
+    if (logDiag) {
+      console.log(`[AudioManager] stinger play: ${src} engine=inner vol=${volume}`);
+    }
+    try {
+      ctx.play();
+    } catch {
+      // onCanplay / kickTimer 会接棒
+    }
     kickTimer = setTimeout(() => {
       kickTimer = null;
       if (!started && !cleaned) {
@@ -688,7 +945,7 @@ class AudioManagerClass {
           // ignore
         }
       }
-    }, 90);
+    }, 100);
   }
 
   private playWxSfx(
@@ -714,7 +971,7 @@ class AudioManagerClass {
       ctx.loop = false;
       ctx.volume = Math.max(0, Math.min(1, volume));
       ctx.obeyMuteSwitch = false;
-      ctx.autoplay = true;
+      ctx.autoplay = false;
       const created: PooledSfx = {
         src,
         ctx,
@@ -786,7 +1043,8 @@ class AudioManagerClass {
     try {
       entry.ctx.volume = Math.max(0, Math.min(1, volume));
       if (isBrandNew) {
-        // 新建实例已设 autoplay=true + onCanplay 接棒，绝不调 seek(0) 防止首播被微信真机吞音；90ms 兜底防偶发不自动播
+        // 对齐 xiaochu2 iOS 实证方案：新建实例直接 play()，绝不调 seek(0)，100ms 兜底防冷解码延迟
+        entry.ctx.play();
         const target = entry;
         target.kickTimer = setTimeout(() => {
           target.kickTimer = null;
@@ -797,7 +1055,7 @@ class AudioManagerClass {
               // ignore
             }
           }
-        }, 90);
+        }, 100);
       } else {
         entry.ctx.autoplay = false;
         entry.startedCurrent = false;
@@ -888,6 +1146,7 @@ class AudioManagerClass {
     const api = typeof wx !== 'undefined' ? wx : null;
     if (api?.onTouchStart) {
       api.onTouchStart(() => {
+        this.resumeWxWebAudioIfNeeded();
         this.playBackgroundMusic();
       });
       return;
@@ -906,6 +1165,7 @@ class AudioManagerClass {
     const resumeAfterSession = (): void => {
       this.audioInterrupted = false;
       this.applyWeChatAudioOption();
+      this.resumeWxWebAudioIfNeeded();
       if (this.musicEnabled) {
         this.playBackgroundMusic();
       }

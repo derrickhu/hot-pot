@@ -148,11 +148,40 @@ declare const wx: {
   onShareTimeline?: (
     handler: () => { title: string; imageUrl?: string; query?: string },
   ) => void;
+  getFileSystemManager?: () => {
+    readFile: (options: {
+      filePath: string;
+      encoding?: string;
+      success?: (res: { data: string | ArrayBuffer }) => void;
+      fail?: (err: unknown) => void;
+    }) => void;
+  };
   setInnerAudioOption?: (options: {
     mixWithOther?: boolean;
     obeyMuteSwitch?: boolean;
     speakerOn?: boolean;
   }) => void;
+  createWebAudioContext?: () => {
+    state?: string;
+    destination: unknown;
+    resume?: () => Promise<void> | void;
+    createBufferSource: () => {
+      buffer: unknown;
+      connect: (node: unknown) => void;
+      start: (when?: number) => void;
+      stop?: (when?: number) => void;
+      onended?: (() => void) | null;
+    };
+    createGain: () => {
+      gain: { value: number };
+      connect: (node: unknown) => void;
+    };
+    decodeAudioData: (
+      arrayBuffer: ArrayBuffer,
+      success?: (audioBuffer: { duration?: number; sampleRate?: number }) => void,
+      fail?: (error: unknown) => void,
+    ) => Promise<{ duration?: number; sampleRate?: number }> | void;
+  };
   createInnerAudioContext?: () => {
     src: string;
     loop: boolean;
