@@ -3594,8 +3594,12 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   /** 旗舰绘本风营业过关 / 店铺升级新品庆典弹窗（旋转金光圣芒 + 五彩礼花 + 欢呼店长 + 3金星 + 双倍赏金主焦） */
   private showRoundClearOverlay(result: MilkTeaShopRoundRewardResult): void {
-    AudioManager.playBadgeUnlockSound();
     const isLevelUp = result.levelUps > 0;
+    if (isLevelUp) {
+      AudioManager.playGrandVictorySound();
+    } else {
+      AudioManager.playLevelWinSound();
+    }
     const clearDoubleStatus = getDailyClearDoubleStatus();
     const hasTripleOffer = result.coins > 0 && clearDoubleStatus.remaining > 0;
     const { root, contentLayer, panelW, panelH, isCompact, addSpotlightStage } = createCelebrationResultShell({
@@ -3926,6 +3930,7 @@ export class MilkTeaTrayDemoScene implements Scene {
       return;
     }
     this.failOverlayOpen = true;
+    AudioManager.playLevelFailSound();
     trackAdEntryShow(
       {
         scene: 'milk_tea_fail_revive',
@@ -4036,6 +4041,7 @@ export class MilkTeaTrayDemoScene implements Scene {
 
   private reviveByClearingBoard(): void {
     this.failOverlayOpen = false;
+    AudioManager.playReviveComebackSound();
     for (const cell of this.board) {
       if (!cell.blocker) {
         cell.tray = null;

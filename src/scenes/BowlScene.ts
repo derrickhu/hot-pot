@@ -5088,6 +5088,7 @@ export class BowlScene implements Scene {
   }
 
   private performRevive(): void {
+    AudioManager.playReviveComebackSound();
     for (let i = 0; i < this.bufferSize; i += 1) {
       if (this.bufferSlots[i]) {
         this.releaseBufferSlotToBowl(i);
@@ -5105,6 +5106,7 @@ export class BowlScene implements Scene {
     this.hideToolHelpPanel();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
+    AudioManager.playLevelFailSound();
     // 关卡失败打点：玩家主动放弃这一关，记下还剩多少订单未完成 + 本关耗时
     analytics.track(EVENT_NAMES.LEVEL_FAIL, {
       level_id: getBowlLevelIndex() + 1,
@@ -5611,6 +5613,11 @@ export class BowlScene implements Scene {
     if (this.activeWorldCtx) {
       const { country, stage } = this.activeWorldCtx;
       const worldRes = recordWorldStageClear(country.id, stage.stageNumber);
+      if (worldRes.newlyStamped || Boolean(worldRes.newlyUnlockedCountryId)) {
+        AudioManager.playGrandVictorySound();
+      } else {
+        AudioManager.playLevelWinSound();
+      }
       this.coinBar.refresh();
       this.coinBar.bump();
       const canDoubleToday = getDailyClearDoubleStatus().remaining > 0;
@@ -5681,6 +5688,7 @@ export class BowlScene implements Scene {
     }
 
     if (masterRound) {
+      AudioManager.playGrandVictorySound();
       const tourRes = advanceMasterTourStage();
       // 大师巡回每突破一战即同步上报世界榜与微信好友榜（口径 40 + 大师总通关数）
       submitCurrentBowlProgressRank();
@@ -5815,6 +5823,11 @@ export class BowlScene implements Scene {
         this.toast('恭喜解锁「果茶店」爆单营业，回首页即可开店！');
       } else if (isFirstClear && clearedLevelNum === 1) {
         this.toast('恭喜解锁「果切挑战」与「每日限定」，回首页即可畅玩！');
+      }
+      if (isLast || unlockedWorldJustNow) {
+        AudioManager.playGrandVictorySound();
+      } else {
+        AudioManager.playLevelWinSound();
       }
       this.levelClearOverlay.show({
         newFruitIds: introduced,
@@ -5973,6 +5986,7 @@ export class BowlScene implements Scene {
     this.hideQuickUnlockBar();
     this.exitBufferPanic();
     this.fruitLayer.eventMode = 'none';
+    AudioManager.playLevelFailSound();
     const failLevelId = this.activeMasterChallenge
       ? BOWL_LEVEL_COUNT + this.activeMasterChallenge.masterStage
       : this.levelDef.levelNumber;

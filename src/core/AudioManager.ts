@@ -20,6 +20,10 @@ const COIN_SPARKLE_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_coin_sparkle.mp3`;
 const ORDER_COMPLETE_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_order_fanfare.mp3`;
 const TILE_TAP_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_tile_tap.mp3`;
 const COMBO_PEAK_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_combo_peak.mp3`;
+const LEVEL_WIN_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_level_win.mp3`;
+const GRAND_VICTORY_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_grand_victory.mp3`;
+const LEVEL_FAIL_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_level_fail.mp3`;
+const REVIVE_COMEBACK_SFX_SRC = `${JUICY_SFX_ROOT}/sfx_revive_comeback.mp3`;
 
 const COMBO_STEP_SFX_SRCS: readonly string[] = [
   `${JUICY_SFX_ROOT}/sfx_combo_1.mp3`,
@@ -86,6 +90,7 @@ class AudioManagerClass {
   private soundEnabled = this.readSettings().soundEnabled;
   private bgmSrc = DEFAULT_BGM_SRC;
   private bgmDuckTimer: ReturnType<typeof setTimeout> | null = null;
+  private bgmRestoreTimer: ReturnType<typeof setInterval> | null = null;
 
   // 真机按 src 维护 2 路轮换池 + 防爆音节流，兼顾零延迟与连点尾音饱满不截断
   private readonly sfxPool = new Map<string, PooledSfx[]>();
@@ -155,19 +160,44 @@ class AudioManagerClass {
     this.writeSettings();
   }
 
-  /** 高潮瞬态闪避 BGM，让必杀斩、解锁捷报、高连击钟琴更突出 */
+  /** 高潮瞬态闪避 BGM，让必杀斩、通关捷报、复活焕新等情绪音效更立体通透，结束后柔顺淡入回升 */
   duckBgm(ratio = 0.28, holdMs = 720): void {
     if (!this.musicEnabled) return;
-    if (this.bgmDuckTimer !== null) {
-      clearTimeout(this.bgmDuckTimer);
-      this.bgmDuckTimer = null;
-    }
+    this.clearBgmDuckTimers();
     const duckVol = Math.max(0.06, Math.min(BGM_BASE_VOLUME, BGM_BASE_VOLUME * ratio));
     this.setBgmVolume(duckVol);
     this.bgmDuckTimer = setTimeout(() => {
       this.bgmDuckTimer = null;
-      this.setBgmVolume(BGM_BASE_VOLUME);
+      if (!this.musicEnabled) return;
+      const steps = 4;
+      let step = 0;
+      this.bgmRestoreTimer = setInterval(() => {
+        step += 1;
+        if (!this.musicEnabled || step >= steps) {
+          if (this.bgmRestoreTimer !== null) {
+            clearInterval(this.bgmRestoreTimer);
+            this.bgmRestoreTimer = null;
+          }
+          if (this.musicEnabled) {
+            this.setBgmVolume(BGM_BASE_VOLUME);
+          }
+          return;
+        }
+        const t = step / steps;
+        this.setBgmVolume(duckVol + (BGM_BASE_VOLUME - duckVol) * t);
+      }, 85);
     }, Math.max(120, holdMs));
+  }
+
+  private clearBgmDuckTimers(): void {
+    if (this.bgmDuckTimer !== null) {
+      clearTimeout(this.bgmDuckTimer);
+      this.bgmDuckTimer = null;
+    }
+    if (this.bgmRestoreTimer !== null) {
+      clearInterval(this.bgmRestoreTimer);
+      this.bgmRestoreTimer = null;
+    }
   }
 
   private setBgmVolume(vol: number): void {
@@ -248,6 +278,30 @@ class AudioManagerClass {
     this.playSoundEffect(BADGE_UNLOCK_SFX_SRC, undefined, 0.95, 100);
   }
 
+  /** 普通通关 / 常规胜利结算欢庆捷报（马林巴 + 钢片琴 + 气泡脆响，2.62s） */
+  playLevelWinSound(): void {
+    this.duckBgm(0.22, 2400);
+    this.playSoundEffect(LEVEL_WIN_SFX_SRC, undefined, 0.96, 260);
+  }
+
+  /** 盛大庆典捷报（环球盖戳 / 大师巡回 / 店铺升级 / 破纪录 / 每日首通配方，2.25s） */
+  playGrandVictorySound(): void {
+    this.duckBgm(0.18, 2150);
+    this.playSoundEffect(GRAND_VICTORY_SFX_SRC, undefined, 1.0, 320);
+  }
+
+  /** 挑战失败 / 呆萌惜败音（弱音长号轻喜剧四音下行，2.82s，自然唤起看广告复活） */
+  playLevelFailSound(): void {
+    this.duckBgm(0.24, 2650);
+    this.playSoundEffect(LEVEL_FAIL_SFX_SRC, undefined, 0.94, 280);
+  }
+
+  /** 看广告满血复活 / 逆风翻盘焕新升调音（竖琴辉光升调和弦，2.65s） */
+  playReviveComebackSound(): void {
+    this.duckBgm(0.26, 2400);
+    this.playSoundEffect(REVIVE_COMEBACK_SFX_SRC, undefined, 0.96, 260);
+  }
+
   playGachaPullSound(): void {
     this.playSoundEffect(GACHA_PULL_SFX_SRC);
   }
@@ -290,6 +344,7 @@ class AudioManagerClass {
   }
 
   pauseBackgroundMusic(): void {
+    this.clearBgmDuckTimers();
     try {
       this.wxBgm?.pause();
       this.webBgm?.pause?.();

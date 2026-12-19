@@ -2963,6 +2963,13 @@ export class FruitSliceEndlessScene implements Scene {
       is_new_best: isNewBest,
     });
     submitFruitBestRankIfNeeded(isNewBest);
+    if (isNewBest) {
+      AudioManager.playGrandVictorySound();
+    } else if (this.lastCoinReward.totalCoins > 0) {
+      AudioManager.playLevelWinSound();
+    } else if (!markReviveUnavailable) {
+      AudioManager.playLevelFailSound();
+    }
     if (this.lastCoinReward.totalCoins > 0) {
       this.showCoinRewardOverlay(this.lastCoinReward, isNewBest);
       return;
@@ -2972,6 +2979,7 @@ export class FruitSliceEndlessScene implements Scene {
 
   private showReviveChoiceOverlay(): void {
     this.hideEndOverlay();
+    AudioManager.playLevelFailSound();
     const netScore = Math.max(0, this.score - this.roundInitialScore);
     trackAdEntryShow(
       { scene: 'fruit_slice_revive', extra: { score: this.score } },
@@ -3286,7 +3294,7 @@ export class FruitSliceEndlessScene implements Scene {
       this.reviveFeverRemainingSec = 5.0;
       this.reviveFeverHudText.visible = true;
       this.reviveFeverHudText.text = '⚡ 狂热双倍分 5.0s';
-      AudioManager.playFeverSlashSound();
+      AudioManager.playReviveComebackSound();
       this.updateHud();
       this.spawnCenterBanner('满血复活 · 5秒双倍狂热!');
     } finally {

@@ -3583,6 +3583,7 @@ export class DailyLimitedScene implements Scene {
       this.bufferIncomingHidden.clear();
       this.clearBufferRenderCache();
       this.shuffleRemainingCards('revive');
+      AudioManager.playReviveComebackSound();
       this.renderAll();
       this.evaluateBufferPanic();
       analytics.track('daily_limited_fail_revive', {
@@ -4161,7 +4162,6 @@ export class DailyLimitedScene implements Scene {
   }
 
   private showDailyClearRewardOverlay(): void {
-    AudioManager.playBadgeUnlockSound();
     const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
       titleText: '特调完成',
       ribbonText: `✦ ${this.level.drinkName} ✦`,
@@ -4387,7 +4387,6 @@ export class DailyLimitedScene implements Scene {
   }
 
   private showDailyRepeatClearOverlay(): void {
-    AudioManager.playBadgeUnlockSound();
     const repeatDoubleStatus = getDailyClearDoubleStatus();
     const hasTripleOffer = this.lastClearRewardCoins > 0 && repeatDoubleStatus.remaining > 0;
     const { root, contentLayer, panelW, panelH, isCompact } = createCelebrationResultShell({
@@ -4739,9 +4738,13 @@ export class DailyLimitedScene implements Scene {
         this.coinBar.bump();
         this.refreshCalendarButton();
       }
-      AudioManager.playBadgeUnlockSound();
+      if (this.lastClearRewardWasFirstToday) {
+        AudioManager.playGrandVictorySound();
+      } else {
+        AudioManager.playLevelWinSound();
+      }
     } else {
-      AudioManager.playBufferPanicSound();
+      AudioManager.playLevelFailSound();
     }
     this.trackDailyLimitedEnd(success, reason);
     this.showResultOverlay(success);
