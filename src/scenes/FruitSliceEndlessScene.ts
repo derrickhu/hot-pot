@@ -95,6 +95,7 @@ import {
   loadCatalogAssetsSubpackage,
   loadDailyLimitedSubpackage,
   loadFruitSliceSubpackage,
+  loadGachaAssetsSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import {
   attachStorybookPressScale,
@@ -651,6 +652,7 @@ export class FruitSliceEndlessScene implements Scene {
         loadCatalogAssetsSubpackage(),
         loadDailyLimitedSubpackage(),
         loadFruitSliceSubpackage(),
+        loadGachaAssetsSubpackage(),
         preloadStorybookUiKit(),
         preloadStorybookModalBoardsV2(),
       ]);

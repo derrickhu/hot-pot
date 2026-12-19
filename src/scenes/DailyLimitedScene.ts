@@ -79,6 +79,7 @@ import {
   loadBowlThemesSubpackage,
   loadDailyLimitedSubpackage,
   loadDailyRecipesSubpackage,
+  loadGachaAssetsSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import { tryShowGentleInterstitial } from '@/utils/interstitialAd';
 import { showRewardedAd, trackAdEntryShow, warmupRewardedAd } from '@/utils/rewardedAd';
@@ -632,6 +633,7 @@ export class DailyLimitedScene implements Scene {
       loadBowlThemesSubpackage(),
       loadDailyLimitedSubpackage(),
       loadDailyRecipesSubpackage(),
+      loadGachaAssetsSubpackage(),
       preloadStorybookUiKit(),
       preloadStorybookModalBoardsV2(),
     ]);

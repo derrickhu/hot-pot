@@ -78,6 +78,8 @@ type WxInnerAudioContext = {
   stop?: () => void;
   destroy?: () => void;
   seek?: (position: number) => void;
+  onPlay?: (handler: () => void) => void;
+  onCanplay?: (handler: () => void) => void;
   onError?: (handler: (error: unknown) => void) => void;
   onEnded?: (handler: () => void) => void;
 };
@@ -86,6 +88,8 @@ interface PooledSfx {
   src: string;
   ctx: WxInnerAudioContext;
   busy: boolean;
+  hasPlayed: boolean;
+  startedCurrent: boolean;
   lastUsedAt: number;
   stopTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -102,8 +106,9 @@ class AudioManagerClass {
   private bgmDuckTimer: ReturnType<typeof setTimeout> | null = null;
   private bgmRestoreTimer: ReturnType<typeof setInterval> | null = null;
 
-  // 真机按 src 维护 2 路轮换池 + 防爆音节流，兼顾零延迟与连点尾音饱满不截断
+  // 真机按 src 维护高频轮换池 + 单次仪式感音效独立一次性上下文（杜绝新实例 seek(0) 吞音与 iOS 槽位触顶）
   private readonly sfxPool = new Map<string, PooledSfx[]>();
+  private readonly activeStingers = new Map<string, () => void>();
   private readonly sfxCursor = new Map<string, number>();
   private readonly webSfxPool = new Map<string, HTMLAudioElement[]>();
   private readonly lastPlayedAt = new Map<string, number>();
@@ -121,6 +126,17 @@ class AudioManagerClass {
     this.initialized = true;
 
     const api = typeof wx !== 'undefined' ? wx : null;
+    const wxAny = api as (Record<string, any> | null);
+    if (wxAny?.setInnerAudioOption) {
+      try {
+        wxAny.setInnerAudioOption({
+          obeyMuteSwitch: false,
+          mixWithOther: true,
+        });
+      } catch {
+        // ignore unsupported option
+      }
+    }
     if (api?.createInnerAudioContext) {
       const bgm = api.createInnerAudioContext();
       bgm.src = this.bgmSrc;
@@ -302,8 +318,8 @@ class AudioManagerClass {
 
   /** 挑战失败 / 呆萌惜败音（弱音长号轻喜剧四音下行，2.82s，自然唤起看广告复活） */
   playLevelFailSound(): void {
-    this.duckBgm(0.24, 2650);
-    this.playSoundEffect(LEVEL_FAIL_SFX_SRC, undefined, 0.94, 280, 1);
+    this.duckBgm(0.16, 2850);
+    this.playSoundEffect(LEVEL_FAIL_SFX_SRC, undefined, 1.0, 280, 1);
   }
 
   /** 看广告满血复活 / 逆风翻盘焕新升调音（竖琴辉光升调和弦，2.65s） */
@@ -430,7 +446,12 @@ class AudioManagerClass {
     const api = typeof wx !== 'undefined' ? wx : null;
     const create = api?.createInnerAudioContext;
     if (create) {
-      this.playWxSfx(create.bind(api), src, maxDurationSec, volume, Math.max(1, maxVoices));
+      const boundCreate = create.bind(api);
+      if (maxVoices <= 1) {
+        this.playWxOneShotStinger(boundCreate, src, maxDurationSec, volume);
+      } else {
+        this.playWxSfx(boundCreate, src, maxDurationSec, volume, Math.max(2, maxVoices));
+      }
       return;
     }
 
@@ -501,6 +522,101 @@ class AudioManagerClass {
     return true;
   }
 
+  /**
+   * 微信真机仪式感 / 结算 / 失败 / 道具单次音效专用通道：
+   * 严格遵循「先绑 onPlay/onCanplay/onEnded/onError + autoplay=true -> 再赋 src -> 严禁对未就绪实例 seek(0)」
+   * 并于播完自动 destroy 释放底层槽位，彻底解决 iOS/Android 首次触发失败/胜利音效被 seek(0) 吞音的顽疾。
+   */
+  private playWxOneShotStinger(
+    create: () => WxInnerAudioContext,
+    src: string,
+    maxDurationSec?: number,
+    volume = 0.96,
+  ): void {
+    const prevCleanup = this.activeStingers.get(src);
+    if (prevCleanup) {
+      prevCleanup();
+    }
+    while (this.countWxSfxContexts() + this.activeStingers.size >= MAX_WX_SFX_CONTEXTS) {
+      if (!this.evictOldestWxSfxContext(src)) break;
+    }
+
+    const ctx = create();
+    ctx.loop = false;
+    ctx.volume = Math.max(0, Math.min(1, volume));
+    ctx.obeyMuteSwitch = false;
+    ctx.autoplay = true;
+
+    let started = false;
+    let cleaned = false;
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+    let kickTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearKick = (): void => {
+      if (kickTimer !== null) {
+        clearTimeout(kickTimer);
+        kickTimer = null;
+      }
+    };
+
+    const cleanup = (): void => {
+      if (cleaned) return;
+      cleaned = true;
+      clearKick();
+      if (safetyTimer !== null) {
+        clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+      if (this.activeStingers.get(src) === cleanup) {
+        this.activeStingers.delete(src);
+      }
+      try {
+        ctx.stop?.();
+        ctx.destroy?.();
+      } catch {
+        // ignore
+      }
+    };
+    this.activeStingers.set(src, cleanup);
+
+    ctx.onPlay?.(() => {
+      started = true;
+      clearKick();
+    });
+    ctx.onCanplay?.(() => {
+      if (!started && !cleaned) {
+        try {
+          ctx.play();
+        } catch {
+          // ignore
+        }
+      }
+    });
+    ctx.onEnded?.(cleanup);
+    ctx.onError?.((error) => {
+      console.warn('[AudioManager] Stinger SFX failed', src, error);
+      cleanup();
+    });
+
+    const fallbackMs = maxDurationSec !== undefined
+      ? Math.max(250, Math.round(maxDurationSec * 1000))
+      : 6500;
+    safetyTimer = setTimeout(cleanup, fallbackMs);
+
+    ctx.src = src;
+    // 兜底轻推：若极少数机型忽略本地文件 autoplay 且延迟触发 onCanplay，90ms 后补触发一次 play()
+    kickTimer = setTimeout(() => {
+      kickTimer = null;
+      if (!started && !cleaned) {
+        try {
+          ctx.play();
+        } catch {
+          // ignore
+        }
+      }
+    }, 90);
+  }
+
   private playWxSfx(
     create: () => WxInnerAudioContext,
     src: string,
@@ -515,22 +631,45 @@ class AudioManagerClass {
     }
 
     let entry = voices.find((v) => !v.busy);
+    let isBrandNew = false;
     if (!entry && voices.length < maxVoices) {
-      while (this.countWxSfxContexts() >= MAX_WX_SFX_CONTEXTS) {
+      while (this.countWxSfxContexts() + this.activeStingers.size >= MAX_WX_SFX_CONTEXTS) {
         if (!this.evictOldestWxSfxContext(src)) break;
       }
       const ctx = create();
-      ctx.src = src;
       ctx.loop = false;
-      ctx.volume = volume;
+      ctx.volume = Math.max(0, Math.min(1, volume));
       ctx.obeyMuteSwitch = false;
-      const created: PooledSfx = { src, ctx, busy: false, lastUsedAt: Date.now(), stopTimer: null };
+      ctx.autoplay = true;
+      const created: PooledSfx = {
+        src,
+        ctx,
+        busy: true,
+        hasPlayed: false,
+        startedCurrent: false,
+        lastUsedAt: Date.now(),
+        stopTimer: null,
+      };
+      ctx.onPlay?.(() => {
+        created.hasPlayed = true;
+        created.startedCurrent = true;
+      });
+      ctx.onCanplay?.(() => {
+        if (!created.startedCurrent && created.busy) {
+          try {
+            ctx.play();
+          } catch {
+            // ignore
+          }
+        }
+      });
       ctx.onEnded?.(() => {
         if (created.stopTimer !== null) {
           clearTimeout(created.stopTimer);
           created.stopTimer = null;
         }
         created.busy = false;
+        created.startedCurrent = false;
       });
       ctx.onError?.((error) => {
         console.warn('[AudioManager] SFX failed', src, error);
@@ -539,9 +678,12 @@ class AudioManagerClass {
           created.stopTimer = null;
         }
         created.busy = false;
+        created.startedCurrent = false;
       });
+      ctx.src = src;
       voices.push(created);
       entry = created;
+      isBrandNew = true;
     }
     if (!entry) {
       const cursor = this.sfxCursor.get(src) ?? 0;
@@ -556,8 +698,26 @@ class AudioManagerClass {
     entry.lastUsedAt = Date.now();
     try {
       entry.ctx.volume = Math.max(0, Math.min(1, volume));
-      entry.ctx.seek?.(0);
-      entry.ctx.play();
+      if (isBrandNew) {
+        // 新建实例已设 autoplay=true + onCanplay 接棒，绝不调 seek(0) 防止首播被微信真机吞音；90ms 兜底防偶发不自动播
+        const target = entry;
+        setTimeout(() => {
+          if (!target.startedCurrent && target.busy) {
+            try {
+              target.ctx.play();
+            } catch {
+              // ignore
+            }
+          }
+        }, 90);
+      } else {
+        entry.ctx.autoplay = false;
+        entry.startedCurrent = false;
+        if (entry.busy) {
+          entry.ctx.stop?.();
+        }
+        entry.ctx.play();
+      }
       entry.busy = true;
     } catch {
       entry.busy = false;
@@ -573,6 +733,7 @@ class AudioManagerClass {
           // ignore
         }
         sfxEntry.busy = false;
+        sfxEntry.startedCurrent = false;
       }, Math.max(0, maxDurationSec) * 1000);
     }
   }

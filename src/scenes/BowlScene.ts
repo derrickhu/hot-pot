@@ -132,6 +132,7 @@ import {
   loadBowlCoreSubpackage,
   loadBowlThemesSubpackage,
   loadBowlBadgesSubpackage,
+  loadGachaAssetsSubpackage,
 } from '@/utils/loadBowlSubpackage';
 import { TextureCache } from '@/utils/TextureCache';
 import {
@@ -1856,6 +1857,7 @@ export class BowlScene implements Scene {
       loadBowlCoreSubpackage(),
       loadBowlThemesSubpackage(),
       loadBowlBadgesSubpackage(),
+      loadGachaAssetsSubpackage(),
     ]);
     const jobs: Promise<unknown>[] = [];
     jobs.push(TextureCache.load('bowl_tool_sheet', BOWL_TOOL_SHEET_TEXTURE));
